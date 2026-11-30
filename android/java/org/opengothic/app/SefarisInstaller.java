@@ -454,6 +454,12 @@ final class SefarisInstaller {
      */
     private static void locateRoot(File dir) throws IOException {
         File root = findRoot(dir);
+        if (root == null) {
+            // a mod packed flat (WastelandMod2_PL: Wasteland.ini, Wasteland.mod, Readme.txt in one folder): it is put in the order of
+            // the game, the ini to System/ and the volumes to Data/ModVDF/, and found again
+            arrangeFlat(dir);
+            root = findRoot(dir);
+        }
         if (root == null || root.equals(dir))
             return;
         File moved = new File(dir.getParentFile(), dir.getName() + ".root");
@@ -463,6 +469,44 @@ final class SefarisInstaller {
         SpineStore.delete(dir);
         if (!moved.renameTo(dir))
             throw new IOException("Cannot move the folder of the mod");
+    }
+
+    /** The nearest folder with an ini of a mod and a volume (.mod, .vdf) next to it, a few levels down at most. */
+    private static void arrangeFlat(File dir) throws IOException {
+        List<File> level = new ArrayList<>();
+        level.add(dir);
+        for (int depth = 0; depth < 5 && !level.isEmpty(); ++depth) {
+            List<File> next = new ArrayList<>();
+            for (File d : level) {
+                File[] kids = d.listFiles();
+                if (kids == null)
+                    continue;
+                java.util.Arrays.sort(kids);
+                List<File> inis = new ArrayList<>(), volumes = new ArrayList<>();
+                for (File k : kids) {
+                    String low = k.getName().toLowerCase(Locale.ROOT);
+                    if (k.isDirectory() && !k.getName().startsWith("."))
+                        next.add(k);
+                    else if (k.isFile() && low.endsWith(".ini") && !low.equals("gothic.ini") && !low.equals("gothicgame.ini"))
+                        inis.add(k);
+                    else if (k.isFile() && (low.endsWith(".mod") || low.endsWith(".vdf")))
+                        volumes.add(k);
+                }
+                if (inis.isEmpty() || volumes.isEmpty())
+                    continue;
+                File system = new File(d, "System"), data = new File(new File(d, "Data"), "ModVDF");
+                if ((!system.isDirectory() && !system.mkdirs()) || (!data.isDirectory() && !data.mkdirs()))
+                    throw new IOException("Cannot create the folders of the mod");
+                for (File f : inis)
+                    if (!f.renameTo(new File(system, f.getName())))
+                        throw new IOException("Cannot move " + f.getName());
+                for (File f : volumes)
+                    if (!f.renameTo(new File(data, f.getName())))
+                        throw new IOException("Cannot move " + f.getName());
+                return;
+            }
+            level = next;
+        }
     }
 
     /** The nearest folder (a few levels down at most) that has System with an ini file in it. */

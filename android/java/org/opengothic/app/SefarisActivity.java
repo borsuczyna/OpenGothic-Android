@@ -347,6 +347,52 @@ public final class SefarisActivity extends Activity {
         dialog[0].show();
     }
 
+    /**
+     * A mod from an archive (ZIP, RAR, 7z) or a folder that the player has: it is put together as a mod of Sefaris (its ini goes to
+     * System/, its volumes to Data/) and listed here with the others. The id is made from the name, the same file is the same mod.
+     */
+    private void localMod() {
+        final String[] games = {"Gothic", "Gothic II"};
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("For which game is the mod?", "Do której gry jest mod?"))
+                .setItems(games, (d, which) -> {
+                    final int game = which == 0 ? SefarisApi.GOTHIC : SefarisApi.GOTHIC2;
+                    new AlertDialog.Builder(this)
+                            .setTitle(Texts.t("Where is the mod?", "Gdzie jest mod?"))
+                            .setItems(new String[] {Texts.t("An archive (ZIP, RAR, 7z)", "Archiwum (ZIP, RAR, 7z)"),
+                                                    Texts.t("A folder with the unpacked mod", "Folder z rozpakowanym modem")},
+                                    (d2, w2) -> {
+                                        SefarisApi.Mod m = new SefarisApi.Mod();
+                                        m.game = game;
+                                        m.version = "local";
+                                        m.name = "";
+                                        pick(m, w2 == 1);
+                                    })
+                            .setNegativeButton(Texts.t("Cancel", "Anuluj"), null).show();
+                })
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null).show();
+    }
+
+    /** The name of the file or the folder that the player chose, without the extension: the name of the local mod. */
+    private String pickedName(Uri uri) {
+        String name = null;
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst())
+                name = c.getString(0);
+        } catch (RuntimeException ignored) {
+            // a tree has no display name here
+        }
+        if (name == null) {
+            String s = uri.getLastPathSegment();
+            name = s != null ? s.substring(s.lastIndexOf(':') + 1) : "mod";
+            name = name.substring(name.lastIndexOf('/') + 1);
+        }
+        int dot = name.lastIndexOf('.');
+        if (dot > 0)
+            name = name.substring(0, dot);
+        return name.isEmpty() ? "mod" : name;
+    }
+
     private void pick(SefarisApi.Mod m, boolean folder) {
         picking = m;
         Intent intent = folder ? new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -365,6 +411,11 @@ public final class SefarisActivity extends Activity {
         picking = null;
         if (m == null || result != RESULT_OK || data == null || data.getData() == null)
             return;
+        if (m.name.isEmpty() && "local".equals(m.version)) {
+            // the local mod gets its name and id now: ids of the catalog are small, these are from 500000 on
+            m.name = pickedName(data.getData());
+            m.id = 500000 + (m.name.toLowerCase(Locale.ROOT).hashCode() & 0x3ffff);
+        }
         if (request == REQUEST_ZIP)
             startInstall(m, SefarisService.SOURCE_FILE, null, data.getData(), null);
         else if (request == REQUEST_FOLDER)
@@ -503,6 +554,11 @@ public final class SefarisActivity extends Activity {
             applyFilter();
         });
         filters.addView(sortChip, chipParams);
+        // a mod that is in no catalog (a forum, a disc, a friend): an archive or a folder of the phone is installed as one of these
+        TextView local = chip();
+        local.setText(Texts.t("+ From a file", "+ Z pliku"));
+        local.setOnClickListener(v -> localMod());
+        filters.addView(local, chipParams);
         page.addView(filters);
 
         ListView list = new ListView(this);
