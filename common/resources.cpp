@@ -33,7 +33,12 @@
 #include "utils/gthfont.h"
 
 #include "gothic.h"
+#include "commandline.h"
 #include "utils/string_frm.h"
+
+#include <filesystem>
+#include <fstream>
+#include <set>
 
 #include <dmusic.h>
 #include <cstdlib>
@@ -129,6 +134,110 @@ void Resources::mountWork(const std::filesystem::path& path) {
   inst->gothicAssets.mount_host(path, "/_work", zenkit::VfsOverwriteBehavior::NONE);
   }
 
+/// CoM: a download of Steam can bring the volumes of two languages (KM_ScriptsPL.mod and the Russian ones): all of them were loaded
+/// and the newer one won, the game started in Russian after Polish had been chosen. One language is kept: the one of
+/// opengothic-language.txt in the folder of the game (the launcher writes the choice there), else Polish, English, the first one.
+/// The voices stay in the chosen language when it has them, else in another one (the Polish voice pack under English texts).
+void Resources::keepOneLanguage(std::vector<Archive>& archives) {
+  static const std::pair<const char*,const char*> names[] = {
+    {"polish","PL"}, {"english","EN"}, {"german","DE"}, {"russian","RU"}, {"czech","CZ"}, {"czech","CS"},
+    {"french","FR"}, {"spanish","ES"}, {"italian","IT"}, {"ukrainian","UA"}, {"hungarian","HU"},
+    };
+  struct Vol {
+    size_t      at = 0;
+    std::string rest, code;
+    bool        speech = false;
+    };
+  auto upperName = [](const Archive& a) {
+    auto name = TextCodec::toUtf8(a.name);
+    if(auto s = name.find_last_of("/\\"); s!=std::string::npos)
+      name = name.substr(s+1);
+    for(auto& c:name)
+      c = char(std::toupper(static_cast<unsigned char>(c)));
+    return name;
+    };
+
+  std::vector<Vol> cand;
+  for(size_t i=0; i<archives.size(); ++i) {
+    auto name = upperName(archives[i]);
+    if(name.rfind("KM_",0)!=0 || name.size()<10 || name.substr(name.size()-4)!=".MOD")
+      continue;
+    const auto stem = name.substr(0,name.size()-4);
+    const auto code = stem.substr(stem.size()-2);
+    bool known = false;
+    for(auto& n:names)
+      known |= (code==n.second);
+    if(!known)
+      continue;
+    Vol v;
+    v.at     = i;
+    v.rest   = stem.substr(0,stem.size()-2);
+    v.code   = code;
+    v.speech = v.rest.find("SPEECH")!=std::string::npos;
+    cand.push_back(std::move(v));
+    }
+
+  // a volume of a language: of the speech, the scripts, the texts, or one whose name is there in another language too
+  // (KM_Meshes.mod and KM_Textures.mod end with "ES" and are not Spanish)
+  std::vector<Vol> vols;
+  for(auto& v:cand) {
+    bool lang = v.speech || v.rest.find("SCRIPT")!=std::string::npos || v.rest.find("LOCALIZ")!=std::string::npos;
+    for(auto& o:cand)
+      lang |= (&o!=&v && o.rest==v.rest && o.code!=v.code);
+    if(lang)
+      vols.push_back(v);
+    }
+
+  std::set<std::string> codes, speechCodes;
+  for(auto& v:vols) {
+    codes.insert(v.code);
+    if(v.speech)
+      speechCodes.insert(v.code);
+    }
+  if(codes.size()<2)
+    return;
+
+  std::string chosen;
+  {
+  std::ifstream fin(std::filesystem::path(std::u16string(CommandLine::inst().rootPath())+u"opengothic-language.txt"));
+  std::getline(fin,chosen);
+  while(!chosen.empty() && (chosen.back()=='\r' || chosen.back()==' '))
+    chosen.pop_back();
+  }
+  std::string keep;
+  for(auto& n:names)
+    if(chosen==n.first && codes.count(n.second)) {
+      keep = n.second;
+      break;
+      }
+  if(keep.empty())
+    keep = codes.count("PL") ? "PL" : (codes.count("EN") ? "EN" : *codes.begin());
+  std::string keepSpeech = keep;
+  if(!speechCodes.empty() && !speechCodes.count(keep))
+    keepSpeech = speechCodes.count("PL") ? "PL" : *speechCodes.begin();
+
+  std::vector<bool> drop(archives.size(),false);
+  std::string dropped;
+  for(auto& v:vols) {
+    const bool stays = v.speech ? (v.code==keepSpeech) : (v.code==keep);
+    if(stays)
+      continue;
+    drop[v.at] = true;
+    dropped += (dropped.empty() ? "" : ", ") + upperName(archives[v.at]);
+    }
+  std::string present;
+  for(auto& c:codes)
+    present += (present.empty() ? "" : " ") + c;
+  Log::i("the volumes of the mod are in the languages ",present,": ",keep," is kept (",chosen.empty() ? std::string("no choice") : "chosen "+chosen,
+         ", the voices ",keepSpeech,"), not loaded: ",dropped);
+
+  std::vector<Archive> ret;
+  for(size_t i=0; i<archives.size(); ++i)
+    if(!drop[i])
+      ret.push_back(std::move(archives[i]));
+  archives = std::move(ret);
+  }
+
 std::vector<std::string> Resources::brokenArchives() {
   std::lock_guard<std::recursive_mutex> g(inst->sync);
   return inst->broken;
@@ -138,6 +247,7 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
   std::vector<Archive> archives;
   inst->broken.clear();
   inst->detectVdf(archives,Gothic::nestedPath({u"Data"},Dir::FT_Dir));
+  keepOneLanguage(archives);
 
   // Remove all mod files, that are not listed in modvdfs
   if(modFilter) {

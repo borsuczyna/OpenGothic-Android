@@ -1243,6 +1243,9 @@ void Npc::setRandomAni(std::string_view base, std::string_view ani) {
     randomAni.back().base = b;
     it = randomAni.end()-1;
     }
+  // the loop of a state calls it again and again (an animal every frame): an animation that was rejected stays out
+  if(std::find(it->rejected.begin(),it->rejected.end(),a)!=it->rejected.end())
+    return;
   if(std::find(it->list.begin(),it->list.end(),a)==it->list.end())
     it->list.push_back(a);
   }
@@ -1257,6 +1260,9 @@ void Npc::setRandomAniFreq(std::string_view base, float seconds) {
     randomAni.back().base = b;
     it = randomAni.end()-1;
     }
+  // the same frequency again (the loop of a state sets it at every call) does not plan the animation anew: it would never come
+  if(it->freq==seconds)
+    return;
   it->freq   = seconds;
   it->nextAt = 0;
   }
@@ -1294,6 +1300,7 @@ void Npc::tickRandomAni() {
     const auto* sq = visual.findAnim(pick);
     if(sq==nullptr || sq->next!=r.base) {
       Log::d("random animation ",pick," of ",r.base," is not played: ",sq==nullptr ? "there is no such animation" : "it does not lead back");
+      r.rejected.push_back(pick);
       r.list.erase(r.list.begin()+(&pick-r.list.data()));
       continue;
       }

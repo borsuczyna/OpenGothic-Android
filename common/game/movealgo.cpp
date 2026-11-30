@@ -519,6 +519,16 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
       npc.tryMove(Tempest::Vec3(0,-dY,0));
       return true;
       }
+    if(ground>=pos.y && npc.isPlayer() && cache.object && ground-pos.y>stepHeight()) {
+      // The ray of the ground starts at the middle of the body (the body is only its upper part), so a thin object over the
+      // knees (the grate of the hatch on the ship in CoM, a beam, a shelf) is found as a ground inside of the character and the
+      // player was lifted onto it without a jump. A step is not that high: it is an obstacle, as a wall.
+      logHeroMove(npc,"an object over the knees, not a step",pos,ground,gValid,dY,int(state));
+      npc.setPosition(pos0);
+      info.preFall = false;
+      onMoveFailed(dp,info,dt);
+      return false;
+      }
     if(ground>=pos.y) {
       // inside ground
       // npc.setPosition(adjPos);

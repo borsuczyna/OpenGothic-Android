@@ -46,6 +46,7 @@ static DynamicWorld::RayLandResult toResult(btCollisionWorld::ClosestRayResultCa
   ret.v      = CollisionWorld::toCentimeters(cb.m_hitPointWorld);
   ret.mat    = matId;
   ret.sector = sector;
+  ret.object = (colCat==DynamicWorld::C_Object);
   if(cb.m_collisionObject->getUserIndex2()==DynamicWorld::P_Editor) {
     ret.uptr = cb.m_collisionObject->getUserPointer();
     }

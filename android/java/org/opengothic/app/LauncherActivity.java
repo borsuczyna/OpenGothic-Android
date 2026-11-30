@@ -956,6 +956,9 @@ public final class LauncherActivity extends Activity {
         // a mod from Spine that is still in the folder of the game would be loaded with the game
         SpineActivation.restore(new File(external, "spine"));
         prefs.edit().putInt("game", game).putLong("started", System.currentTimeMillis()).apply();
+        // an installation from before the choice was written down: the language of the phone (CoM started in Russian with the volumes
+        // of two languages, Polish was chosen)
+        Texts.writeGameLanguage(new File(external, GAMES[game].folder), Texts.steamLanguage(), false);
         // the engine reads which of the installations it is and which mod (the ini of it): it has no command line
         try (OutputStream out = new FileOutputStream(new File(external, "game.txt"))) {
             out.write((GameRoots.gameTxt(this, GAMES[game].folder) + "\n" + ini + "\n").getBytes(StandardCharsets.UTF_8));

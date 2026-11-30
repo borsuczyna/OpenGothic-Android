@@ -694,6 +694,7 @@ class Npc final {
     struct RandomAni {
       std::string              base;                 // upper case name of the animation that the random ones belong to
       std::vector<std::string> list;                 // upper case names
+      std::vector<std::string> rejected;             // they do not lead back to the base one: not taken again from the scripts
       float                    freq    = 1.f;        // seconds
       std::string              playing;              // the random animation that runs now
       uint64_t                 nextAt  = 0;          // 0: not planned (the base animation does not play)

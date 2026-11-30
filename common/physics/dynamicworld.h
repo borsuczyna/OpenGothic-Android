@@ -157,6 +157,7 @@ class DynamicWorld final {
       Tempest::Vec3           n={};
       zenkit::MaterialGroup   mat    = zenkit::MaterialGroup::UNDEFINED;
       bool                    hasCol = false;
+      bool                    object = false; // a vob (C_Object), not the mesh of the level
       float                   hitFraction = 0;
 
       const char*             sector = nullptr;

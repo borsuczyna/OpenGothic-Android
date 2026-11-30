@@ -173,6 +173,8 @@ public final class SteamDownloadService extends Service {
                 throw new SteamSession.Failure("The game is already installed.", false);
             if (!game.renameTo(target))
                 throw new SteamSession.Failure("The files could not be moved to the place of the game.", false);
+            // the language that the player has chosen: a download can bring the volumes of more languages, the engine keeps this one
+            Texts.writeGameLanguage(target, language, true);
             remove(part);
 
             s.percent = 1.f;
