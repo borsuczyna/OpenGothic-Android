@@ -226,6 +226,13 @@ final class SpineInstaller {
                 }
             }
         }
+        if (c.getResponseCode() == 404) {
+            HttpURLConnection m = onMainServer(url, entry, 0);
+            if (m != null) {
+                c.disconnect();
+                c = m;
+            }
+        }
         OutputStream keep = null;
         boolean ok = false;
         try {
@@ -425,6 +432,38 @@ final class SpineInstaller {
         return c;
     }
 
+    /**
+     * The file on the main server of Spine (SpineMirror), after a 404 of the fallback one, or null: the file has no hash in the
+     * list, the main server is not known, it has not the file either or cannot be reached. The connection is open, its code read.
+     */
+    private static HttpURLConnection onMainServer(String url, SpineApi.Entry entry, long have) {
+        String main = SpineMirror.onPrimary(url);
+        if (main == null || !SpineMirror.usable(entry))
+            return null;
+        HttpURLConnection c = null;
+        try {
+            Tls.ensure();
+            c = SpineMirror.open(main);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            c.setRequestProperty("User-Agent", "OpenGothic-Android");
+            if (have > 0)
+                c.setRequestProperty("Range", "bytes=" + have + "-");
+            int code = c.getResponseCode();
+            if (code == 404) {
+                c.disconnect();
+                return null;
+            }
+            Log.i("OpenGothic/Spine", entry.file + ": from the main server " + main + " (" + code + ")");
+            return c;
+        } catch (IOException e) {
+            Log.w("OpenGothic/Spine", entry.file + ": the main server " + main + ": " + e);
+            if (c != null)
+                c.disconnect();
+            return null;
+        }
+    }
+
     private static void sleep(long ms) throws Cancelled {
         try {
             Thread.sleep(ms);
@@ -479,6 +518,14 @@ final class SpineInstaller {
                         Log.i("OpenGothic/Spine", entry.file + ": found as " + v);
                         break;
                     }
+                }
+            }
+            if (code == 404) {
+                HttpURLConnection m = onMainServer(url, entry, have);
+                if (m != null) {
+                    c.disconnect();
+                    c = m;
+                    code = c.getResponseCode();
                 }
             }
 

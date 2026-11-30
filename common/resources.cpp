@@ -891,10 +891,18 @@ std::unique_ptr<Animation> Resources::implLoadAnimation(std::string name) {
   if(name.size()<4)
     return nullptr;
 
+  const std::string source = name;
   if(Gothic::inst().version().game==2)
     FileExt::exchangeExt(name,"MDS","MSB");
 
   const auto* entry = Resources::vdfsIndex().find(name);
+  if(entry == nullptr && source!=name) {
+    // no compiled MSB: the engine of Gothic II compiles the MDS of the mod at the start (Golden Gate 2: CHESTBIG_XARDAS.MDS is in
+    // GoldenGate2.mod, its MSB is not), ZenKit reads the source too
+    entry = Resources::vdfsIndex().find(source);
+    if(entry != nullptr)
+      name = source;
+    }
   if(entry == nullptr)
     return nullptr;
 

@@ -1926,10 +1926,11 @@ bool GameScript::searchScheme(std::string_view sc, std::string_view listName) {
 zenkit::DaedalusVm GameScript::createVm(Gothic& gothic) {
   auto lang   = gothic.settingsGetI("GAME", "language");
   auto script = gothic.loadScript(gothic.defaultGameDatFile(), ScriptLang(lang));
-  auto exef   = zenkit::DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS;
-  if(DirectMemory::isRequired(script)) {
-    exef |= zenkit::DaedalusVmExecutionFlag::IGNORE_CONST_SPECIFIER;
-    }
+  // The engine of Gothic does not stop a script that writes into a const: the mods that are compiled with other compilers do it
+  // (Golden Gate 2: "illegal mutable access of const symbol _" 1366 times in one game, each one ended the function of the script).
+  // Before only for Ikarus (DirectMemory::isRequired); the scripts of the games never write into a const, nothing changes for them.
+  const uint8_t exef = zenkit::DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS |
+                       zenkit::DaedalusVmExecutionFlag::IGNORE_CONST_SPECIFIER;
   return zenkit::DaedalusVm(std::move(script), exef);
   }
 
