@@ -1124,7 +1124,11 @@ void Npc::setVisualBody(int32_t headTexNr, int32_t teethTexNr, int32_t bodyTexNr
   hnpc->compat_bitfield[1] = packed(vHead, 0xFFFF0000u,16,hnpc->compat_bitfield[1]);
   hnpc->compat_bitfield[2] = packed(vTeeth,0x0000FFFFu, 0,hnpc->compat_bitfield[2]);
 
-  auto  vhead = head.empty() ? MeshObjects::Mesh() : owner.addView(FileExt::addExt(head,".MMB"),vHead,vTeeth,bdColor);
+  // a head with its extension (Nostalgic Edition: "Bab_Head_Hair1.mms") is the same head for Gothic, not "Bab_Head_Hair1.mms.MMB"
+  std::string headFile = head;
+  if(!FileExt::exchangeExt(headFile,"MMS","MMB") && !FileExt::hasExt(headFile,"MMB"))
+    headFile = FileExt::addExt(headFile,".MMB");
+  auto  vhead = head.empty() ? MeshObjects::Mesh() : owner.addView(headFile,vHead,vTeeth,bdColor);
   auto  vbody = body.empty() ? MeshObjects::Mesh() : owner.addView(FileExt::addExt(body,".ASC"),vColor,0,bdColor);
   visual.setVisualBody(*this,std::move(vhead),std::move(vbody),bdColor);
   updateArmor();

@@ -847,7 +847,15 @@ void DirectMemory::setupQuiverFunctions() {
     auto f = vm.find_symbol_by_name(name);
     if(f==nullptr || f->type()!=zenkit::DaedalusDataType::FUNCTION)
       return;
-    vm.override_function(name,hook);
+    try {
+      vm.override_function(name,hook);
+      }
+    catch(const std::exception& e) {
+      // the function of the same name is another one in this mod (Xeres' Return, Odyssee: oCNpc_RemoveFromSlot of their Ikarus
+      // returns nothing, the one of CoM an int): the hook is for CoM, the function of the mod stays; the exception ended the
+      // start of a new game ("loading error: external OCNPC_REMOVEFROMSLOT has illegal return type")
+      Log::i("DMA: ",name," is not the function of CoM here, it is left to the scripts (",e.what(),")");
+      }
     };
 
   auto npcOf = [](const std::shared_ptr<zenkit::INpc>& ref) -> Npc* {
@@ -1077,7 +1085,15 @@ void DirectMemory::setupTrialogFunctions() {
     auto f = vm.find_symbol_by_name(name);
     if(f==nullptr || f->type()!=zenkit::DaedalusDataType::FUNCTION)
       return;
-    vm.override_function(name,hook);
+    try {
+      vm.override_function(name,hook);
+      }
+    catch(const std::exception& e) {
+      // the function of the same name is another one in this mod (Xeres' Return, Odyssee: oCNpc_RemoveFromSlot of their Ikarus
+      // returns nothing, the one of CoM an int): the hook is for CoM, the function of the mod stays; the exception ended the
+      // start of a new game ("loading error: external OCNPC_REMOVEFROMSLOT has illegal return type")
+      Log::i("DMA: ",name," is not the function of CoM here, it is left to the scripts (",e.what(),")");
+      }
     };
   if(vm.find_symbol_by_name("TRIA_NEXT")==nullptr)
     return;

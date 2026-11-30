@@ -661,8 +661,11 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
     FileExt::exchangeExt(name,"MMS","MMB");
 
     const auto* entry = Resources::vdfsIndex().find(name);
-    if(entry == nullptr)
-      throw std::runtime_error("failed to open resource: " + name);
+    if(entry == nullptr) {
+      // a missing head is a character without a head in Gothic, not a game that cannot be loaded (the exception ended the
+      // loading of the new game of Nostalgic Edition); implLoadMesh logs it as any missing mesh
+      return nullptr;
+      }
 
     zenkit::MorphMesh zmm;
     auto reader = entry->open_read();

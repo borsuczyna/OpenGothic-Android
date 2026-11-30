@@ -288,7 +288,9 @@ if(ANDROID)
       "com.squareup.okhttp3:okhttp:5.3.2"
       "com.squareup.okio:okio:3.16.0"
       # RAR and 7z archives of the mods from Sefaris (android/java/org/opengothic/app/SefarisArchive.java)
-      "me.zhanghai.android.libarchive:library:1.1.6")
+      "me.zhanghai.android.libarchive:library:1.1.6"
+      # RAR 4 (RAR 1.5 to 4.x): the decoder of libarchive breaks some of them (WastelandMod2_PL.rar), junrar is a port of UnRAR
+      "com.github.junrar:junrar:8.1.2")
 endif()
 
 # installation

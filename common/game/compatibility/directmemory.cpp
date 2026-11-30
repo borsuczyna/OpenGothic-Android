@@ -173,7 +173,13 @@ DirectMemory::DirectMemory(GameScript& owner, zenkit::DaedalusVm& vm) : gameScri
     auto f = vm.find_symbol_by_name(name);
     if(f==nullptr || f->type()!=zenkit::DaedalusDataType::FUNCTION)
       return;
-    vm.override_function(name, hook);
+    try {
+      vm.override_function(name, hook);
+      }
+    catch(const std::exception& e) {
+      // another function of the same name in this mod (another signature): it stays as the scripts have it
+      Log::i("DMA: ",name," has another signature here, it is left to the scripts (",e.what(),")");
+      }
     };
 
   safeOverrideFunction("_RENDER_INIT", [this]() {
@@ -220,7 +226,13 @@ DirectMemory::DirectMemory(GameScript& owner, zenkit::DaedalusVm& vm) : gameScri
     auto f = vm.find_symbol_by_name(name);
     if(f==nullptr || f->type()!=zenkit::DaedalusDataType::FUNCTION)
       return;
-    vm.override_function(name, hook);
+    try {
+      vm.override_function(name, hook);
+      }
+    catch(const std::exception& e) {
+      // another function of the same name in this mod (another signature): it stays as the scripts have it
+      Log::i("DMA: ",name," has another signature here, it is left to the scripts (",e.what(),")");
+      }
     };
   dummyfy("WRITENOP",    [](int,int){}); // hook-related mess
   setupQuiverFunctions();
