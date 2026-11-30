@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <string>
 
 using namespace Mobile;
 
@@ -896,6 +897,38 @@ void hudEditorCollision() {
   CHECK(std::abs(cx(byId(c,"map").rect)-1500)<1.f && std::abs(cy(byId(c,"map").rect)-300)<1.f);
   }
 
+// The language button of the settings: the owner reads the language from its settings at every frame (applyPreferences) and
+// switches it on the event of the button. The language must stay switched, the label of the button and the rows follow it.
+void settingsLanguage() {
+  Controls c;
+  c.configure(2400,1080,Mode::Menu);
+  c.resetPointers();
+  c.drain();
+  tap(c,special(c,Special::Settings).rect,2);
+  CHECK(c.settingsVisible());
+  c.drain();
+
+  int stored = 0;   // the setting of the owner
+  const char* labels[] = {"EN","PL","RU","EN"};
+  for(int i=1; i<=3; ++i) {
+    tap(c,special(c,Special::Language).rect,2);
+    // the next frame of the owner: the preferences first, the events after them
+    c.setLanguage(stored);
+    for(const auto& e:c.drain())
+      if(e.kind==Event::Special && int(e.code)==Special::Language) {
+        stored = (stored+1)%3;
+        c.setLanguage(stored);
+        }
+    c.setLanguage(stored);
+    CHECK(stored==i%3);
+    CHECK(c.language()==i%3);
+    CHECK(special(c,Special::Language).label==std::string(labels[i]));
+    CHECK(c.settingsVisible());
+    }
+  c.setLanguage(1);
+  CHECK(special(c,Special::Mods).label==std::string("Mody"));
+  }
+
 int main() {
   settingsRows();
   sideStepOption();
@@ -920,6 +953,7 @@ int main() {
   speedButton();
   inventoryActions();
   settingsAreIsolated();
+  settingsLanguage();
   resetStress();
   std::puts("PASS");
   return 0;

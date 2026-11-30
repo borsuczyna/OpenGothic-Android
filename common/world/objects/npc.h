@@ -442,6 +442,7 @@ class Npc final {
     Item*     addItem    (std::unique_ptr<Item>&& i);
     bool      takeItem   (Item& i, bool animate = true);
     bool      headBlocked(const Tempest::Vec3& at) const;
+    bool      columnBlocked(const Tempest::Vec3& at, float from, float to, bool objectsOnly) const;
     void      onWldItemRemoved(const Item& itm);
     void      delItem    (size_t id, uint32_t amount);
     void      useItem    (size_t item);

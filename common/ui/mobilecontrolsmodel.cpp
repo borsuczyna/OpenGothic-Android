@@ -769,10 +769,9 @@ void Controls::activate(Button button) {
     return;
     }
   if(button.special==Special::Language) {
+    // the owner switches the language and keeps it in the settings: it sets the preferences anew at every frame, from the
+    // settings, a language changed here only was put back to the old one before the owner had saved it
     cancel();
-    lang = (lang+1)%3;
-    rebuild();
-    // the owner keeps the choice in the settings
     events.push_back({Event::Special,Key::Enter,0,0,uint32_t(button.special)});
     return;
     }

@@ -5621,27 +5621,50 @@ bool Npc::tryTranslate(const Vec3& to) {
   return tryTranslate(to,out);
   }
 
-/// Something of the world (a vob) is over the knees and under the top of the head of the player at the place: the body of the physics is
-/// only the upper part of the character and it is thin, it went through the bars of the grate of the hatch on the ship in CoM (the
-/// stairs lead under the grate) and the player came out on the top of it. A ring of rays up, a grate has holes.
-bool Npc::headBlocked(const Vec3& at) const {
-  static const float ring[9][2] = {{0,0},{22,0},{-22,0},{0,22},{0,-22},{16,16},{-16,16},{16,-16},{-16,-16}};
-  for(auto& o:ring) {
-    const Vec3 a(at.x+o[0], at.y+60.f,  at.z+o[1]);
-    const Vec3 b(at.x+o[0], at.y+172.f, at.z+o[1]);
+/// Something of the world is in the column over the place, between the heights from and to: a grid of rays up (17 of them, up to
+/// the width of the body). A grate has holes: a ring of 9 rays could stand between its bars, and the player jumped up through it.
+bool Npc::columnBlocked(const Vec3& at, float from, float to, bool objectsOnly) const {
+  if(to<=from)
+    return false;
+  static const float grid[17][2] = {
+    {0,0},
+    {11,0},{8,8},{0,11},{-8,8},{-11,0},{-8,-8},{0,-11},{8,-8},
+    {22,9},{9,22},{-9,22},{-22,9},{-22,-9},{-9,-22},{9,-22},{22,-9},
+    };
+  for(auto& o:grid) {
+    const Vec3 a(at.x+o[0], from, at.z+o[1]);
+    const Vec3 b(at.x+o[0], to,   at.z+o[1]);
     auto r = owner.physic()->ray(a,b);
-    if(r.hasCol && r.object)
+    if(r.hasCol && (r.object || !objectsOnly))
       return true;
     }
   return false;
   }
 
+/// Something of the world (a vob) is over the knees and under the top of the head of the player at the place: the body of the physics is
+/// only the upper part of the character and it is thin, it went through the bars of the grate of the hatch on the ship in CoM (the
+/// stairs lead under the grate) and the player came out on the top of it.
+bool Npc::headBlocked(const Vec3& at) const {
+  return columnBlocked(at,at.y+60.f,at.y+172.f,true);
+  }
+
 bool Npc::tryTranslate(const Vec3& to, DynamicWorld::CollisionTest& out) {
-  // the player only, and only into such a place: a player that is in it already can always go out
-  if(isPlayer() && headBlocked(to) && !headBlocked(Vec3(x,y,z))) {
-    out.normal  = Vec3(x,y,z)-to;
-    out.preFall = false;
-    return false;
+  if(isPlayer() && !isSwim() && !isDive()) {
+    const Vec3 cur(x,y,z);
+    bool refuse = false;
+    if(to.y>y+1.f) {
+      // up (a jump, a step, the landing on something): nothing may pass from over the head down through the body, even when the
+      // head is under it already (the grate of the hatch: a jump under it took the player through it, onto its top)
+      refuse = columnBlocked(to,y+60.f,to.y+172.f,true);
+      } else {
+      // into such a place only: a player that is in it already can always go out (aside or down)
+      refuse = headBlocked(to) && !headBlocked(cur);
+      }
+    if(refuse) {
+      out.normal  = cur-to;
+      out.preFall = false;
+      return false;
+      }
     }
   switch(physic.tryMove(to, out)) {
     case DynamicWorld::MoveCode::MC_Fail:
@@ -5758,6 +5781,30 @@ Npc::JumpStatus Npc::tryJump() {
           ret.anim    = Anim::JumpUp;
           ret.noClimb = true;
           return ret;
+          }
+        }
+      // and the denser grid for the vobs: the 5 rays stood between the bars of the grate and the player climbed onto it
+      if(columnBlocked(pos0, from, jumpY-2.f, true)) {
+        ret.anim    = Anim::JumpUp;
+        ret.noClimb = true;
+        return ret;
+        }
+      // the surface of the ledge is over the player too: the ledge is not in front of him, it is a ceiling (the grate of the hatch
+      // on the ship in CoM is flat, the rays up stop under its top and saw nothing, the player climbed through it onto it). Rays
+      // down from just over the ledge, in the column of the player only (the middle, the sides and the back, not to the front,
+      // where a real ledge is under them).
+      if(isPlayer()) {
+        const Vec3 side = Vec3{-s, 0, c}*15.f;
+        const Vec3 back = Vec3{c, 0, s}*-15.f;
+        const Vec3 col[4] = {Vec3(), side, side*-1.f, back};
+        for(auto& o:col) {
+          const Vec3 a(pos0.x+o.x, jumpY+5.f, pos0.z+o.z);
+          auto r = owner.physic()->ray(a, Vec3(a.x, from, a.z));
+          if(r.hasCol && r.v.y>from) {
+            ret.anim    = Anim::JumpUp;
+            ret.noClimb = true;
+            return ret;
+            }
           }
         }
       }

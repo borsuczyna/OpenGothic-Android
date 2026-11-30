@@ -723,8 +723,11 @@ void AndroidInput::Controller::onSpecial(int id) {
   if(id==Mobile::Special::HudReset)
     return;
   if(id==Mobile::Special::Language) {
-    Gothic::settingsSetI(Section,"uiLanguage",controls.language());
+    // the next language (EN, PL, RU): first in the settings, applyPreferences() takes it from there at every frame
+    const int next = (std::clamp(Gothic::settingsGetI(Section,"uiLanguage"),0,Mobile::LanguageCount-1)+1)%Mobile::LanguageCount;
+    Gothic::settingsSetI(Section,"uiLanguage",next);
     Gothic::flushSettings();
+    controls.setLanguage(next);
     return;
     }
 
