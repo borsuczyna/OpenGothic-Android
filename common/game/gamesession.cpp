@@ -365,6 +365,9 @@ void GameSession::tick(uint64_t dt) {
 
   if(exitSessionFlg) {
     exitSessionFlg = false;
+    // the menus (the dialog, the inventory) forget the characters first, while the world is still there: the end of the
+    // credits of CoM (ExitSession) came during an open dialog and the dialog menu painted a character of the freed world
+    Gothic::inst().onSessionEnding();
     Gothic::inst().clearGame();
     Gothic::inst().onSessionExit();
     return;

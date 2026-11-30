@@ -103,6 +103,7 @@ class Npc final {
     auto       cameraMatrix(bool isFirstPerson = false) const -> Tempest::Matrix4x4;
     float      rotation() const;
     float      rotationRad() const;
+    void       syncCompatTrafo();
     float      rotationY() const;
     float      rotationYRad() const;
     float      runAngle() const { return runAng; }

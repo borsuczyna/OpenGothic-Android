@@ -78,6 +78,7 @@ MainWindow::MainWindow(Device& device)
 
   Gothic::inst().onStartLoading.bind(this,&MainWindow::onStartLoading);
   Gothic::inst().onWorldLoaded .bind(this,&MainWindow::onWorldLoaded);
+  Gothic::inst().onSessionEnding.bind(this,&MainWindow::onSessionEnding);
   Gothic::inst().onSessionExit .bind(this,&MainWindow::onSessionExit);
 
   Gothic::inst().onVideo       .bind(this,&MainWindow::onVideo);
@@ -1518,10 +1519,14 @@ void MainWindow::loadGame(std::string_view slot) {
   }
 
 void MainWindow::saveGame(std::string_view slot, std::string_view name) {
-  if(dialogs.isActive())
+  if(dialogs.isActive()) {
+    Log::i("The game is not saved to ",slot,": a dialog is open");
     return;
-  if(auto w = Gothic::inst().world(); w!=nullptr && w->currentCs()!=nullptr)
+    }
+  if(auto w = Gothic::inst().world(); w!=nullptr && w->currentCs()!=nullptr) {
+    Log::i("The game is not saved to ",slot,": a cutscene runs");
     return;
+    }
   if(auto w = Gothic::inst().world(); w!=nullptr && w->script().dmaSaveDisabled()) {
     // CoM does not let the player save in its scenes
     Log::i("The scripts of the mod do not allow saving now (ENABLESAVEGAME)");
@@ -1622,6 +1627,14 @@ void MainWindow::onWorldLoaded() {
     pl->multSpeed(1.f);
   lastTick = Application::tickCount();
   player.clearFocus();
+  }
+
+void MainWindow::onSessionEnding() {
+  // called before the session goes away (GameSession::tick): no pointers to its characters and items stay in the menus
+  player   .clearInput();
+  player   .clearFocus();
+  inventory.onWorldChanged();
+  dialogs  .onWorldChanged();
   }
 
 void MainWindow::onSessionExit() {

@@ -4,6 +4,7 @@
 
 #include <Tempest/Matrix4x4>
 #include <Tempest/Log>
+#include <cstring>
 #include <cctype>
 
 #include "graphics/mesh/skeleton.h"
@@ -6160,6 +6161,21 @@ Matrix4x4 Npc::mkPositionMatrix() const {
   return mt;
   }
 
+// zCVob.trafoObjToWorld of the scripts (Ikarus, the map of CoM): the place and the rotation about Y, the same as the memory of
+// the handle of a character (DirectMemory::syncHandleObject)
+void Npc::syncCompatTrafo() {
+  if(hnpc==nullptr)
+    return;
+  const float a = rotationRad();
+  const float c = std::cos(a), s = std::sin(a);
+  const float m[16] = { c, 0, s, x,
+                        0, 1, 0, y,
+                       -s, 0, c, z,
+                        0, 0, 0, 1 };
+  static_assert(sizeof(m)==sizeof(hnpc->compat_trafo));
+  std::memcpy(hnpc->compat_trafo,m,sizeof(m));
+  }
+
 void Npc::updateTransform() {
   updateAnimation(0, true);
   }
@@ -6191,6 +6207,7 @@ void Npc::updateAnimation(uint64_t dt, bool force) {
 
     visual.setObjMatrix(pos,false);
     durtyTranform = 0;
+    syncCompatTrafo();
     }
 
   bool syncAtt = visual.updateAnimation(this,nullptr,owner,dt,force);

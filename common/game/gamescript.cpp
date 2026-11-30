@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 #include "game/compatibility/directmemory.h"
+#include "game/compatibility/gaplog.h"
 #include "game/definitions/spelldefinitions.h"
 #include "game/serialize.h"
 #include "utils/string_frm.h"
@@ -96,7 +97,9 @@ GameScript::GameScript(GameSession &owner)
     throw std::runtime_error("Cannot find script symbol SELF, OTHER, ITEM, VICTIM, or HERO! Cannot proceed!");
 
   vmLang = Gothic::inst().settingsGetI("GAME", "language");
+  Compatibility::GapLog::inst().setVm(&vm);
   vm.register_exception_handler([](zenkit::DaedalusVm& v, const zenkit::DaedalusScriptError& exc, const zenkit::DaedalusInstruction& instr) {
+    Compatibility::GapLog::inst().note(Compatibility::GapLog::Kind::ScriptError, 0, exc.what());
     const auto ret = zenkit::lenient_vm_exception_handler(v,exc,instr);
     // where the script was: the first times that every error happens, so a log is not drowned
     static std::unordered_map<std::string,int> seen;
@@ -386,6 +389,8 @@ void GameScript::dmaFallDamage(Npc& npc) {
 
 GameScript::~GameScript() {
   Gothic::inst().onSettingsChanged.ubind(this,&GameScript::initSettings);
+  Compatibility::GapLog::inst().flush();
+  Compatibility::GapLog::inst().setVm(nullptr);
   }
 
 void GameScript::initCommon() {
@@ -1324,7 +1329,31 @@ void GameScript::exec(const GameScript::DlgChoice &dlg, Npc& player, Npc& npc) {
         ++i;
       }
     }
-  vm.call_function(vm.find_symbol_by_index(dlg.scriptFn));
+  auto* fn = vm.find_symbol_by_index(dlg.scriptFn);
+  if(fn==nullptr || fn->type()!=zenkit::DaedalusDataType::FUNCTION) {
+    vm.call_function(fn);   // throws with the reason
+    return;
+    }
+  // The engine calls the function of a choice without arguments. CoM adds choices whose function has a parameter
+  // (RESERVED_FUNC_INT_PAR_INT1_56(int), the trophies of Markus): the original parser pops its empty stack and the
+  // parameter is 0, ZenKit would refuse the call ("not enough arguments") and the dialog would break.
+  auto params = vm.find_parameters_for_function(fn);
+  if(params.empty()) {
+    vm.call_function(fn);
+    return;
+    }
+  for(auto& p:params) {
+    switch(p.type()) {
+      case zenkit::DaedalusDataType::FLOAT:    vm.push_float(0.f);       break;
+      case zenkit::DaedalusDataType::STRING:   vm.push_string("");       break;
+      case zenkit::DaedalusDataType::INSTANCE: vm.push_instance(nullptr); break;
+      default:                                 vm.push_int(0);           break;
+      }
+    }
+  Log::d("the choice ",fn->name()," has ",params.size()," parameter(s): it is called with 0 as the original engine does");
+  vm.unsafe_call(fn);
+  if(fn->has_return())
+    (void)vm.pop_int();   // the value of a choice is not used
   }
 
 void GameScript::printCannotUseError(Npc& npc, int32_t atr, int32_t nValue) {
@@ -3975,8 +4004,10 @@ int GameScript::hlp_random(int bound) {
   return int32_t(randGen() % mod);
   }
 
-bool GameScript::hlp_isvalidnpc(std::shared_ptr<zenkit::INpc> npcRef) {
-  auto self = findNpc(npcRef);
+// Any instance can be asked (the original engine checks the class of the object): Ikarus gives a pointer that is not a
+// character as an instance of the memory (ClearSlowdownSpell: Hlp_IsValidNpc(_^(Npc_FindByID(id)))), that is not a character
+bool GameScript::hlp_isvalidnpc(std::shared_ptr<zenkit::DaedalusInstance> npcRef) {
+  auto self = findNpc(std::dynamic_pointer_cast<zenkit::INpc>(npcRef));
   return self != nullptr;
   }
 
@@ -3990,8 +4021,8 @@ bool GameScript::hlp_isitem(std::shared_ptr<zenkit::IItem> itemRef, int instance
     }
   }
 
-bool GameScript::hlp_isvaliditem(std::shared_ptr<zenkit::IItem> itemRef) {
-  auto item = findItem(itemRef.get());
+bool GameScript::hlp_isvaliditem(std::shared_ptr<zenkit::DaedalusInstance> itemRef) {
+  auto item = findItem(dynamic_cast<zenkit::IItem*>(itemRef.get()));
   return item!=nullptr;
   }
 

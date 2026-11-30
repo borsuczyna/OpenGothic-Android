@@ -1,5 +1,8 @@
 #pragma once
 
+#include <algorithm>
+#include <iterator>
+#include <map>
 #include <vector>
 #include <cstdint>
 #include <functional>
@@ -83,6 +86,11 @@ class Mem32 {
     /// For the log: the address of the last write that went through a callback
     ptr32_t lastWriteAddress() const { return lastWrite; }
 
+    /// The reads and the writes of the scripts (readInt, writeInt, the bytes, copyBytes) in the regions of a type: the
+    /// layer sees which fields of its objects are used (GapLog, Kind::Field). `region` is the start of the region.
+    using Observer = std::function<void(ptr32_t region, ptr32_t address, uint32_t size, bool write)>;
+    void    setObserver(Type t, Observer fn) { observers[t] = std::move(fn); }
+
     void    writeInt (ptr32_t address, int32_t v);
     int32_t readInt  (ptr32_t address);
     void    copyBytes(ptr32_t src, ptr32_t dst, uint32_t size);
@@ -123,6 +131,28 @@ class Mem32 {
     bool     implRealloc(ptr32_t address, uint32_t size);
     Region*  implTranslate(ptr32_t address);
     Region*  translate(ptr32_t address);
+    using    RegionMap = std::map<ptr32_t,Region>;
+    using    RegionIt  = RegionMap::iterator;
+    /// the region that begins at the address or before it (the regions are sorted by the address), end() if none
+    RegionIt regionAt(ptr32_t address);
+    /// a free region is joined with its free neighbours; the iterator of the joined one
+    RegionIt mergeUnused(RegionIt at);
+    /// the region is cut in two at `offset`: the second part is a new free region (otherwise a copy of the first), returned
+    RegionIt split(RegionIt at, uint32_t offset);
+    /// a region that becomes free leaves the caches of translate (free regions are erased when they are joined)
+    void     forget(const Region* r) {
+      // only the slots of its addresses can hold it
+      const uint64_t first = r->address>>HitShift, last = (uint64_t(r->address)+std::max<uint32_t>(r->size,1)-1)>>HitShift;
+      if(last-first+1>=HitSlots) {
+        std::fill(std::begin(hitCache),std::end(hitCache),nullptr);
+        return;
+        }
+      for(uint64_t i=first; i<=last; ++i) {
+        auto& s = hitCache[i%HitSlots];
+        if(s==r)
+          s = nullptr;
+        }
+      }
     void     compactage();
 
     void     memSyncRead(Type       t, const Region& rgn, ptr32_t address, uint32_t size);
@@ -132,7 +162,24 @@ class Mem32 {
     void     memSyncWrite(Callback& cb, const Region& rgn, ptr32_t address, uint32_t size);
 
     ptr32_t             lastWrite = 0;
-    std::vector<Region> region;
+    /// the regions cover the address space one after the other, by the address. A map: the blocks of LeGo come and go by
+    /// thousands, and the inserts and erases in the middle of a vector moved half of it every time (~45% of the time of dlgall)
+    RegionMap           region;
+    ptr32_t             allocHint = 0;        // next fit: the search starts at the region of the last block
+    /// the regions of the last translates by the address (16 bytes a slot; the nodes of a map do not move): the scripts read
+    /// the fields of the same objects and the buckets of the hash tables many times in a row
+    static constexpr uint32_t HitSlots = 65536;
+    static constexpr uint32_t HitShift = 4;
+    std::vector<Region*> hitCache = std::vector<Region*>(HitSlots,nullptr);
     std::unordered_map<Type, Callback> memMap;
+    std::unordered_map<Type, Observer> observers;
+
+    void     observe(const Region& rgn, ptr32_t address, uint32_t size, bool write) {
+      if(rgn.type==Type::plain || observers.empty())
+        return;
+      auto it = observers.find(rgn.type);
+      if(it!=observers.end())
+        it->second(rgn.address, address, size, write);
+      }
   };
 

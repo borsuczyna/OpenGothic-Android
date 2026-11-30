@@ -24,6 +24,9 @@
         android:usesCleartextTraffic="true"
         android:resizeableActivity="true"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <!-- The ZIP of the logs that "Share the log" sends (Logs.zip): read only, for the application that the player chooses -->
+        <provider android:name="org.opengothic.app.LogProvider" android:authorities="org.opengothic.mobile.logs"
+            android:exported="false" android:grantUriPermissions="true" />
         <!-- Imports the game files and starts the game -->
         <activity android:name="org.opengothic.app.LauncherActivity" android:exported="true"
             android:screenOrientation="userLandscape"

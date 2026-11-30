@@ -70,7 +70,8 @@ struct Preferences {
   int padStyle    = 0;   // the left stick of a gamepad: 0 walks where it points (a diagonal), 1 as the touch stick (a turn, a side step with a weapon drawn)
   };
 
-Preferences preferences();
+Preferences preferences();      // kept until the settings change
+Preferences readPreferences();  // from the settings, every time
 
 class Controller {
   public:

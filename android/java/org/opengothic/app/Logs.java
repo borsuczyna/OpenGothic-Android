@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -16,6 +17,8 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * The logs of the game: the engine writes log.txt and crash.log to the files of the application, where only the application
@@ -84,6 +87,11 @@ final class Logs {
         if (!exits.isEmpty())
             b.append("\n---- the system about the end of the process (newest first)\n").append(exits);
         b.append("\n---- log.txt\n").append(log);
+        // the run before (the engine keeps it when it starts again): the error is there when the player has started the game
+        // once more before sending the report
+        String previous = tail(new File(dir, "log-previous.txt"), maxBytes / 3);
+        if (!previous.isEmpty())
+            b.append("\n---- log-previous.txt (the run before)\n").append(previous);
         return b.toString();
     }
 
@@ -144,7 +152,55 @@ final class Logs {
         }
     }
 
-    /** Hands the report to another application and keeps a copy where a file manager or adb can reach it. */
+    /** The files of the logs that go into the ZIP of a report, as the engine writes them to the files of the application. */
+    private static final String[] LOG_FILES = {"log.txt", "log-previous.txt", "crash.log", "lifecycle.txt", "ikarus-gaps.json",
+                                               "safegpu.lock", "safegpu.mode"};
+
+    /**
+     * The ZIP of the logs in the cache of the application (LogProvider gives it out): the report, the whole log.txt (the text of
+     * a message holds only its end, a log of a mod like The Chronicles of Myrtana has megabytes), the log of the run before,
+     * crash.log and the other files of LOG_FILES. Null when it cannot be written.
+     */
+    static File zip(Context c) {
+        File dir = LogProvider.folder(c);
+        if (!dir.isDirectory() && !dir.mkdirs())
+            return null;
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+        File zip = new File(dir, "opengothic-logs-" + stamp + ".zip");
+        // the ZIPs of the reports before go away: only the newest one is kept
+        File[] old = dir.listFiles();
+        if (old != null)
+            for (File f : old)
+                if (!f.equals(zip))
+                    f.delete();
+        byte[] buf = new byte[64 * 1024];
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
+            out.putNextEntry(new ZipEntry("report.txt"));
+            out.write(report(c, 400000).getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+            for (String name : LOG_FILES) {
+                File f = new File(c.getFilesDir(), name);
+                if (!f.isFile())
+                    continue;
+                out.putNextEntry(new ZipEntry(name));
+                try (FileInputStream in = new FileInputStream(f)) {
+                    for (int n; (n = in.read(buf)) > 0; )
+                        out.write(buf, 0, n);
+                }
+                out.closeEntry();
+            }
+        } catch (IOException e) {
+            zip.delete();
+            return null;
+        }
+        return zip;
+    }
+
+    /**
+     * Hands the report to another application: a ZIP of all the logs (zip above) as the attachment and the beginning of the
+     * report as the text (a messenger that takes no files still gets the end of the log). A copy of the report stays where a
+     * file manager or adb can reach it.
+     */
     static void share(Activity a) {
         String text = report(a, 60000);
         File external = a.getExternalFilesDir(null);
@@ -156,7 +212,14 @@ final class Logs {
             }
         }
         Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
+        File zip = zip(a);
+        if (zip != null) {
+            send.setType("application/zip");
+            send.putExtra(Intent.EXTRA_STREAM, LogProvider.uriOf(zip));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } else {
+            send.setType("text/plain");
+        }
         send.putExtra(Intent.EXTRA_SUBJECT, "OpenGothic log");
         send.putExtra(Intent.EXTRA_TEXT, text);
         a.startActivity(Intent.createChooser(send, Texts.t("Share the log", "Udostępnij log")));

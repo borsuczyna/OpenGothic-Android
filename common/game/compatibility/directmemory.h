@@ -4,6 +4,7 @@
 
 #include "game/gamescript.h"
 
+#include <array>
 #include <map>
 #include <functional>
 #include <unordered_map>
@@ -151,6 +152,7 @@ class DirectMemory {
     ptr32_t     gameman_Ptr     = 0;
     ptr32_t     zFactory_Ptr    = 0;
     ptr32_t     fontMan_Ptr     = 0;
+    ptr32_t     zRenderer_Ptr   = 0;
     ptr32_t     focusList[6]    = {};
 
     ptr32_t     scriptVariables = 0;
@@ -270,6 +272,7 @@ class DirectMemory {
     void        tickVobStates();
     void        setupEngineCalls();
     void        syncHandleObject(uint8_t* raw, zenkit::DaedalusInstance& inst, bool write);
+    void        observeHandleAccess(ptr32_t region, ptr32_t address, uint32_t size, bool write);
 
     // views, textures and fonts of LeGo
     struct FontInfo {
@@ -306,6 +309,9 @@ class DirectMemory {
     int         mem_insttoptr(int index);
     auto        _takeref(zenkit::DaedalusVm& vm) -> zenkit::DaedalusNakedCall;
     int         mem_readint       (int address);
+    /// the index of the value among count ints at data, from the index from; -1 when it is not there
+    int         arrayFind         (int32_t data, int32_t from, int32_t count, int32_t value);
+    void        memError          (const std::string& text);
     void        mem_writeint      (int address, int val);
     void        mem_copybytes     (int src, int dst, int size);
     std::string mem_readstring    (int address);
@@ -352,6 +358,11 @@ class DirectMemory {
     // winapi
     void        setupWinapiFunctions();
     void        setupUtilityFunctions();
+    /// the hot functions of LeGo answered here (the hash tables of PermMem), each one only when its bytecode is the known one
+    void        setupNativeLeGo(const std::array<uint32_t,256>& crcTable);
+    /// the opcodes of a function of the scripts and the names of the functions it calls ("pushv movi bl:_^ ..."), to see that
+    /// a function that is answered natively is the one of LeGo and not a version that a mod has changed
+    std::string bytecodeShape(const zenkit::DaedalusSymbol& fn);
     void        setupHookEngine();
     void        setupzCParserFunctions();
     void        setupInitFileFunctions();

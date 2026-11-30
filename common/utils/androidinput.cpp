@@ -291,6 +291,18 @@ void drawCentered(Painter& p, Font& font, const Mobile::Rect& r, const std::stri
 }
 
 AndroidInput::Preferences AndroidInput::preferences() {
+  // read several times in every frame (the controls, the scale of the interface): ~30 lookups of the ini by the name each
+  // time, 5% of the time of a frame. Kept until the settings change.
+  static Preferences cached;
+  static uint64_t    cachedGen = 0;
+  if(cachedGen==Gothic::settingsGeneration())
+    return cached;
+  cached    = readPreferences();
+  cachedGen = Gothic::settingsGeneration();
+  return cached;
+  }
+
+AndroidInput::Preferences AndroidInput::readPreferences() {
   Preferences ret;
   if(Gothic::settingsGetI(Section,"version")==0)
     return ret;

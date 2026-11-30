@@ -347,9 +347,9 @@ class GameScript final {
     bool game_initenglish    ();
 
     int  hlp_random          (int bound);
-    bool hlp_isvalidnpc      (std::shared_ptr<zenkit::INpc> npcRef);
+    bool hlp_isvalidnpc      (std::shared_ptr<zenkit::DaedalusInstance> npcRef);
     bool hlp_isitem          (std::shared_ptr<zenkit::IItem> itemRef, int instanceSymbol);
-    bool hlp_isvaliditem     (std::shared_ptr<zenkit::IItem> itemRef);
+    bool hlp_isvaliditem     (std::shared_ptr<zenkit::DaedalusInstance> itemRef);
     int  hlp_getinstanceid   (std::shared_ptr<zenkit::DaedalusInstance> instance);
     auto hlp_getnpc          (int instanceSymbol) -> std::shared_ptr<zenkit::INpc>;
 

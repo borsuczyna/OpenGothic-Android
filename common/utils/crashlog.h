@@ -10,6 +10,9 @@ class CrashLog final {
     static void setGpu(std::string_view name);
 
     static void dumpStack(const char* sig, const char* extGpuLog);
+    /// writes what the file of the log keeps in its buffer: called first when the process dies (the errors are not written
+    /// to the disk one by one, see game/main.cpp)
+    static void setLogFlush(void (*fn)());
 
     /// The memory of the process and of the system (Linux, Android): where a std::bad_alloc comes from, the process, the system or the limit of the mappings
     static std::string memoryInfo();
