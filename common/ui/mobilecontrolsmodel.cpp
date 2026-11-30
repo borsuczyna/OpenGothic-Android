@@ -1,4 +1,5 @@
 #include "mobilecontrolsmodel.h"
+#include "mobiletexts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -341,13 +342,15 @@ void Controls::buildSettings(const Anchor& a) {
   const float rowH  = std::min(36.f*scale,pitch-2.f*scale)/scale;
   float       y     = a.t;
   for(int i:rows) {
-    add(width*0.22f,y,560,rowH,labels[i],Key::Enter).special = Special::FirstSetting+i;
+    add(width*0.22f,y,560,rowH,Mobile::text(lang,labels[i]),Key::Enter).special = Special::FirstSetting+i;
     y += pitch;
     }
-  add(width*0.22f,y,560,rowH,"Edit HUD layout",Key::Enter).special = Special::EditHud;
+  add(width*0.22f,y,560,rowH,Mobile::text(lang,"Edit HUD layout"),Key::Enter).special = Special::EditHud;
 
   // The menu of the mods, bottom left: it is never covered by the rows, they start at 22% of the width
-  add(a.l,a.b-36.f*scale,150,36,"Mods",Key::Enter).special = Special::Mods;
+  add(a.l,a.b-36.f*scale,150,36,Mobile::text(lang,"Mods"),Key::Enter).special = Special::Mods;
+  // the language of these texts, top left (the rows start at 22% of the width, the way back is on the right)
+  add(a.l,a.t,96,36,Mobile::languageLabel(lang),Key::Enter).special = Special::Language;
 
   // The way out: the same button that has opened the settings, it is drawn as the arrow back
   round(fromRight(62),fromTop(36),50,"SETTINGS",Key::Enter).special = Special::Settings;
@@ -763,6 +766,14 @@ void Controls::activate(Button button) {
     places.clear();
     hudChanged = true;
     rebuild();
+    return;
+    }
+  if(button.special==Special::Language) {
+    cancel();
+    lang = (lang+1)%3;
+    rebuild();
+    // the owner keeps the choice in the settings
+    events.push_back({Event::Special,Key::Enter,0,0,uint32_t(button.special)});
     return;
     }
   if(button.special==Special::Mods) {

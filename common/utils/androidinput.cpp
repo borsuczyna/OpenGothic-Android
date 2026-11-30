@@ -8,6 +8,7 @@
 #include <Tempest/Application>
 #include <Tempest/Event>
 #include <Tempest/Painter>
+#include <Tempest/Utf8Iterator>
 #include <Tempest/SystemApi>
 #include <Tempest/Window>
 #ifdef __ANDROID__
@@ -23,6 +24,7 @@
 #include "scripting/modhost.h"
 
 #include "touchassets.h"
+#include "ui/mobiletexts.h"
 
 using namespace Tempest;
 using Mobile::Key;
@@ -196,28 +198,32 @@ int nextValue(int setting, int value) {
   return value;
   }
 
-std::string settingText(int setting, const std::string& label) {
+std::string settingText(int setting, const std::string& label, int lang) {
   const int value = Gothic::settingsGetI(Section,SettingNames[setting]);
+  // "the name: the value", both in the language of the settings
+  auto both = [lang](const char* name, const char* val) {
+    return std::string(Mobile::text(lang,name))+": "+Mobile::text(lang,val);
+    };
   if(setting==Mobile::SettingEffects)
-    return value ? "SSAO effects: ON" : "SSAO effects: OFF";
+    return both("SSAO effects",value ? "ON" : "OFF");
   if(setting==Mobile::SettingVibration)
-    return value ? "Vibration: ON" : "Vibration: OFF";
+    return both("Vibration",value ? "ON" : "OFF");
   if(setting==Mobile::SettingHudNumbers)
-    return value ? "HP/Mana numbers: ON" : "HP/Mana numbers: OFF";
+    return both("HP/Mana numbers",value ? "ON" : "OFF");
   if(setting==Mobile::SettingHudXp)
-    return value ? "XP counter: ON" : "XP counter: OFF";
+    return both("XP counter",value ? "ON" : "OFF");
   if(setting==Mobile::SettingStrafe)
-    return value ? "Step buttons: ON" : "Step buttons: OFF";
+    return both("Step buttons",value ? "ON" : "OFF");
   if(setting==Mobile::SettingPadStyle)
-    return value ? "Gamepad movement: Touch style" : "Gamepad movement: Diagonal";
+    return both("Gamepad movement",value ? "Touch style" : "Diagonal");
   if(setting==Mobile::SettingReflections)
-    return value ? "Water reflections: ON" : "Water reflections: sky only";
+    return both("Water reflections",value ? "ON" : "sky only");
   if(setting==Mobile::SettingRain)
-    return value<=0 ? "Rain: OFF" : value==1 ? "Rain: light" : value==2 ? "Rain: normal" : "Rain: heavy";
+    return both("Rain",value<=0 ? "OFF" : value==1 ? "light" : value==2 ? "normal" : "heavy");
   if(setting==Mobile::SettingWetGround)
-    return value<=0 ? "Wet ground: OFF" : value==1 ? "Wet ground: darker only" : "Wet ground: reflections";
+    return both("Wet ground",value<=0 ? "OFF" : value==1 ? "darker only" : "reflections");
   if(setting==Mobile::SettingAutoLock)
-    return value ? "Auto lock on weapon draw: ON" : "Auto lock on weapon draw: OFF";
+    return both("Auto lock on weapon draw",value ? "ON" : "OFF");
   if(setting==Mobile::SettingSpeed)
     return label+"   "+std::to_string(value/100)+"."+std::to_string(value%100/10)+"x";
 
@@ -264,8 +270,11 @@ void drawCentered(Painter& p, Font& font, const Mobile::Rect& r, const std::stri
                   const Color& color = Color(1.f,1.f,1.f)) {
   int pen = 0, left = 0, right = 0, top = 0, bottom = 0;
   bool any = false;
-  for(unsigned char ch:label) {
-    const auto g = font.letterGeometry(char32_t(ch));
+  // the letters of UTF-8 (Polish, Cyrillic of the settings), not its bytes
+  Utf8Iterator it(label);
+  while(it.hasData()) {
+    const char32_t ch = it.next();
+    const auto g = font.letterGeometry(ch);
     if(!g.size.isEmpty()) {
       const int l = pen+g.dpos.x;
       const int t = -g.dpos.y;
@@ -585,6 +594,7 @@ void AndroidInput::Controller::applyPreferences() {
   pad.style(pref.padStyle!=0 ? Mobile::Gamepad::Style::Touch : Mobile::Gamepad::Style::Diagonal);
   // the game is vanilla: the fast forward is on the HUD and in the settings only when a mod has asked for it
   controls.features(Scripting::ModHost::inst().fastForwardWanted(),pref.strafe!=0);
+  controls.setLanguage(Gothic::settingsGetI(Section,"uiLanguage"));
   }
 
 void AndroidInput::Controller::loadHudPlaces() {
@@ -712,6 +722,11 @@ void AndroidInput::Controller::onSpecial(int id) {
     }
   if(id==Mobile::Special::HudReset)
     return;
+  if(id==Mobile::Special::Language) {
+    Gothic::settingsSetI(Section,"uiLanguage",controls.language());
+    Gothic::flushSettings();
+    return;
+    }
 
   const int setting = id-Mobile::Special::FirstSetting;
   if(0<=setting && setting<Mobile::SettingCount) {
@@ -887,7 +902,7 @@ void AndroidInput::Controller::paintButton(Painter& p, Font& font, size_t index)
     setFontSize(p,font,(controls.settingsVisible() ? 18.f : game ? 11.f : 16.f)*s);
     const int setting = b.special-Mobile::Special::FirstSetting;
     if(0<=setting && setting<Mobile::SettingCount)
-      drawCentered(p,font,r,settingText(setting,b.label)); else
+      drawCentered(p,font,r,settingText(setting,b.label,controls.language())); else
       drawCentered(p,font,r,b.label);
     return;
     }

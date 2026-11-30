@@ -5621,7 +5621,28 @@ bool Npc::tryTranslate(const Vec3& to) {
   return tryTranslate(to,out);
   }
 
+/// Something of the world (a vob) is over the knees and under the top of the head of the player at the place: the body of the physics is
+/// only the upper part of the character and it is thin, it went through the bars of the grate of the hatch on the ship in CoM (the
+/// stairs lead under the grate) and the player came out on the top of it. A ring of rays up, a grate has holes.
+bool Npc::headBlocked(const Vec3& at) const {
+  static const float ring[9][2] = {{0,0},{22,0},{-22,0},{0,22},{0,-22},{16,16},{-16,16},{16,-16},{-16,-16}};
+  for(auto& o:ring) {
+    const Vec3 a(at.x+o[0], at.y+60.f,  at.z+o[1]);
+    const Vec3 b(at.x+o[0], at.y+172.f, at.z+o[1]);
+    auto r = owner.physic()->ray(a,b);
+    if(r.hasCol && r.object)
+      return true;
+    }
+  return false;
+  }
+
 bool Npc::tryTranslate(const Vec3& to, DynamicWorld::CollisionTest& out) {
+  // the player only, and only into such a place: a player that is in it already can always go out
+  if(isPlayer() && headBlocked(to) && !headBlocked(Vec3(x,y,z))) {
+    out.normal  = Vec3(x,y,z)-to;
+    out.preFall = false;
+    return false;
+    }
   switch(physic.tryMove(to, out)) {
     case DynamicWorld::MoveCode::MC_Fail:
       return false;
