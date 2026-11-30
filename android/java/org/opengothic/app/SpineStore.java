@@ -156,6 +156,9 @@ final class SpineStore {
     /** The mods that were found to need Ikarus or LeGo: the id and the library. */
     Map<Integer, String> blocked() {
         Map<Integer, String> ret = new HashMap<>();
+        // the mods with Ikarus and LeGo are not blocked any more (SpineInstaller.ALLOW_LIBRARIES): the old notes do not count
+        if (SpineInstaller.ALLOW_LIBRARIES)
+            return ret;
         File f = blockedFile();
         if (!f.isFile())
             return ret;

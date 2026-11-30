@@ -135,11 +135,12 @@ public final class SpineDownloadService extends Service {
         // what the report of the mod says (mod-logs/): the files that were left out, and how it ended
         final java.util.List<String> skipped = new java.util.concurrent.CopyOnWriteArrayList<>();
         SpineStore.Mod installedMod = null;
+        String uses = null;
         try {
             SpineStore store = new SpineStore(external);
             String language = Locale.getDefault().getLanguage();
             if (s.check)
-                SpineInstaller.check(store, p, language, progress);
+                uses = SpineInstaller.check(store, p, language, progress);
             else
                 installedMod = SpineInstaller.install(store, p, language, progress, skipped);
             s.done = true;
@@ -159,7 +160,7 @@ public final class SpineDownloadService extends Service {
                 wake.release();
             try {
                 SefarisReport.installSpine(SefarisReport.app(this), external, p, s.check, skipped, installedMod,
-                        s.error != null ? s.error : s.cancelled ? "cancelled by the player" : null, s.library, s.blockedIn);
+                        s.error != null ? s.error : s.cancelled ? "cancelled by the player" : null, s.library, s.blockedIn, uses);
             } catch (RuntimeException e) {
                 Log.w("OpenGothic/Spine", "the report was not written: " + e);
             }

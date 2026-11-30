@@ -5725,6 +5725,23 @@ Npc::JumpStatus Npc::tryJump() {
     return ret;
     }
 
+  // something between the head and the ledge (the grate of the hatch on the ship in CoM: the ray from above found its top and the
+  // player was pulled through it): rays up from the chest, a few of them, a grate has holes
+  {
+    const float from = y + 100.f;
+    if(jumpY-from > 20.f) {
+      static const float off[5][2] = {{0,0},{18,0},{-18,0},{0,18},{0,-18}};
+      for(auto& o:off) {
+        const Vec3 a(pos0.x+o[0], from, pos0.z+o[1]);
+        if(owner.physic()->ray(a, Vec3(a.x, jumpY-2.f, a.z)).hasCol) {
+          ret.anim    = Anim::JumpUp;
+          ret.noClimb = true;
+          return ret;
+          }
+        }
+      }
+  }
+
   if(!physic.testMove(pos1,pos0,info) ||
      !physic.testMove(pos2,pos1,info)) {
     // check approximate path of climb failed

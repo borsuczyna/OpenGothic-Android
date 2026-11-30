@@ -96,6 +96,7 @@ JSValue nearby(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     put(ctx,o,"instance",  game::instanceName(*world,it.clsId()));
     put(ctx,o,"instanceId",double(it.clsId()));
     put(ctx,o,"name",      std::string(it.displayName()));
+    put(ctx,o,"description",std::string(it.description()));
     put(ctx,o,"count",     double(it.count()));
     put(ctx,o,"x",         double(p.x));
     put(ctx,o,"y",         double(p.y));

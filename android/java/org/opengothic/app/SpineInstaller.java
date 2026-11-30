@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import android.util.Log;
 import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 import java.util.zip.ZipEntry;
@@ -72,10 +73,11 @@ final class SpineInstaller {
     }
 
     /**
-     * Set to true to let in the mods that use Ikarus and LeGo: OpenGothic has a partial emulation of them (docs/IKARUS.md) that was
-     * made for one mod, the others are likely to break.
+     * The mods that use Ikarus and LeGo are let in: the engine emulates them (the memory of the scripts, the hooks, the natives of
+     * LeGo; The Chronicles of Myrtana runs). The check of the scripts still finds them, the report of the mod says so and what to
+     * send after playing (the log with ikarus-gaps.json): what the emulation lacks shows up there.
      */
-    static final boolean ALLOW_LIBRARIES = false;
+    static final boolean ALLOW_LIBRARIES = true;
 
     private static final long RESERVE = 200L * 1024 * 1024;
 
@@ -91,16 +93,27 @@ final class SpineInstaller {
     private static Plan plan(SpineStore store, SpineApi.Project p, String phoneLanguage) throws IOException {
         Plan plan = new Plan();
         // the language is the first that has an ini: Gothic starts a mod with it
+        StringBuilder tried = new StringBuilder();
+        String files = "";
         for (String candidate : SpineApi.languageOrder(p, phoneLanguage)) {
             SpineApi.FileList l = SpineApi.files(p.id, candidate);
+            tried.append(tried.length() == 0 ? "" : ", ").append(candidate).append(" ").append(l.files.size()).append(" files");
+            if (files.isEmpty() && !l.files.isEmpty()) {
+                StringBuilder f = new StringBuilder();
+                for (int i = 0; i < l.files.size() && i < 12; ++i)
+                    f.append(i == 0 ? "" : ", ").append(l.files.get(i).file);
+                files = f + (l.files.size() > 12 ? " ..." : "");
+            }
             if (!inis(l).isEmpty()) {
                 plan.list = l;
                 plan.language = candidate;
                 break;
             }
         }
+        // the report says what was there: a patch of the game itself (only volumes of Data, no System/*.ini) or an empty list
         if (plan.list == null)
-            throw new IOException("The mod has no ini file to start it with");
+            throw new IOException("The mod has no ini file to start it with (the lists of the languages: " + tried
+                    + (files.isEmpty() ? "" : "; the files: " + files) + ")");
         if (plan.list.server.isEmpty())
             throw new IOException("The server did not say where the files are");
 
@@ -149,7 +162,7 @@ final class SpineInstaller {
      * Looks for Ikarus and LeGo in the scripts of the mod, reading only the beginning of its archives.
      * @throws Blocked when the mod needs one of them; its files are deleted then
      */
-    static void check(SpineStore store, SpineApi.Project p, String phoneLanguage, Progress progress) throws IOException {
+    static String check(SpineStore store, SpineApi.Project p, String phoneLanguage, Progress progress) throws IOException {
         Plan plan = plan(store, p, phoneLanguage);
         File probed = new File(plan.dir, ".probed");
         List<String> already = readLines(probed, null);
@@ -165,11 +178,17 @@ final class SpineInstaller {
                 appendLine(probed, e.file);
             }
         } catch (Blocked b) {
+            if (ALLOW_LIBRARIES) {
+                // not a reason to remove the mod any more: it is noted for the report, what was downloaded stays for the install
+                store.markChecked(p.id, SpineApi.versionOf(p));
+                return b.library + " (" + b.file + (b.marker.isEmpty() ? "" : ", symbol " + b.marker) + ")";
+            }
             SpineStore.delete(plan.dir);
             store.block(p.id, b.library);
             throw b;
         }
         store.markChecked(p.id, SpineApi.versionOf(p));
+        return null;
     }
 
     private static void probe(String url, File target, SpineApi.Entry entry, Progress progress, long[] bytes) throws IOException {
@@ -197,6 +216,16 @@ final class SpineInstaller {
             throws IOException {
         final File zpart = new File(target.getPath() + ".zpart");
         HttpURLConnection c = open(url);
+        if (c.getResponseCode() == 404) {
+            for (String v : pathVariants(url)) {
+                c.disconnect();
+                c = open(v);
+                if (c.getResponseCode() != 404) {
+                    Log.i("OpenGothic/Spine", entry.file + ": found as " + v);
+                    break;
+                }
+            }
+        }
         OutputStream keep = null;
         boolean ok = false;
         try {
@@ -361,6 +390,32 @@ final class SpineInstaller {
         return b.toString();
     }
 
+    /**
+     * The same file under other spellings of the folder of the volumes: the list of a mod says "Data/modvdf/X.mod.z" and the server
+     * of Spine has "Data/ModVDF/X.mod.z" (Xeres' Return, Odyssee: 404 for every try). The file names stay as they are.
+     */
+    static java.util.List<String> pathVariants(String url) {
+        java.util.List<String> ret = new java.util.ArrayList<>();
+        String low = url.toLowerCase(Locale.ROOT);
+        int at = low.indexOf("/modvdf/");
+        if (at >= 0) {
+            for (String v : new String[] {"ModVDF", "modvdf", "MODVDF", "ModVdf", "modVDF"}) {
+                String u = url.substring(0, at + 1) + v + url.substring(at + 7);
+                if (!u.equals(url) && !ret.contains(u))
+                    ret.add(u);
+            }
+        }
+        int data = low.indexOf("/data/");
+        if (data >= 0) {
+            for (String v : new String[] {"Data", "data", "DATA"}) {
+                String u = url.substring(0, data + 1) + v + url.substring(data + 5);
+                if (!u.equals(url) && !ret.contains(u))
+                    ret.add(u);
+            }
+        }
+        return ret;
+    }
+
     private static HttpURLConnection open(String url) throws IOException {
         Tls.ensure();
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
@@ -413,6 +468,19 @@ final class SpineInstaller {
             if (have > 0)
                 c.setRequestProperty("Range", "bytes=" + have + "-");
             int code = c.getResponseCode();
+            if (code == 404) {
+                for (String v : pathVariants(url)) {
+                    c.disconnect();
+                    c = open(v);
+                    if (have > 0)
+                        c.setRequestProperty("Range", "bytes=" + have + "-");
+                    code = c.getResponseCode();
+                    if (code != 404) {
+                        Log.i("OpenGothic/Spine", entry.file + ": found as " + v);
+                        break;
+                    }
+                }
+            }
 
             final String name = target.getName();
             InputStream body;
