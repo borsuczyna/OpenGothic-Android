@@ -1055,6 +1055,12 @@ void DirectMemory::tickQuivers() {
 auto DirectMemory::triaRedirect(Npc* npc) -> Npc* {
   if(triaCurrent==nullptr || npc==nullptr || npc!=triaOriginal)
     return npc;
+  // after TRIA_Finish the self of the script is the original speaker again (LeGo swaps it back with _TRIA_Finish before the queued
+  // commands run): "Idę z Fabio" in Q102 ends with TRIA_Next(Jorn), and AI_Function(self, Q102_ChangeRoutine), AI_StopProcessInfos(self)
+  // and AI_Function(self, the unlock of the cameras) went to the queue of Jorn and were lost, the camera of the trialog stayed on and the
+  // player could not move
+  if(triaFinishing)
+    return npc;
   auto* running = vm.find_symbol_by_name("TRIA_RUNNING");
   if(running==nullptr || running->get_int()==0)
     return npc;
