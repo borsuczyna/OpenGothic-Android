@@ -133,7 +133,7 @@ JSValue pickup(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   bool animate = true;
   if(argc>1)
     animate = JS_ToBool(ctx,argv[1])>0;
-  return JS_NewBool(ctx,pl->takeItem(*it,animate)!=nullptr);
+  return JS_NewBool(ctx,pl->takeItem(*it,animate));
   }
 
 /// items.corpses(radius, unconscious=false): the dead characters around the player (and the unconscious ones, if asked)

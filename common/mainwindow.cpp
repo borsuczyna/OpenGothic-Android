@@ -1204,6 +1204,21 @@ void MainWindow::onMarvinKey() {
   }
 
 uint64_t MainWindow::tick() {
+  if(!brokenArchivesShown) {
+    // the archives of the game that cannot be read: without them the game starts with a black world or not at all, the player
+    // is told what to do instead of a game that "does not work"
+    brokenArchivesShown = true;
+    auto broken = Resources::brokenArchives();
+    if(!broken.empty()) {
+      std::string text = std::to_string(broken.size()) + " archives of the game cannot be read, the files are damaged or not whole "
+                         "(an interrupted download or copy). Remove the game and download or copy it again.\n";
+      for(size_t i=0; i<broken.size() && i<12; ++i)
+        text += "\n" + broken[i];
+      if(broken.size()>12)
+        text += "\n...";
+      errorScreen.report("Damaged files of the game",text);
+      }
+    }
   if(CommandLine::inst().doShowErrors())
     errorScreen.poll();
   if(errorScreen.isActive())

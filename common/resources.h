@@ -85,6 +85,8 @@ class Resources final {
     static const char*               renderer();
     static void                      mountWork(const std::filesystem::path& path);
     static void                      loadVdfs(const std::vector<std::u16string> &modvdfs, bool modFilter);
+    /// the archives of Data/ that could not be read (a download that was not whole): the names, for the screen of the errors
+    static std::vector<std::string>  brokenArchives();
     static void                      unloadAll();
 
     static const Tempest::Sampler&   shadowSampler();
@@ -238,6 +240,7 @@ class Resources final {
     std::unique_ptr<Dx8::DirectMusic> dxMusic;
     DmLoader*                         dmLoader = nullptr;
     zenkit::Vfs                       gothicAssets;
+    std::vector<std::string>          broken;
 
     std::vector<uint8_t>              fBuff, ddsBuf;
     Tempest::IndexBuffer<uint16_t>    cube;

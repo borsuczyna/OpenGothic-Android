@@ -371,7 +371,7 @@ void DirectMemory::setupEngineCalls() {
     auto ref = handles.instanceAt(object);
     auto* item = ref!=nullptr && dynamic_cast<zenkit::IItem*>(ref.get())!=nullptr
                  ? reinterpret_cast<Item*>(ref->user_ptr) : nullptr;
-    return npc!=nullptr && item!=nullptr && npc->takeItem(*item,false)!=nullptr ? 1 : 0;
+    return npc!=nullptr && item!=nullptr && npc->takeItem(*item,false) ? 1 : 0;
     });
 
   // oCMag_Book::SetOwner(zCVob*), the owner/world setup that CoM's Slowdown

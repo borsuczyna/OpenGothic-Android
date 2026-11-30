@@ -129,8 +129,14 @@ void Resources::mountWork(const std::filesystem::path& path) {
   inst->gothicAssets.mount_host(path, "/_work", zenkit::VfsOverwriteBehavior::NONE);
   }
 
+std::vector<std::string> Resources::brokenArchives() {
+  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  return inst->broken;
+  }
+
 void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFilter) {
   std::vector<Archive> archives;
+  inst->broken.clear();
   inst->detectVdf(archives,Gothic::nestedPath({u"Data"},Dir::FT_Dir));
 
   // Remove all mod files, that are not listed in modvdfs
@@ -156,6 +162,21 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
            std::make_tuple(bIsMod,b.time,int(b.ord));
     });
 
+  {
+  // the archives in the order of their priority, for the logs of the phones: a download that brought two languages of a mod
+  // (KM_ScriptsPL.mod and KM_ScriptsRU.mod of CoM), a file that is missing or empty
+  std::string list;
+  for(auto& i:archives) {
+    auto name = TextCodec::toUtf8(i.name);
+    if(auto s = name.find_last_of("/\\"); s!=std::string::npos)
+      name = name.substr(s+1);
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(i.name,ec);
+    list += (list.empty() ? "" : ", ") + name + " " + std::to_string(ec ? 0 : size/(1024*1024)) + " MB";
+    }
+  Log::i("archives (",archives.size(),", the first one wins): ",list);
+  }
+
   for(auto& i:archives) {
     try {
 #ifdef __IOS__
@@ -169,9 +190,13 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
       }
     catch(const zenkit::VfsBrokenDiskError& err) {
       Log::e("unable to load archive: \"", TextCodec::toUtf8(i.name), "\", reason: ", err.what());
+      // a packed volume of Union (zNoFriendlyFire.vdf) is a known limit, not a damaged file
+      if(std::string_view(err.what()).find("compressed")==std::string_view::npos)
+        inst->broken.push_back(TextCodec::toUtf8(i.name));
       }
     catch(const std::exception& err) {
       Log::e("unable to load archive: \"", TextCodec::toUtf8(i.name), "\", reason: ", err.what());
+      inst->broken.push_back(TextCodec::toUtf8(i.name));
       }
     }
 
@@ -278,6 +303,13 @@ const Sampler& Resources::shadowSampler() {
 void Resources::detectVdf(std::vector<Archive>& ret, const std::u16string &root) {
   Dir::scan(root,[this,&root,&ret](const std::u16string& vdf, Dir::FileType t){
     if(t==Dir::FT_File) {
+      // only the volumes, as the original: the DLLs and pictures of Data/$Templates$ of CoM were tried as archives, each one an error
+      auto ext = vdf.size()>=4 ? vdf.substr(vdf.size()-4) : std::u16string();
+      for(auto& c:ext)
+        if(c>=u'A' && c<=u'Z')
+          c = char16_t(c-u'A'+u'a');
+      if(ext!=u".vdf" && ext!=u".mod")
+        return;
       auto file = root + vdf;
       Archive ar;
       ar.name  = root+vdf;

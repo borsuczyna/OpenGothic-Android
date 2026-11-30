@@ -199,6 +199,7 @@ class MainWindow : public Tempest::Window {
 
     Tempest::Widget*          uiKeyUp=nullptr;
     ErrorScreen               errorScreen;
+    bool                      brokenArchivesShown = false;
     std::bitset<1100>         dmaKeysDown;
     Tempest::Point            dMouse;
     PlayerControl             player;

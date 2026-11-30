@@ -1103,8 +1103,16 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
   // The ground under the point: a way-point stays a bit over the floor, so the ray of a shifted point, started 100 over the way-point,
   // can land on the top of a cupboard or of a table (Hilda in the farm house stood on the cupboard and could not go to her bed).
   float ground0 = pos0.y;
-  if(auto g = dyn.ray(pos0+Vec3(0,100,0), pos0+Vec3(0,-1000,0)); g.hasCol)
+  if(auto g = dyn.ray(pos0+Vec3(0,100,0), pos0+Vec3(0,-1000,0)); g.hasCol) {
     ground0 = g.v.y;
+    // the point is under the top of a table (Aske on the ship, the point of his bow-making is under the workbench): the ray from 100 over
+    // the point lands on the top over it, the level of the point is the floor under the point itself
+    if(g.v.y>pos0.y+5.f) {
+      auto f = dyn.ray(pos0+Vec3(0,20,0), pos0+Vec3(0,-1000,0));
+      if(f.hasCol && f.v.y<=pos0.y+20.f && pos0.y-f.v.y<150.f)
+        ground0 = f.v.y;
+      }
+    }
 
   // the first pass stays on the level of the point, the second one takes any ground
   for(int pass = 0; pass<2; ++pass) {
@@ -1124,6 +1132,9 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
           continue; // two npc at the same way-point: the shifted one ended up inside of a pillar (Oric, OC hall)
         npc.setPosition(p);
         if(!npc.hasCollision()) {
+          if(pass>0)
+            Log::i("[",npc.displayName(),"] has no free place at the level of its point (",int(pos0.x)," ",int(pos0.y)," ",int(pos0.z),
+                   ", ground ",int(ground0),"), it stands at ",int(p.x)," ",int(p.y)," ",int(p.z));
           npc.updateTransform();
           return;
           }

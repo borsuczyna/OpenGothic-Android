@@ -121,6 +121,8 @@ class Npc final {
 
     void       setProcessPolicy(NpcProcessPolicy t);
     auto       processPolicy() const -> NpcProcessPolicy { return aiPolicy; }
+    /// a quiet state of an animal (ZS_MM_Rtn_Roam, ZS_MM_Rtn_Rest, ...): its loop plays the random animations
+    bool       isAmbientAnimalState() const;
 
     bool       isPlayer() const;
 
@@ -438,7 +440,7 @@ class Npc final {
     Item*     getItem    (size_t id);
     Item*     addItem    (size_t id, size_t amount);
     Item*     addItem    (std::unique_ptr<Item>&& i);
-    Item*     takeItem   (Item& i, bool animate = true);
+    bool      takeItem   (Item& i, bool animate = true);
     void      onWldItemRemoved(const Item& itm);
     void      delItem    (size_t id, uint32_t amount);
     void      useItem    (size_t item);

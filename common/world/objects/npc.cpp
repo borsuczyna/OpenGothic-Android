@@ -3743,7 +3743,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
     case AI_TakeItem:{
       if(act.item==nullptr)
         break;
-      if(takeItem(*act.item)==nullptr)
+      if(!takeItem(*act.item))
         queue.pushFront(std::move(act));
       break;
       }
@@ -3890,6 +3890,13 @@ bool Npc::isPlayerEnabledState(const ::AiState& st) const {
   return false;
   }
 
+bool Npc::isAmbientAnimalState() const {
+  if(!aiState.funcIni.isValid())
+    return false;
+  auto* sym = owner.script().findSymbol(aiState.funcIni.ptr);
+  return sym!=nullptr && sym->name().rfind("ZS_MM_RTN_",0)==0;
+  }
+
 void Npc::tickRoutine() {
   tickLooseWeapon();
 
@@ -3923,6 +3930,11 @@ void Npc::tickRoutine() {
   const bool fastPath = (aiPolicy==NpcProcessPolicy::AiFar2 && routines.empty()); //HACK: don't process far away Npc
   if(aiState.loopNextTime<=owner.tickCount()) {
     aiState.loopNextTime = owner.tickCount() + perceptionTimeClampt();
+    // The original calls the loop of a state every frame while the queue of the character is empty. The quiet states of the animals
+    // (ZS_MM_Rtn_Roam, _Rest, ...) play their animations of sniffing and scratching with Hlp_Random(1000)<=5 per call: once a second
+    // the rats of the ship in CoM stood still for minutes. Near the player and without a target they are called every frame, as there.
+    if(aiPolicy==NpcProcessPolicy::AiNormal && currentTarget==nullptr && isAmbientAnimalState())
+      aiState.loopNextTime = owner.tickCount();
 
     // The character that warns the player about the weapon (ZS_AssessFighter) waits for the perception of the removed weapon. The perception
     // is lost when the player puts the weapon away before the state has started, and 5 seconds later the character attacks. Here the state asks
@@ -4452,17 +4464,17 @@ void Npc::notifyItemTaken(Item* it) {
     owner.script().dmaItemTaken(*this,*it);
   }
 
-Item* Npc::takeItem(Item& item, bool animate) {
+bool Npc::takeItem(Item& item, bool animate) {
   if(interactive()!=nullptr)
-    return nullptr;
+    return false;
   if(item.isTorchBurn() && (isUsingTorch() || weaponState()!=WeaponState::NoWeapon))
-    return nullptr;
+    return false;
 
   auto state = bodyStateMasked();
   // without the animation (a mod picks the item up "on the move") the player can walk or run, it does not have to stop
   const bool onTheMove = !animate && (state==BS_WALK || state==BS_RUN || state==BS_SPRINT);
   if(state!=BS_STAND && state!=BS_SNEAK && state!=BS_SWIM && state!=BS_DIVE && !onTheMove) {
-    return nullptr;
+    return false;
     }
 
   const Animation::Sequence* sq = nullptr;
@@ -4476,24 +4488,26 @@ Item* Npc::takeItem(Item& item, bool animate) {
       sq = setAnimAngGet(Npc::Anim::ItmGet,Pose::calcAniCombVert(dpos));
       }
     if(sq==nullptr)
-      return nullptr;
+      return false;
     }
 
   std::unique_ptr<Item> ptr = owner.takeItem(item);
   if(ptr!=nullptr && ptr->isTorchBurn()) {
-   if(!toggleTorch())
-     return nullptr;
-    size_t torchId = owner.script().findSymbolIndex("ItLsTorch");
-    if(torchId!=size_t(-1))
-      return nullptr;
-    ptr.reset(new Item(owner,torchId,Item::T_Inventory));
+    // the burning torch from the ground becomes the torch in the hand, nothing goes to the inventory. It is taken: the
+    // world has given it away already, AI_TakeItem must not try again with the item that is not there
+    return toggleTorch();
     }
 
-  auto it = ptr.get();
-  if(it==nullptr)
-    return nullptr;
+  if(ptr==nullptr)
+    return false;
 
-  it = addItem(std::move(ptr));
+  const size_t cls = ptr->clsId();
+  Item* it = addItem(std::move(ptr));
+  const bool taken = (it!=nullptr);
+  // the hook of the mod on the insert (CoM: the weeds next to the house of Lokvar) can take the item away again: the pointer
+  // would be of a deleted item (the crash in sendPassivePerc), it is looked up again
+  if(it!=nullptr)
+    it = invent.getItem(cls);
   if(isPlayer() && it!=nullptr)
     owner.sendPassivePerc(*this,*this,*it,PERC_ASSESSTHEFT);
 
@@ -4504,7 +4518,7 @@ Item* Npc::takeItem(Item& item, bool animate) {
     if(received!=nullptr && received->type()==zenkit::DaedalusDataType::STRING)
       Gothic::inst().onPrint(std::string(it->displayName())+received->get_string());
     }
-  return it;
+  return taken;
   }
 
 void Npc::onWldItemRemoved(const Item& itm) {
@@ -5824,8 +5838,11 @@ std::string Npc::debugAiQueue() const {
     ret += "-";
     }
   ret += ", queue:" + aiQueue.describe();
-  if(!go2.empty())
-    ret += ", walking";
+  if(!go2.empty()) {
+    // where to: a character that walks on the spot (on a table, to the point of a mobsi under it) shows it here
+    const auto t = go2.target();
+    ret += ", walking to " + std::to_string(int(t.x)) + " " + std::to_string(int(t.y)) + " " + std::to_string(int(t.z));
+    }
   ret += ", body " + std::to_string(int(bodyStateMasked()));
   if(isInAir())    ret += " air";
   if(isSlide())    ret += " slide";
