@@ -132,9 +132,13 @@ const WayPoint &WayMatrix::startPoint() const {
   }
 
 const WayPoint& WayMatrix::deadPoint() const {
-  for(auto& i:indexPoints)
-    if(i->name=="TOT")
-      return *i;
+  // the index is sorted by the name: the first "TOT" of it, as the linear search found it, without going through all the
+  // points (the characters near the player ask for it every frame, Npc::isAtDeadPoint; CoM has tens of thousands of points)
+  auto it = std::lower_bound(indexPoints.begin(),indexPoints.end(),std::string_view("TOT"),[](const WayPoint* a, std::string_view b){
+    return a->name<b;
+    });
+  if(it!=indexPoints.end() && (*it)->name=="TOT")
+    return **it;
   static WayPoint p(Vec3(-1000,-1000,-1000),"TOT");
   return p;
   }

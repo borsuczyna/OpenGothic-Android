@@ -23,6 +23,8 @@ class GlobalEffects {
     void     save(Serialize& fout) const;
     void     load(Serialize& fin);
     float    modelTimeScale(const Npc& npc) const;
+    /// an effect of the time (time.slw) is there: without one every model has the normal time
+    bool     hasTimeEffects() const { return !timeEff.empty(); }
     GlobalFx startEffect(std::string_view what, uint64_t len, const std::string* argv, size_t argc);
     void     stopEffect (const VisualFx& vfx);
 

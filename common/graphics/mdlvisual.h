@@ -93,7 +93,9 @@ class MdlVisual final {
       uint32_t    bs      = 0;
       };
     size_t                         setRemoteLayers(const std::vector<RemoteLayer>& layers, uint64_t tickCount);
-    bool                           updateAnimation(Npc* npc, Interactive* mobsi, World& world, uint64_t dt, bool force);
+    /// skeleton=false: the events, the sounds and the effects of the animation go on, the skeleton (the bones and their upload
+    /// to the GPU) is left for a later frame (the LOD of the animation, WorldObjects::updateAnimation)
+    bool                           updateAnimation(Npc* npc, Interactive* mobsi, World& world, uint64_t dt, bool force, bool skeleton = true);
     void                           processLayers  (World& world);
     bool                           processEvents(World& world, uint64_t &barrier, Animation::EvCount &ev);
     auto                           mapBone(const size_t boneId) const -> Tempest::Vec3;

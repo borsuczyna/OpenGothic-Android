@@ -33,6 +33,9 @@ class CollisionZone final {
     const std::vector<Npc*>& intersections() const { return intersect; }
 
     bool          checkPos(const Npc& npc) const;
+    /// the box of a character: the centre and the half of the size (box() gives them), for many zones in a row
+    static void   box(const Npc& npc, Tempest::Vec3& center, Tempest::Vec3& halfSize);
+    bool          checkBox(const Tempest::Vec3& center, const Tempest::Vec3& halfSize) const { return checkPos(center,halfSize); }
     void          onIntersect(Npc& npc);
     void          tick(uint64_t dt);
 

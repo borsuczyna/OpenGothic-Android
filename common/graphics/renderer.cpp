@@ -102,8 +102,18 @@ Renderer::Renderer() {
   sky.cloudsLut     = device.image2d   (sky.lutRGBAFormat,  2,  1);
   sky.transLut      = device.attachment(sky.lutRGBFormat, 256, 64);
   sky.multiScatLut  = device.attachment(sky.lutRGBFormat,  32, 32);
-  sky.viewLut       = device.attachment(Tempest::TextureFormat::RGBA32F, 128, 64);
-  sky.viewCldLut    = device.attachment(Tempest::TextureFormat::RGBA32F, 512, 256);
+#if defined(__ANDROID__)
+  // The view of the sky and of the clouds are drawn every frame and sampled with a bilinear filter: on a phone RGBA16F halves the
+  // bytes that are written and read, and it can always be filtered (the linear filter of RGBA32F is optional in Vulkan and some
+  // Mali GPUs lack it: Tempest falls back to the nearest texel, the sky gets steps). The range of 16-bit floats holds the sky.
+  const auto skyViewFormat = device.properties().hasAttachFormat(Tempest::TextureFormat::RGBA16F) &&
+                             device.properties().hasSamplerFormat(Tempest::TextureFormat::RGBA16F)
+                             ? Tempest::TextureFormat::RGBA16F : Tempest::TextureFormat::RGBA32F;
+#else
+  const auto skyViewFormat = Tempest::TextureFormat::RGBA32F;
+#endif
+  sky.viewLut       = device.attachment(skyViewFormat, 128, 64);
+  sky.viewCldLut    = device.attachment(skyViewFormat, 512, 256);
   sky.irradianceLut = device.image2d(TextureFormat::RGBA32F, 3,2);
 
   setupSettings();

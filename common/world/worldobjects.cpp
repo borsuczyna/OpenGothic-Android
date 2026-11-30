@@ -499,11 +499,17 @@ void WorldObjects::removeNpc(Npc& npc) {
 
 void WorldObjects::tickNear(uint64_t /*dt*/) {
   for(Npc* i:npcNear) {
+    // the box of the character once for all the zones (it was made again for every zone, every frame); a callback of a zone
+    // can move the character, the box is made again after it
+    Tempest::Vec3 center, halfSize;
+    CollisionZone::box(*i,center,halfSize);
     // note collisionZn might be changed by callbacks - need to be careful
     for(size_t r=0; r<collisionZn.size(); ++r) {
       CollisionZone* z = collisionZn[r];
-      if(z!=nullptr && z->checkPos(*i))
+      if(z!=nullptr && z->checkBox(center,halfSize)) {
         z->onIntersect(*i);
+        CollisionZone::box(*i,center,halfSize);
+        }
       }
     }
   }
@@ -552,8 +558,34 @@ void WorldObjects::updateAnimation(uint64_t dt) {
     return;
   if(dt==0)
     return;
-  Workers::parallelTasks(npcArr,[dt](std::unique_ptr<Npc>& i){
-    i->updateAnimation(dt);
+  // The LOD of the animation: the skeleton of a character far away or out of the view is made less often (the bones and their
+  // upload to the GPU were the most of the animation and ~8% of the main thread in a city of CoM: every character, every frame).
+  // The events, the sounds, the effects and the moves go on every frame; a character that comes into the view is made at once
+  // (its time is over); the player, a fight, a drawn weapon and a moving character: every frame.
+  const auto* camera = Gothic::inst().camera();
+  const bool  lodOn  = camera!=nullptr && !camera->isFree();
+  const auto  vp     = lodOn ? camera->viewProj() : Tempest::Matrix4x4::mkIdentity();
+  const auto  cpos   = lodOn ? camera->originLwc() : Tempest::Vec3();
+  Workers::parallelTasks(npcArr,[dt,lodOn,&vp,cpos](std::unique_ptr<Npc>& i){
+    uint64_t lod = 0;
+    if(lodOn && i->allowsAnimationLod()) {
+      const auto  p  = i->position();
+      const float d2 = (p-cpos).quadLength();
+      if(d2>8.f*100.f*8.f*100.f) {
+        Tempest::Vec4 v(p.x,p.y+100.f,p.z,1.f);
+        vp.project(v);
+        // in the view, with a margin for the size of the character and the turn of the camera
+        const float m       = v.w*1.3f+300.f;
+        const bool  visible = v.w>-300.f && std::abs(v.x)<=m && std::abs(v.y)<=m;
+        if(!visible)
+          lod = 500;
+        else if(d2>60.f*100.f*60.f*100.f)
+          lod = 100;
+        else if(d2>25.f*100.f*25.f*100.f)
+          lod = 50;
+        }
+      }
+    i->updateAnimation(dt,false,lod);
     });
   interactiveObj.parallelFor([dt](Interactive& i){
     i.updateAnimation(dt);

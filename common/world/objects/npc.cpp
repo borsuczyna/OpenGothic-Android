@@ -3059,7 +3059,8 @@ void Npc::tickAnimationTags() {
   }
 
 void Npc::tick(uint64_t dt) {
-  if(auto* effects = owner.globalFx())
+  // without an effect of the time and a clock of its own the scale stays 1: nothing to look up for every character, every frame
+  if(auto* effects = owner.globalFx(); effects!=nullptr && (effects->hasTimeEffects() || visual.pose().hasModelClock()))
     visual.pose().setTimeScale(effects->modelTimeScale(*this),owner.tickCount());
   static bool dbg = false;
   static int  kId = 432;
@@ -6180,13 +6181,24 @@ void Npc::updateTransform() {
   updateAnimation(0, true);
   }
 
-void Npc::updateAnimation(uint64_t dt, bool force) {
-  if(auto* effects = owner.globalFx())
+bool Npc::allowsAnimationLod() const {
+  if(isPlayer() || isDead() || weaponState()!=WeaponState::NoWeapon)
+    return false;
+  if(currentTarget!=nullptr || isAttack())
+    return false;
+  return true;
+  }
+
+void Npc::updateAnimation(uint64_t dt, bool force, uint64_t lod) {
+  // without an effect of the time and a clock of its own the scale stays 1: nothing to look up for every character, every frame
+  if(auto* effects = owner.globalFx(); effects!=nullptr && (effects->hasTimeEffects() || visual.pose().hasModelClock()))
     visual.pose().setTimeScale(effects->modelTimeScale(*this),owner.tickCount());
   const auto camera = Gothic::inst().camera();
   if(isPlayer() && camera!=nullptr && camera->isFree())
     dt = 0;
 
+  // a character that moves has its skeleton made at once (the bones are kept in the coordinates of the world)
+  const bool moved = durtyTranform!=0;
   if(durtyTranform) {
     const auto ground = groundNormal();
     if(lastGroundNormal!=ground) {
@@ -6210,7 +6222,11 @@ void Npc::updateAnimation(uint64_t dt, bool force) {
     syncCompatTrafo();
     }
 
-  bool syncAtt = visual.updateAnimation(this,nullptr,owner,dt,force);
+  const uint64_t now      = owner.tickCount();
+  const bool     skeleton = force || moved || lod==0 || now<skeletonTick || now-skeletonTick>=lod;
+  bool syncAtt = visual.updateAnimation(this,nullptr,owner,dt,force,skeleton);
+  if(skeleton)
+    skeletonTick = now;
   if(syncAtt)
     visual.syncAttaches();
   }

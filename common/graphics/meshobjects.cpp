@@ -56,8 +56,12 @@ void MeshObjects::Mesh::setSkeleton(const Skeleton *sk) {
   }
 
 void MeshObjects::Mesh::setPose(const Tempest::Matrix4x4& obj, const Pose &p) {
-  if(anim!=nullptr)
+  // a moving character sets its pose twice a frame (MdlVisual::setObjMatrix before the new skeleton, then the animation):
+  // the bones of the same skeleton were compared block by block for nothing
+  if(anim!=nullptr && (p.skeletonStamp()!=animStamp || p.skeletonStamp()==0)) {
     anim->set(p.transform());
+    animStamp = p.skeletonStamp();
+    }
   implSetObjMatrix(obj,p.transform());
   }
 
@@ -152,8 +156,10 @@ MeshObjects::Mesh::Mesh(MeshObjects& owner, const ProtoMesh& mesh,
   for(size_t i=0; i<mesh.skined.size(); ++i)
     bonesCount = std::max(bonesCount,mesh.skined[i].bonesCount);
 
-  if(bonesCount>0)
+  if(bonesCount>0) {
     anim.reset(new InstanceStorage::Id(owner.parent.alloc(bonesCount*sizeof(Tempest::Matrix4x4))));
+    animStamp = 0;
+    }
 
   for(size_t i=0; i<mesh.skined.size(); ++i) {
     auto& skin = mesh.skined[i];
@@ -178,6 +184,7 @@ MeshObjects::Mesh &MeshObjects::Mesh::operator =(MeshObjects::Mesh &&other) {
   std::swap(sub,      other.sub);
   std::swap(subCount, other.subCount);
   std::swap(anim,     other.anim);
+  std::swap(animStamp,other.animStamp);
   std::swap(proto,    other.proto);
   std::swap(skeleton, other.skeleton);
   std::swap(binder,   other.binder);

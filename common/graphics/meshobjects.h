@@ -75,6 +75,7 @@ class MeshObjects final {
         size_t                  subCount=0;
 
         std::unique_ptr<InstanceStorage::Id> anim;
+        uint64_t                animStamp = 0;   // the skeleton (Pose::skeletonStamp) that anim has
 
         const ProtoMesh*        proto   =nullptr;
         const Skeleton*         skeleton=nullptr;

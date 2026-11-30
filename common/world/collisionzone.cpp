@@ -102,6 +102,18 @@ bool CollisionZone::checkPos(const Npc& npc) const {
   return checkPos(pos, bbox);
   }
 
+void CollisionZone::box(const Npc& npc, Tempest::Vec3& center, Tempest::Vec3& halfSize) {
+  auto bbox = npc.bBox();
+  auto pos  = npc.centerPosition();
+  if(bbox==nullptr) {
+    center   = pos;
+    halfSize = Tempest::Vec3(0);
+    return;
+    }
+  halfSize = (bbox[1] - bbox[0])*0.5f;
+  center   = pos + (bbox[1] + bbox[0])*0.5f;
+  }
+
 bool CollisionZone::checkPos(const Tempest::Vec3& pos, const Tempest::Vec3* bbox) const {
   if(bbox==nullptr)
     return checkPos(pos, Tempest::Vec3(0));

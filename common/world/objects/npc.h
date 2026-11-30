@@ -206,7 +206,11 @@ class Npc final {
     float      fightDistanceToBox(const Npc& npc) const;
     std::string fightBodyInfo() const;
 
-    void       updateAnimation(uint64_t dt, bool force = false);
+    /// lod: the shortest time (ms) between two updates of the skeleton, 0 every frame (see WorldObjects::updateAnimation)
+    void       updateAnimation(uint64_t dt, bool force = false, uint64_t lod = 0);
+    /// the skeleton may be updated less often: not the player, no weapon drawn, alive and not in a fight (the bones of the
+    /// hands and of the head are read for the spells and the items)
+    bool       allowsAnimationLod() const;
     void       updateTransform();
 
     std::string_view displayName() const;
@@ -675,6 +679,7 @@ class Npc final {
 
     // visual props (cache)
     uint8_t                        durtyTranform=0;
+    uint64_t                       skeletonTick=0;   // when the skeleton was updated last (the LOD of the animation)
     Tempest::Vec3                  lastGroundNormal;
 
     DynamicWorld::NpcItem          physic;
