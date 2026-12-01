@@ -99,20 +99,105 @@ index 958592da..cfa413d5 100644
  
      ShaderReflection::Stage stage = ShaderReflection::Stage::Compute;
 diff --git a/Engine/gapi/vulkan/vcommandbuffer.cpp b/Engine/gapi/vulkan/vcommandbuffer.cpp
-index 140a653e..bf4f35b6 100644
+index 140a653e..07fe9f1b 100644
 --- a/Engine/gapi/vulkan/vcommandbuffer.cpp
 +++ b/Engine/gapi/vulkan/vcommandbuffer.cpp
-@@ -3,6 +3,9 @@
+@@ -3,6 +3,14 @@
  #include "vcommandbuffer.h"
  
  #include <Tempest/Attachment>
 +#include <Tempest/Log>
 +
++#include <algorithm>
 +#include <atomic>
++#include <cstdio>
++#include <mutex>
++#include <string>
++#include <vector>
  
  #include "vdevice.h"
  #include "vcommandpool.h"
-@@ -168,6 +171,9 @@ VCommandBuffer::~VCommandBuffer() {
+@@ -17,6 +25,73 @@
+ using namespace Tempest;
+ using namespace Tempest::Detail;
+ 
++namespace {
++// development: the time of the GPU between the debug markers, summed over the frames until it is read (gpuTimingReport)
++std::atomic_bool                                    gTsOn{false};
++std::mutex                                          gTsSync;
++std::vector<std::pair<std::string,double>>          gTsAcc;   // the name of a pass and its ms, in the order of the frame
++uint32_t                                            gTsFrames = 0;
++constexpr uint32_t                                  gTsMax    = 256;
++}
++
++namespace Tempest {
++void gpuTimingEnable(bool on) { gTsOn.store(on); }
++
++/// the average ms of the GPU of every marked pass since the last call, one "name ms" a line, and the frames
++std::string gpuTimingReport() {
++  std::lock_guard<std::mutex> guard(gTsSync);
++  std::string ret;
++  char buf[160] = {};
++  double total = 0;
++  for(auto& i:gTsAcc) {
++    const double ms = gTsFrames>0 ? i.second/gTsFrames : 0.0;
++    total += ms;
++    std::snprintf(buf,sizeof(buf),"%7.3f %s\n",ms,i.first.c_str());
++    ret += buf;
++    }
++  std::snprintf(buf,sizeof(buf),"%7.3f TOTAL (%u frames)\n",total,unsigned(gTsFrames));
++  ret += buf;
++  gTsAcc.clear();
++  gTsFrames = 0;
++  return ret;
++  }
++}
++
++void VCommandBuffer::tsWrite(std::string_view name) {
++  if(tsPool==VK_NULL_HANDLE || tsCount>=gTsMax)
++    return;
++  vkCmdWriteTimestamp(impl, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, tsPool, tsCount);
++  tsNames.emplace_back(name.empty() ? std::string("(none)") : std::string(name));
++  ++tsCount;
++  }
++
++void VCommandBuffer::tsCollect() {
++  if(tsPool==VK_NULL_HANDLE || tsCount<2) {
++    tsCount = 0;
++    tsNames.clear();
++    return;
++    }
++  uint64_t data[gTsMax] = {};
++  const VkResult r = vkGetQueryPoolResults(device.device.impl, tsPool, 0, tsCount, sizeof(uint64_t)*tsCount, data, sizeof(uint64_t),
++                                           VK_QUERY_RESULT_64_BIT);
++  if(r==VK_SUCCESS) {
++    VkPhysicalDeviceProperties prop = {};
++    vkGetPhysicalDeviceProperties(device.physicalDevice, &prop);
++    const double period = double(prop.limits.timestampPeriod)*1e-6;   // ms a tick
++    std::lock_guard<std::mutex> guard(gTsSync);
++    for(uint32_t i=0; i+1<tsCount; ++i) {
++      const double ms = double(data[i+1]-data[i])*period;
++      auto it = std::find_if(gTsAcc.begin(),gTsAcc.end(),[&](const std::pair<std::string,double>& p){ return p.first==tsNames[i]; });
++      if(it==gTsAcc.end())
++        gTsAcc.emplace_back(tsNames[i],ms); else
++        it->second += ms;
++      }
++    ++gTsFrames;
++    }
++  tsCount = 0;
++  tsNames.clear();
++  }
++
+ static VkAttachmentLoadOp mkLoadOp(const AccessOp op) {
+   switch (op) {
+     case AccessOp::Discard:
+@@ -164,10 +239,15 @@ VCommandBuffer::VCommandBuffer(VDevice& device, VkCommandPoolCreateFlags flags)
+   }
+ 
+ VCommandBuffer::~VCommandBuffer() {
++  if(tsPool!=VK_NULL_HANDLE)
++    vkDestroyQueryPool(device.device.impl,tsPool,nullptr);
+   if(impl!=nullptr) {
      vkFreeCommandBuffers(device.device.impl,pool.impl,1,&impl);
      }
  
@@ -122,8 +207,11 @@ index 140a653e..bf4f35b6 100644
    if(chunks.size()==0)
      return;
  
-@@ -184,15 +190,16 @@ VCommandBuffer::~VCommandBuffer() {
+@@ -182,17 +262,19 @@ VCommandBuffer::~VCommandBuffer() {
+   }
+ 
  void VCommandBuffer::reset() {
++  tsCollect();   // the frame of this buffer is done on the GPU
    vkAssert(vkResetCommandPool(device.device.impl,pool.impl,0));
  
 -  SmallArray<VkCommandBuffer,MaxCmdChunks> flat(chunks.size());
@@ -143,7 +231,52 @@ index 140a653e..bf4f35b6 100644
      if((i+1)%chunks.chunkSize==0)
        node = node->next;
      }
-@@ -1096,13 +1103,7 @@ void VCommandBuffer::barrier(const AbstractGraphicsApi::SyncDesc& s, const Abstr
+@@ -225,6 +307,26 @@ void VCommandBuffer::begin(SyncHint hint) {
+     beginInfo.pInheritanceInfo = nullptr;
+     vkAssert(vkBeginCommandBuffer(impl,&beginInfo));
+     }
++
++  tsCount = 0;
++  tsNames.clear();
++  if(gTsOn.load()) {
++    if(tsPool==VK_NULL_HANDLE) {
++      VkQueryPoolCreateInfo info = {};
++      info.sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
++      info.queryType  = VK_QUERY_TYPE_TIMESTAMP;
++      info.queryCount = gTsMax;
++      if(vkCreateQueryPool(device.device.impl,&info,nullptr,&tsPool)!=VK_SUCCESS)
++        tsPool = VK_NULL_HANDLE;
++      }
++    if(tsPool!=VK_NULL_HANDLE) {
++      vkCmdResetQueryPool(impl, tsPool, 0, gTsMax);
++      tsWrite("(begin)");
++      }
++    } else if(tsPool!=VK_NULL_HANDLE) {
++    vkDestroyQueryPool(device.device.impl,tsPool,nullptr);
++    tsPool = VK_NULL_HANDLE;
++    }
+   }
+ 
+ void VCommandBuffer::begin() {
+@@ -236,6 +338,8 @@ void VCommandBuffer::end() {
+     device.vkCmdDebugMarkerEnd(impl);
+     isDbgRegion = false;
+     }
++  if(tsPool!=VK_NULL_HANDLE && state!=RenderPass)
++    tsWrite("(end)");
+   swapchainSync.reserve(swapchainSync.size());
+   resState.finalize(*this);
+   state = NoRecording;
+@@ -729,6 +833,8 @@ void VCommandBuffer::setScissor(const Rect& r) {
+   }
+ 
+ void VCommandBuffer::setDebugMarker(std::string_view tag) {
++  if(tsPool!=VK_NULL_HANDLE)
++    tsWrite(tag);
+   if(isDbgRegion) {
+     device.vkCmdDebugMarkerEnd(impl);
+     isDbgRegion = false;
+@@ -1096,13 +1202,7 @@ void VCommandBuffer::barrier(const AbstractGraphicsApi::SyncDesc& s, const Abstr
    auto cmd = impl;
    if(state==RenderPass) {
      if(chunks.size()==0) {
@@ -158,7 +291,7 @@ index 140a653e..bf4f35b6 100644
  
        VkCommandBufferBeginInfo beginInfo = {};
        beginInfo.sType            = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-@@ -1159,6 +1160,30 @@ void VCommandBuffer::vkCmdEndRenderingKHR(VkCommandBuffer impl) {
+@@ -1159,6 +1259,30 @@ void VCommandBuffer::vkCmdEndRenderingKHR(VkCommandBuffer impl) {
      }
    }
  
@@ -189,7 +322,7 @@ index 140a653e..bf4f35b6 100644
  void VCommandBuffer::pushChunk() {
    if(impl!=nullptr) {
      Chunk ch;
-@@ -1171,12 +1196,7 @@ void VCommandBuffer::pushChunk() {
+@@ -1171,12 +1295,7 @@ void VCommandBuffer::pushChunk() {
  void VCommandBuffer::newChunk() {
    pushChunk();
  
@@ -204,7 +337,7 @@ index 140a653e..bf4f35b6 100644
    VkCommandBufferBeginInfo beginInfo = {};
    beginInfo.sType            = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 diff --git a/Engine/gapi/vulkan/vcommandbuffer.h b/Engine/gapi/vulkan/vcommandbuffer.h
-index d9072740..927506ca 100644
+index d9072740..4812bdbe 100644
 --- a/Engine/gapi/vulkan/vcommandbuffer.h
 +++ b/Engine/gapi/vulkan/vcommandbuffer.h
 @@ -114,6 +114,7 @@ class VCommandBuffer:public AbstractGraphicsApi::CommandBuffer {
@@ -224,6 +357,20 @@ index d9072740..927506ca 100644
  
      ResourceState                           resState;
      std::shared_ptr<VFramebufferMap::RenderPass> passRp;
+@@ -157,6 +160,13 @@ class VCommandBuffer:public AbstractGraphicsApi::CommandBuffer {
+     VkPipelineLayout                        pipelineLayout  = VK_NULL_HANDLE;
+ 
+     bool                                    isDbgRegion = false;
++
++    // development: the time of the GPU between the debug markers (Tempest::gpuTimingEnable)
++    VkQueryPool                             tsPool  = VK_NULL_HANDLE;
++    uint32_t                                tsCount = 0;
++    std::vector<std::string>                tsNames;
++    void                                    tsWrite(std::string_view name);
++    void                                    tsCollect();
+   };
+ 
+ }}
 diff --git a/Engine/gapi/vulkan/vdescriptorarray.cpp b/Engine/gapi/vulkan/vdescriptorarray.cpp
 index 0919283f..cf0f816f 100644
 --- a/Engine/gapi/vulkan/vdescriptorarray.cpp

@@ -7,6 +7,9 @@
 #include "graphics/renderdistance.h"
 #include "gothic.h"
 
+// development switches of the passes (renderer.cpp, perf-skip.txt)
+bool renderPerfSkip(const char* name);
+
 using namespace Tempest;
 
 static RtScene::Category toRtCategory(DrawCommands::Type t) {
@@ -612,8 +615,10 @@ void VisualObjects::drawGBuffer(Tempest::Encoder<CommandBuffer>& cmd) {
 void VisualObjects::drawShadow(Tempest::Encoder<Tempest::CommandBuffer>& cmd, int layer) {
   // return;
   auto view = SceneGlobals::VisCamera(SceneGlobals::V_Shadow0 + layer);
-  drawCmd.drawCommon(cmd, view, Material::Solid);
-  drawCmd.drawCommon(cmd, view, Material::AlphaTest);
+  if(!renderPerfSkip("shadowsolid"))
+    drawCmd.drawCommon(cmd, view, Material::Solid);
+  if(!renderPerfSkip("shadowatest"))
+    drawCmd.drawCommon(cmd, view, Material::AlphaTest);
   }
 
 void VisualObjects::drawVsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {

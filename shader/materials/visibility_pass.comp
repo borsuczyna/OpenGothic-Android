@@ -27,6 +27,7 @@ layout(push_constant, std430) uniform UboPush {
   vec2      viewportSize;
   float     objectDistance;
   float     modelDetail;
+  float     skinShadowDistance; // shadows: the characters farther than this from the camera cast no shadow (0: all of them)
   } push;
 
 Instance pullInstance(uint i) {
@@ -194,6 +195,16 @@ void runCluster(const uint clusterId) {
     if(dot(offset,offset)>range*range)
       return;
     }
+
+#if !defined(MAIN_VIEW)
+  // the far cascade of the phones: a character (skinned, a mesh drawn with its skeleton for every view) far away casts no shadow
+  if(push.skinShadowDistance>0 && cluster.instanceId!=0xFFFFFFFF &&
+     (bucket[cluster.bucketId_commandId >> 16].flags & BK_SKIN)!=0) {
+    const vec3 offset = cluster.sphere.xyz-scene.camPos;
+    if(dot(offset,offset)>push.skinShadowDistance*push.skinShadowDistance)
+      return;
+    }
+#endif
 
 #if defined(MAIN_VIEW)
   vec4  aabb     = vec4(0);

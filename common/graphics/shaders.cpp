@@ -124,6 +124,7 @@ void Shaders::compileShaders() noexcept {
   visibilityPassMain  = computeShader("visibility_pass_main.comp.sprv");
 
   ssao                = computeShader("ssao.comp.sprv");
+  ssaoLq              = computeShader("ssao_lq.comp.sprv");
   ssaoBlur            = computeShader("ssao_blur.comp.sprv");
 
   directLight      = postEffect("direct_light",    RenderState::ZTestMode::NoEqual);

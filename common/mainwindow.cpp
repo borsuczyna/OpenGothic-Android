@@ -1818,6 +1818,8 @@ void MainWindow::render(){
     auto frameTime = maxFpsInv;
     if(!Gothic::inst().isInGame() && !video.isActive())
       frameTime = std::max<uint64_t>(frameTime,16);
+    else if(renderPerfSkip("fpscap"))
+      frameTime = 0;   // development: the frame time below the limit is measured (perf-skip.txt, Renderer)
     if(t-time<frameTime) {
       uint32_t delay = uint32_t(frameTime-(t-time));
       Application::sleep(delay);

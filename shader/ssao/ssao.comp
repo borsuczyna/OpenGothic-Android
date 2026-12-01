@@ -22,8 +22,14 @@ layout(binding  = 2) uniform sampler2D  gbufDiffuse;
 layout(binding  = 3) uniform usampler2D gbufNormal;
 layout(binding  = 4) uniform sampler2D  depthBuf;
 
+#if defined(SSAO_LQ)
+// phones: half of the samples (the AO is at half of the resolution there and blurred, the noise of fewer samples is not seen)
+const uint  numSamples     = 16;
+const uint  numIter        = 4;
+#else
 const uint  numSamples     = 32;
 const uint  numIter        = 8;
+#endif
 const uint  samplesPerStep = numSamples/numIter;
 const float sphereLen      = 100;
 const float unorm16        = 65025;
@@ -209,7 +215,8 @@ void main() {
   shMaxSteps = 0;
   barrier();
 
-  screenSize = ivec2(textureSize(depthBuf,0));
+  // the size of the AO, which can be smaller than the depth (half of the resolution on phones): the depth is read by UV
+  screenSize = ivec2(imageSize(result));
   fragCoord  = ivec2(gl_GlobalInvocationID.xy);
 
   const bool valid = all(lessThan(fragCoord, screenSize));

@@ -1,5 +1,6 @@
 #include "camera.h"
 
+#include "utils/androidinput.h"
 #include <Tempest/Application>
 #include <Tempest/Log>
 
@@ -397,6 +398,21 @@ Matrix4x4 Camera::viewShadowLwc(const Tempest::Vec3& lightDir, size_t layer) con
   return mkViewShadow(inter.target-origin,rotation,vp,lightDir,layer);
   }
 
+// development: perf-skip.txt of the folder of the game (Renderer)
+int renderPerfValue(const char* prefix, int def);
+
+float Camera::farShadowWidth() {
+  // the width of the far cascade of the sun shadow: 51 m. Phones: the quality of the shadows also sets their range, the size of
+  // the map costs almost nothing, the geometry of the wider area does (POCO F7, Khorinis: 51 m 2.2 ms, 80 m 3.1 ms, 100 m 3.4 ms).
+  // "farcascadem<N>" in perf-skip.txt sets it in meters (a test of the cost)
+  int meters = 51;
+#ifdef __ANDROID__
+  const int quality = AndroidInput::preferences().shadows;
+  meters = quality>=2048 ? 100 : quality>=1024 ? 80 : quality>=512 ? 64 : 51;
+#endif
+  return float(renderPerfValue("farcascadem",meters))*100.f;
+  }
+
 Matrix4x4 Camera::mkViewShadow(const Vec3& cameraPos, float rotation, const Tempest::Matrix4x4& viewProj, const Vec3& lightDir, size_t layer) const {
   Vec3  ldir     = lightDir;
   float eps      = 0.005f;
@@ -426,7 +442,7 @@ Matrix4x4 Camera::mkViewShadow(const Vec3& cameraPos, float rotation, const Temp
       smDepth    = 5120;
       break;
     case 1:
-      smWidth    = 5120;
+      smWidth    = farShadowWidth();
       smDepth    = 5120*5;
       break;
     };

@@ -32,7 +32,8 @@ class WorldView {
 
     bool isInPfxRange(const Tempest::Vec3& pos) const;
 
-    void preFrameUpdate(const Camera& camera, uint64_t tickCount, uint8_t fId);
+    /// holdFarShadow: the far cascade keeps the matrices of the last frame (its map is not drawn in this frame, Renderer::draw)
+    void preFrameUpdate(const Camera& camera, uint64_t tickCount, uint8_t fId, bool holdFarShadow = false);
     void postFrameupdate();
 
     void prepareGlobals(Tempest::Encoder<Tempest::CommandBuffer> &cmd, uint8_t fId);
@@ -91,6 +92,10 @@ class WorldView {
     auto                instanceSsbo() const -> const Tempest::StorageBuffer&;
 
   private:
+    // the far cascade of the last frame that drew it (preFrameUpdate, holdFarShadow)
+    Tempest::Matrix4x4 farShadow;
+    bool               farShadowValid = false;
+
     std::pair<Tempest::Vec3, Tempest::Vec3> aabb;
     SceneGlobals  sGlobal;
     Sky           gSky;

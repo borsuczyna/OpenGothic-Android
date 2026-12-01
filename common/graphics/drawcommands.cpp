@@ -11,6 +11,10 @@
 
 #include "gothic.h"
 
+// development switches of the passes (renderer.cpp, perf-skip.txt)
+bool renderPerfSkip(const char* name);
+int  renderPerfValue(const char* prefix, int def);
+
 using namespace Tempest;
 
 static void usesSsbo(StorageBuffer& b, const size_t desiredSz) {
@@ -267,7 +271,8 @@ void DrawCommands::visibilityPass(Encoder<CommandBuffer>& cmd, int pass) {
 
   for(uint8_t v=0; v<SceneGlobals::V_Count; ++v) {
     const auto viewport = SceneGlobals::VisCamera(v);
-    if(viewport==SceneGlobals::V_HiZ && SafeGpu::noHiZ())
+    const bool noHiZ = SafeGpu::noHiZ() || renderPerfSkip("nohiz");
+    if(viewport==SceneGlobals::V_HiZ && noHiZ)
       continue;   // no occluders, no pyramid: the main view is not tested against it
     if(viewport==SceneGlobals::V_HiZ && pass!=0)
       continue;
@@ -291,8 +296,9 @@ void DrawCommands::visibilityPass(Encoder<CommandBuffer>& cmd, int pass) {
       Vec2     viewportSize;
       float    objectDistance;
       float    modelDetail;
+      float    skinShadowDistance;
       } push = {};
-    static_assert(sizeof(Push)==32);
+    static_assert(sizeof(Push)==36);
     push.firstMeshlet = 0;
     push.meshletCount = uint32_t(clusters.size());
     push.znear        = scene.znear;
@@ -305,15 +311,25 @@ void DrawCommands::visibilityPass(Encoder<CommandBuffer>& cmd, int pass) {
       push.minObjectPixels = 2.f;
       }
     else if(SceneGlobals::isShadowView(viewport)) {
-      push.minObjectPixels = 1.f;
       const auto& shadow = *scene.shadowMap[viewport-SceneGlobals::V_Shadow0];
       push.viewportSize = Vec2(float(shadow.w()), float(shadow.h()));
+      push.minObjectPixels = 1.f;
+      if(viewport==SceneGlobals::V_Shadow1) {
+        // The far cascade is 5120 cm wide (Camera::mkViewShadow): the static objects under 1 m (cups, plates, stones, barrels) cast
+        // no shadow there, whatever the size of the map. Their shadows are not seen at that distance on a phone; the cascade was the
+        // most of the time of the frame at the low settings (the geometry, not the size of the map)
+        const float cmPerPixel = Camera::farShadowWidth()/std::max(1.f,float(shadow.w()));
+        push.minObjectPixels = std::max(1.f, float(renderPerfValue("shadowcm",100))/cmPerPixel);
+        // the characters are skinned for every view they are drawn in: in the far cascade only the ones near the camera cast a
+        // shadow (~2.4 of ~6 ms of the cascade in Khorinis with its crowds, at the low settings)
+        push.skinShadowDistance = float(renderPerfValue("npcshadowm",30))*100.f;   // 30 m
+        }
       }
 #endif
 
     auto* pso = &Shaders::inst().visibilityPassSh;
     if(viewport==SceneGlobals::V_Main)
-      pso = SafeGpu::noHiZ() ? &Shaders::inst().visibilityPassMain : &Shaders::inst().visibilityPassHiZ;
+      pso = noHiZ ? &Shaders::inst().visibilityPassMain : &Shaders::inst().visibilityPassHiZ;
     else if(viewport==SceneGlobals::V_HiZ)
       pso = &Shaders::inst().visibilityPassHiZCr;
 
@@ -491,6 +507,18 @@ void DrawCommands::drawCommon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Sce
       }
     if(pso==nullptr)
       continue;
+    if(SceneGlobals::isShadowView(viewId)) {
+      static const char* names[] = {"shadow-land","shadow-static","shadow-movable","shadow-anim","shadow-pfx","shadow-morph"};
+      if(size_t(cx.type)<std::size(names) && renderPerfSkip(names[cx.type]))
+        continue;
+      }
+    if(viewId==SceneGlobals::V_Main) {
+      static const char* names[] = {"main-land","main-static","main-movable","main-anim","main-pfx","main-morph"};
+      if(size_t(cx.type)<std::size(names) && renderPerfSkip(names[cx.type]))
+        continue;
+      if(func==Material::AlphaTest && renderPerfSkip("main-atest"))
+        continue;
+      }
 
     auto id  = size_t(std::distance(this->cmd.data(), &cx));
     push.firstMeshlet = cx.firstPayload;

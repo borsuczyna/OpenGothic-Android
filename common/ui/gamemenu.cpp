@@ -810,19 +810,37 @@ void GameMenu::paintTouch(Painter& p) {
     const bool selected = &item==selectedItem();
     auto type = !isEnabled(item.handle) ? Resources::FontType::Disabled :
                 (selected ? Resources::FontType::Hi : Resources::FontType::Normal);
-    auto font = Resources::font(item.handle->fontname,type,ms*(options ? 0.95f : 1.15f));
+    const float baseScale = ms*(options ? 0.95f : 1.15f);
+    auto font = Resources::font(item.handle->fontname,type,baseScale);
 
-    const int  yy        = int(float(H)*(TouchTop+float(row)*TouchRowHeight));
-    const int  yc        = yy+rowH/2;
-    const int  yText     = yc+font.pixelSize()/2;
     const bool sliderRow = control.handle->type==zenkit::MenuItemType::SLIDER;
     const bool choiceRow = control.handle->type==zenkit::MenuItemType::CHOICEBOX;
     const bool keysRow   = control.handle->type==zenkit::MenuItemType::INPUT &&
                            control.handle->on_chg_set_option_section=="KEYS";
+    const bool hasValue  = sliderRow || choiceRow || keysRow;
 
     const std::string label = touchRowLabel(index,controlId);
 
-    const bool hasValue = sliderRow || choiceRow || keysRow;
+    // The text fits its row: the fonts of the mods are bigger than the ones of the game, and the scale follows the width of the
+    // screen, on a screen of 4:3 (a foldable, a tablet) the buttons ran into each other ("Dalej" over "Wroc" of New Balance) and
+    // the long names of the options were cut in the middle. Smaller down to a half, what is still too long is cut as before.
+    {
+      float k = 1.f;
+      const int maxH = int(float(rowH)*(hasValue ? 0.80f : 0.85f));
+      if(font.pixelSize()>maxH && font.pixelSize()>0)
+        k = float(maxH)/float(font.pixelSize());
+      const float maxW = hasValue ? float(W)*(TouchSliderX-TouchLabelX)-20.f*ms : float(W)*0.80f;
+      const int   tw   = font.textSize(label).w;
+      if(tw>0 && float(tw)*k>maxW)
+        k = maxW/float(tw);
+      k = std::max(k,0.5f);
+      if(k<1.f)
+        font.setScale(baseScale*k);
+    }
+
+    const int  yy        = int(float(H)*(TouchTop+float(row)*TouchRowHeight));
+    const int  yc        = yy+rowH/2;
+    const int  yText     = yc+font.pixelSize()/2;
     if(!hasValue) {
       // a button: centered, the selected one is framed with ornaments
       const int tw = font.textSize(label).w;

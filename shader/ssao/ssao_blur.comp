@@ -62,7 +62,8 @@ void main() {
   sSsaoMax = 0;
   barrier();
 
-  const ivec2 res      = ivec2(textureSize(depth,0).xy);
+  // the size of the AO (half of the depth on phones), the depth is read by UV
+  const ivec2 res      = ivec2(imageSize(result));
   const ivec2 groupxXY = ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
 
   float ssaoMax  = 0;

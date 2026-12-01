@@ -375,11 +375,16 @@ std::u16string CommandLine::nestedPath(const std::initializer_list<const char16_
 bool CommandLine::validateGothicPath() const {
   if(gpath.empty())
     return false;
-  if(!FileUtil::exists(gscript))
+  // Data holds the volumes of the game: without it there is no game. The scripts are read from the volumes first
+  // (Gothic::loadScript), _work/Data/Scripts/_compiled is only the fallback of the old installations: an installation copied
+  // in a ZIP loses its empty folders (CoM from a ZIP of a player, Android: a grey screen, "Invalid gothic path")
+  if(!FileUtil::exists(nestedPath({u"Data"},Dir::FT_Dir))) {
+    Log::e("Invalid gothic path: no Data folder");
     return false;
-  if(!FileUtil::exists(nestedPath({u"Data"},Dir::FT_Dir)))
-    return false;
+    }
   if(!FileUtil::exists(nestedPath({u"_work",u"Data"},Dir::FT_Dir)))
-    return false;
+    Log::i("the game has no _work/Data folder (the files of the volumes are used)");
+  else if(!FileUtil::exists(gscript))
+    Log::i("the game has no _work/Data/Scripts/_compiled folder (the scripts of the volumes are used)");
   return true;
   }
