@@ -79,6 +79,17 @@ final class SpineInstaller {
      */
     static final boolean ALLOW_LIBRARIES = true;
 
+    /** The library that the scripts of the mod use, found while it is downloaded (ALLOW_LIBRARIES: noted, not blocked). */
+    private static final ThreadLocal<String> foundLibrary = new ThreadLocal<>();
+
+    /** A library in the scripts: blocked when the libraries are not allowed, else noted for the install and the download goes on. */
+    private static void libraryFound(String library, String file, String marker) throws Blocked {
+        if (!ALLOW_LIBRARIES)
+            throw blocked(library, file, marker);
+        if (foundLibrary.get() == null)
+            foundLibrary.set(library);
+    }
+
     private static final long RESERVE = 200L * 1024 * 1024;
 
     /** The language that is taken, the files in it and the folder of the download with what is done. */
@@ -179,8 +190,10 @@ final class SpineInstaller {
             }
         } catch (Blocked b) {
             if (ALLOW_LIBRARIES) {
-                // not a reason to remove the mod any more: it is noted for the report, what was downloaded stays for the install
+                // not a reason to remove the mod any more: it is noted for the report and for the screens of the mod (a warning that
+                // the emulation of Ikarus and LeGo is not complete), what was downloaded stays for the install
                 store.markChecked(p.id, SpineApi.versionOf(p));
+                store.noteLibraries(p.id, b.library);
                 return b.library + " (" + b.file + (b.marker.isEmpty() ? "" : ", symbol " + b.marker) + ")";
             }
             SpineStore.delete(plan.dir);
@@ -188,6 +201,7 @@ final class SpineInstaller {
             throw b;
         }
         store.markChecked(p.id, SpineApi.versionOf(p));
+        store.noteLibraries(p.id, "");
         return null;
     }
 
@@ -303,6 +317,7 @@ final class SpineInstaller {
             throws IOException {
         if (store.root.getUsableSpace() < p.size * 2 + RESERVE)
             throw new IOException("Not enough free space");
+        foundLibrary.remove();
 
         Plan plan = plan(store, p, phoneLanguage);
         File dir = plan.dir;
@@ -347,6 +362,13 @@ final class SpineInstaller {
         if (mod.ini.isEmpty())
             throw new IOException("The mod has no ini file to start it with");
         store.write(mod);
+        // what the download found in the scripts; nothing found keeps what an earlier check found (the files it read are not read again)
+        final String library = foundLibrary.get();
+        foundLibrary.remove();
+        if (library != null)
+            store.noteLibraries(p.id, library);
+        else if (!store.libraries().containsKey(p.id))
+            store.noteLibraries(p.id, "");
         //noinspection ResultOfMethodCallIgnored
         plan.done.delete();
         //noinspection ResultOfMethodCallIgnored
@@ -556,8 +578,8 @@ final class SpineInstaller {
             }
             // an archive is looked into by its catalog (only the scripts), a loose script file all through
             boolean archive = isArchive(target.getName());
-            SpineVdf vdf = !ALLOW_LIBRARIES && archive ? new SpineVdf() : null;
-            SpineScan scan = !ALLOW_LIBRARIES && !archive && SpineScan.worthScanning(target.getName()) ? new SpineScan() : null;
+            SpineVdf vdf = archive ? new SpineVdf() : null;
+            SpineScan scan = !archive && SpineScan.worthScanning(target.getName()) ? new SpineScan() : null;
 
             try (InputStream source = in; OutputStream out = new FileOutputStream(part)) {
                 byte[] buf = new byte[131072];
@@ -567,15 +589,19 @@ final class SpineInstaller {
                     out.write(buf, 0, n);
                     if (vdf != null && !vdf.finished()) {
                         vdf.feed(buf, n);
-                        if (vdf.found() != null)
-                            throw blocked(vdf.found(), target.getName(), vdf.marker());
-                        if (vdf.notVdf() && scan == null)
+                        if (vdf.found() != null) {
+                            libraryFound(vdf.found(), target.getName(), vdf.marker());
+                            vdf = null;
+                        } else if (vdf.notVdf() && scan == null) {
                             scan = new SpineScan();
+                        }
                     }
                     if (scan != null) {
                         scan.feed(buf, n);
-                        if (scan.found() != null)
-                            throw blocked(scan.found(), target.getName(), scan.marker());
+                        if (scan.found() != null) {
+                            libraryFound(scan.found(), target.getName(), scan.marker());
+                            scan = null;
+                        }
                     }
                 }
             }
@@ -643,15 +669,17 @@ final class SpineInstaller {
                 File parent = out.getParentFile();
                 if (parent != null && !parent.isDirectory() && !parent.mkdirs())
                     throw new IOException("Cannot create " + parent.getPath());
-                SpineScan scan = !ALLOW_LIBRARIES && SpineScan.worthScanning(local) ? new SpineScan() : null;
+                SpineScan scan = SpineScan.worthScanning(local) ? new SpineScan() : null;
                 try (OutputStream o = new FileOutputStream(out)) {
                     int n;
                     while ((n = in.read(buf)) > 0) {
                         o.write(buf, 0, n);
                         if (scan != null) {
                             scan.feed(buf, n);
-                            if (scan.found() != null)
-                                throw blocked(scan.found(), local, scan.marker());
+                            if (scan.found() != null) {
+                                libraryFound(scan.found(), local, scan.marker());
+                                scan = null;
+                            }
                         }
                     }
                 }

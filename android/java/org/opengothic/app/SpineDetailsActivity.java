@@ -51,6 +51,7 @@ public final class SpineDetailsActivity extends Activity {
     private static final int TEXT = 0xffc8d4da;
     private static final int GREEN = 0xff8fd18f;
     private static final int RED = 0xffe0906a;
+    private static final int YELLOW = 0xffe6c26a;
     private static final String SCREENS = "https://clockwork-origins.de/Gothic/downloads/mods/";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -402,15 +403,24 @@ public final class SpineDetailsActivity extends Activity {
         SpineStore.Mod mod = store.get(project.id);
         String blockedBy = store.blocked().get(project.id);
         boolean checked = SpineApi.versionOf(project).equals(store.checked().get(project.id));
+        // what the check or the download found in the scripts: null not looked into, "" none, else "Ikarus" or "LeGo"
+        String uses = store.libraries().get(project.id);
+        boolean usesLibrary = uses != null && !uses.isEmpty();
         SpineDownloadService.State s = SpineDownloadService.state;
         final boolean busy = s != null && s.id == project.id && s.running();
         boolean needsInfo = info != null && !info.installAllowed;
 
         String text;
         int color = TEXT;
-        if (mod != null) {
+        if (mod != null && usesLibrary) {
+            text = "⚠  " + Texts.t("Downloaded. It uses " + uses + ": OpenGothic emulates them only in part, the mod may not work to the end. If something breaks, send the log.",
+                    "Pobrany. Używa " + SpineStore.libraryPl(uses) + ": OpenGothic obsługuje je tylko częściowo, mod może nie działać do końca. Jeśli coś się zepsuje, wyślij log.");
+            color = YELLOW;
+        } else if (mod != null && uses != null) {
             text = Texts.t("Downloaded. Scripts without Ikarus and LeGo.", "Pobrany. Skrypty bez Ikarusa i LeGo.");
             color = GREEN;
+        } else if (mod != null) {
+            text = Texts.t("Downloaded.", "Pobrany.");
         } else if (blockedBy != null && !SpineInstaller.ALLOW_LIBRARIES) {
             text = "✗  " + Texts.t("Needs " + blockedBy + ", which OpenGothic cannot run. This mod will not work.",
                     "Wymaga " + blockedBy + ", którego OpenGothic nie uruchomi. Ten mod nie zadziała.");
@@ -419,14 +429,18 @@ public final class SpineDetailsActivity extends Activity {
             text = Texts.t("Checking the scripts... ", "Sprawdzanie skryptów... ") + Downloads.size(s.bytes);
         } else if (busy) {
             text = Texts.t("Downloading... ", "Pobieranie... ") + (s.percent() >= 0 ? s.percent() + "%" : Downloads.size(s.bytes));
+        } else if (checked && usesLibrary) {
+            text = "⚠  " + Texts.t("The scripts are checked: they use " + uses + ": OpenGothic emulates them only in part, the mod may not work to the end. If something breaks, send the log.",
+                    "Skrypty sprawdzone: używają " + SpineStore.libraryPl(uses) + ": OpenGothic obsługuje je tylko częściowo, mod może nie działać do końca. Jeśli coś się zepsuje, wyślij log.");
+            color = YELLOW;
         } else if (checked) {
             text = "✓  " + Texts.t("The scripts are checked: no Ikarus and no LeGo.", "Skrypty sprawdzone: brak Ikarusa i LeGo.");
             color = GREEN;
         } else {
-            text = Texts.t("Not checked yet. Mods with Ikarus or LeGo do not run in OpenGothic. The check reads only the scripts "
-                    + "of the mod, not all of it, and the download goes on from there.",
-                    "Jeszcze nie sprawdzono. Mody z Ikarusem lub LeGo nie działają w OpenGothic. Sprawdzenie czyta tylko skrypty moda, "
-                    + "nie całość, a pobieranie potem idzie dalej od tego miejsca.");
+            text = Texts.t("Not checked yet. OpenGothic emulates Ikarus and LeGo only in part: the check tells whether the mod uses "
+                    + "them. It reads only the scripts of the mod, not all of it, and the download goes on from there.",
+                    "Jeszcze nie sprawdzono. OpenGothic obsługuje Ikarusa i LeGo tylko częściowo: sprawdzenie powie, czy mod ich używa. "
+                    + "Czyta tylko skrypty moda, nie całość, a pobieranie potem idzie dalej od tego miejsca.");
         }
         compat.setText(text);
         compat.setTextColor(color);

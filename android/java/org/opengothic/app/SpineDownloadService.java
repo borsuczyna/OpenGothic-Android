@@ -41,6 +41,7 @@ public final class SpineDownloadService extends Service {
         volatile boolean cancelled;
         volatile String error;       // what the player reads
         volatile String library;     // the mod needs Ikarus or LeGo
+        volatile String uses;        // the check found Ikarus or LeGo (they are allowed, the player is told)
         volatile String blockedIn = "";   // the file and the symbol that gave it away, for the report
         volatile boolean reported;   // the player was told how it ended
 
@@ -139,8 +140,10 @@ public final class SpineDownloadService extends Service {
         try {
             SpineStore store = new SpineStore(external);
             String language = Locale.getDefault().getLanguage();
-            if (s.check)
+            if (s.check) {
                 uses = SpineInstaller.check(store, p, language, progress);
+                s.uses = uses == null ? null : store.libraries().get(p.id);
+            }
             else
                 installedMod = SpineInstaller.install(store, p, language, progress, skipped);
             s.done = true;
@@ -188,6 +191,9 @@ public final class SpineDownloadService extends Service {
                 text = s.error;
             else if (s.cancelled)
                 text = Texts.t("Stopped", "Zatrzymano");
+            else if (s.check && s.uses != null && !s.uses.isEmpty())
+                text = Texts.t("It uses " + s.uses + ", emulated only in part. It can be downloaded.",
+                        "Używa " + SpineStore.libraryPl(s.uses) + ", obsługiwanego tylko częściowo. Można pobierać.");
             else if (s.check)
                 text = Texts.t("No Ikarus or LeGo found. It can be downloaded.", "Brak Ikarusa i LeGo. Można pobierać.");
             else

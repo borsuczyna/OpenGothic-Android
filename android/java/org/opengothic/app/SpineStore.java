@@ -226,6 +226,52 @@ final class SpineStore {
         }
     }
 
+    // ---- the libraries of the scripts of a mod (Ikarus, LeGo): the mod is played, but the player is told
+
+    private File librariesFile() {
+        return new File(root, "libraries.txt");
+    }
+
+    /**
+     * What the check or the download found in the scripts of the mods: the id and "Ikarus" or "LeGo" or "Ikarus, LeGo", an empty
+     * text for none. The last line of a mod counts; a mod that is not in it was not looked into (downloaded before 0.9.7).
+     */
+    Map<Integer, String> libraries() {
+        Map<Integer, String> ret = new HashMap<>();
+        File f = librariesFile();
+        if (!f.isFile())
+            return ret;
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                int tab = line.indexOf('\t');
+                if (tab <= 0)
+                    continue;
+                try {
+                    ret.put(Integer.parseInt(line.substring(0, tab)), line.substring(tab + 1).trim());
+                } catch (NumberFormatException ignored) {
+                    // a broken line
+                }
+            }
+        } catch (IOException ignored) {
+            // nothing is known then
+        }
+        return ret;
+    }
+
+    /** The name of the library in a Polish sentence after "używa": "Ikarusa", "LeGo" (it does not change). */
+    static String libraryPl(String libraries) {
+        return libraries == null ? "" : libraries.replace("Ikarus", "Ikarusa");
+    }
+
+    void noteLibraries(int id, String libraries) {
+        try (OutputStream out = new FileOutputStream(librariesFile(), true)) {
+            out.write((id + "\t" + (libraries == null ? "" : libraries) + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+            // it is found again at the next check
+        }
+    }
+
     // ---- ini files of the mods
 
     private static final Charset ANSI = Charset.forName("windows-1252");

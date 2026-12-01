@@ -126,6 +126,9 @@ final class SpineActions {
                     s.title + " wymaga " + s.library + " i nie działa w OpenGothic. Usunięto.");
         else if (s.error != null)
             text = s.title + ": " + s.error;
+        else if (s.done && s.check && s.uses != null && !s.uses.isEmpty())
+            text = Texts.t(s.title + ": the scripts use " + s.uses + ": OpenGothic emulates them only in part, the mod may not work to the end. If something breaks, send the log.",
+                    s.title + ": skrypty używają " + SpineStore.libraryPl(s.uses) + ": OpenGothic obsługuje je tylko częściowo, mod może nie działać do końca. Jeśli coś się zepsuje, wyślij log.");
         else if (s.done && s.check)
             text = Texts.t(s.title + ": no Ikarus or LeGo in the scripts. It can be downloaded.",
                     s.title + ": brak Ikarusa i LeGo w skryptach. Można pobierać.");
