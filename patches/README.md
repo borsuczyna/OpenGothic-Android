@@ -25,4 +25,7 @@ Make the patch again after a change in the submodule: `git -C lib/ZenKit diff > 
 
 A second change is about null descriptors (a crash of the intro on Mali-G720, `vkUpdateDescriptorSets` in `VDescriptorArray::populate`): `DrawBuckets::updateBindlessArrays` rounds the arrays up to 1024 and the rest is `nullptr`, and Tempest wrote `VK_NULL_HANDLE` for them. That is allowed with the feature `nullDescriptor` of VK_EXT_robustness2 only, but `hasRobustness2` was set by the presence of the extension. Now `props.nullDescriptor` is the feature itself, and without it the empty slots (of textures and of buffers) get a real 1x1 image (`VDevice::dummyTexture`) or the dummy buffer.
 
+The output of the sound can be paused: `SoundDevice::pauseOutput` / `resumeOutput` (`alcDevicePauseSOFT` of the physical device, that every
+`SoundDevice` shares). Android keeps the game alive while its window is hidden (Tempest #142), and the game stops the sound for that time.
+
 CMake applies it (`cmake/tempestpatch.cmake`, before Tempest is added), as for ZenKit. By hand: `git -C lib/Tempest apply --ignore-whitespace ../../patches/tempest-opengothic.patch`; make it again with `git -C lib/Tempest diff > patches/tempest-opengothic.patch`.
