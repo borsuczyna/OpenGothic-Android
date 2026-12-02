@@ -1693,6 +1693,13 @@ int32_t Npc::diveTimeLimit() const {
                                     INT32_MIN,INT32_MAX));
   }
 
+/// The breath under water that is left, in ms (oCNpc.divectr of Gothic): the whole limit out of the water.
+int32_t Npc::diveBreathLeft() const {
+  if(compatDiveLimit>=0)
+    return compatDiveRemaining;
+  return int32_t(std::clamp<int64_t>(int64_t(diveTimeLimit())-mvAlgo.diveTime(),INT32_MIN,INT32_MAX));
+  }
+
 void Npc::setDiveBreath(int32_t limit, int32_t remaining) {
   if(limit<0)
     return;

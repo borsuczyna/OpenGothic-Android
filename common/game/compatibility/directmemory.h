@@ -418,6 +418,12 @@ class DirectMemory {
     uint64_t    npcListTimer = 0;
     bool        hooksReported = false;
     bool        resolutionFired = false;
+    // oCNpc.divetime and oCNpc.divectr of the hero as the layer wrote them on the instance last: another value there was written
+    // by the scripts (syncDiveBreath)
+    std::weak_ptr<zenkit::INpc> diveHero;
+    int32_t     diveTimeBits = 0;
+    int32_t     diveCtrBits  = 0;
+    void        syncDiveBreath(Npc& pl);
     ptr32_t     csCamera = 0;
     void        refreshNpcList();
     void        setupInstanceAliases();

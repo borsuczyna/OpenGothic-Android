@@ -257,6 +257,7 @@ void DirectMemory::tick(uint64_t dt) {
   if(auto* pl = gameScript.world().player()) {
     auto* mob = pl->interactive();
     pl->handle().compat_interact_mob = mob==nullptr ? 0 : int32_t(mobPointer(*mob));
+    syncDiveBreath(*pl);
     }
   // a frame starts outside of every script: what is on the call stack of the VM is left by a call that did not end
   if(!vm.call_stack().empty() && logBudget("dma-call-stack-left")) {
@@ -295,6 +296,32 @@ void DirectMemory::tick(uint64_t dt) {
   tickUi(dt);
   tickQuivers();
   tickVobStates();
+  }
+
+/// oCNpc.divetime and oCNpc.divectr of the hero, the breath under water and what is left of it (ms, floats). Odyseja gives the
+/// hero 15 s in DIA_GUNTHERBURG_HALLO ("npc.divetime = mkf(15000)", the same for divectr) and more with the skill of diving. What the
+/// scripts wrote since the last frame becomes the breath of the character (Npc::setDiveBreath: the bar, the damage, the save);
+/// then the instance gets the breath as the game has it, so that a script that reads it (and adds to it) reads the real one.
+void DirectMemory::syncDiveBreath(Npc& pl) {
+  auto& h = pl.handle();
+  if(diveHero.lock()==pl.handlePtr() && (h.compat_dive_time!=diveTimeBits || h.compat_dive_ctr!=diveCtrBits)) {
+    float limit = 0, left = 0;
+    std::memcpy(&limit,&h.compat_dive_time,sizeof(limit));
+    std::memcpy(&left, &h.compat_dive_ctr, sizeof(left));
+    if(std::isfinite(limit) && std::isfinite(left) && limit>=0.f) {
+      auto ms = [](float v) { return int32_t(std::clamp(v,-2.0e9f,2.0e9f)); };
+      pl.setDiveBreath(ms(limit),ms(left));
+      } else {
+      Log::e("DMA: oCNpc.divetime ",limit," and divectr ",left," of the hero are not a breath, left as it was");
+      }
+    }
+  const float limit = float(pl.diveTimeLimit());
+  const float left  = float(pl.diveBreathLeft());
+  std::memcpy(&h.compat_dive_time,&limit,sizeof(limit));
+  std::memcpy(&h.compat_dive_ctr, &left, sizeof(left));
+  diveHero     = pl.handlePtr();
+  diveTimeBits = h.compat_dive_time;
+  diveCtrBits  = h.compat_dive_ctr;
   }
 
 /// What the scripts wrote to the oCInfo objects (OCINFO.TOLD) goes to the dialogs of the game
@@ -2919,6 +2946,9 @@ void DirectMemory::setupInstanceAliases() {
   reg("OCNPC.INTERACTMOB",     &N::compat_interact_mob);
   reg("OCNPC.MAG_BOOK",        &N::compat_magic_book);
   reg("OCNPC.MASS",            &N::body_mass);
+  // the breath under water (DirectMemory::syncDiveBreath)
+  reg("OCNPC.DIVETIME",        &N::compat_dive_time);
+  reg("OCNPC.DIVECTR",         &N::compat_dive_ctr);
   reg("OCNPC.DAILY_ROUTINE",   &N::daily_routine);
   reg("OCNPC.STARTAISTATE",    &N::start_aistate);
   reg("OCNPC.SPAWNPOINT",      &N::spawnpoint);

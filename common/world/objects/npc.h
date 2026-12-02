@@ -316,6 +316,7 @@ class Npc final {
     int32_t    learningPoints() const;
     int32_t    diveTime() const;
     int32_t    diveTimeLimit() const;
+    int32_t    diveBreathLeft() const;
     void       setDiveBreath(int32_t limit, int32_t remaining);
 
     void      setAttitude(Attitude att);
