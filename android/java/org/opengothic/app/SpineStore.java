@@ -336,6 +336,52 @@ final class SpineStore {
         return first.substring(first.lastIndexOf('/') + 1);
     }
 
+    /**
+     * A mod without an ini of its own that brings files of the game (Data/X.vdf, _work/...): a patch of the game, which Gothic loads
+     * over the game without -game:. OpenGothic starts every mod with an ini, so one is written in System/ of the mod: the title, and
+     * the .mod archives it has (the .vdf ones are loaded anyway). It is added to the list of files, the name is returned; "" when
+     * the mod has no files of the game.
+     */
+    static String patchIni(File dir, Mod mod) throws IOException {
+        List<String> mods = new ArrayList<>();
+        boolean game = false;
+        for (String f : mod.files) {
+            String low = f.toLowerCase(Locale.ROOT);
+            if (low.startsWith("data/") && (low.endsWith(".vdf") || low.endsWith(".mod")))
+                game = true;
+            if (low.startsWith("_work/data/"))
+                game = true;
+            if (low.startsWith("data/") && low.endsWith(".mod"))
+                mods.add(f.substring(f.lastIndexOf('/') + 1));
+        }
+        if (!game)
+            return "";
+        // the name gives the folder of the saves (Gothic::saveGameId): letters and digits of the name of the mod
+        StringBuilder name = new StringBuilder();
+        for (char c : mod.name.toCharArray()) {
+            if (c < 128 && Character.isLetterOrDigit(c) && name.length() < 32)
+                name.append(c);
+        }
+        String ini = (name.length() == 0 ? "Patch" + mod.id : name.toString()) + "_OpenGothic.ini";
+        File system = new File(dir, "System");
+        if (!system.isDirectory() && !system.mkdirs())
+            throw new IOException("Cannot create " + system.getPath());
+        StringBuilder text = new StringBuilder();
+        text.append("; written by OpenGothic: the mod has no ini of its own, it is a patch of the game\r\n");
+        text.append("[INFO]\r\nTitle=").append(mod.name.replace('\n', ' ')).append("\r\n");
+        if (!mods.isEmpty()) {
+            text.append("[FILES]\r\nVDF=");
+            for (int i = 0; i < mods.size(); ++i)
+                text.append(i == 0 ? "" : " ").append(mods.get(i));
+            text.append("\r\n");
+        }
+        try (OutputStream out = new FileOutputStream(new File(system, ini))) {
+            out.write(text.toString().getBytes(ANSI));
+        }
+        mod.files.add("System/" + ini);
+        return ini;
+    }
+
     /** The names in [FILES] VDF of the ini, lower case (empty: the ini does not say). */
     static List<String> iniVdfs(File ini) {
         List<String> ret = new ArrayList<>();

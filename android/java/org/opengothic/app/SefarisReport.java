@@ -315,6 +315,13 @@ final class SefarisReport {
         }
         report.add("INFO: " + archives.size() + " archive(s) in the mod, " + Downloads.size(archiveBytes) + ": " + archives);
 
+        // the parts of Union and Ninja in the volumes and in System/ (the plugins inside a volume are not skipped at install)
+        UnionScan union = UnionScan.of(mod.dir, mod.files);
+        union.report(report);
+        if (!union.plugins.isEmpty() || !union.scripts.isEmpty())
+            warn.add(Texts.t("Union parts are not supported: " + union.plugins.size() + " plugin(s), " + union.scripts.size() + " script(s)",
+                    "cz\u0119\u015bci Union nieobs\u0142ugiwane: wtyczki " + union.plugins.size() + ", skrypty " + union.scripts.size()));
+
         // the game files that the mod replaces for the time of the play
         if (root != null) {
             List<String> replaced = new ArrayList<>();

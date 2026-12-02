@@ -11,6 +11,7 @@
 #include <tuple>
 #include <string_view>
 #include <map>
+#include <set>
 #include <atomic>
 
 #include "graphics/material.h"
@@ -87,6 +88,17 @@ class Resources final {
     static void                      loadVdfs(const std::vector<std::u16string> &modvdfs, bool modFilter);
     /// the archives of Data/ that could not be read (a download that was not whole): the names, for the screen of the errors
     static std::vector<std::string>  brokenArchives();
+    /// what the mod brings for Union and Ninja, which OpenGothic does not run (yet): the plugins of Windows (.dll in
+    /// System/Autorun of a volume or of the folder), the scripts of zParserExtender (System/Autorun/*.d), the patches of
+    /// the engine (.patch) and the script patches of Ninja (Ninja/<name>); each one "NAME (where)", for the log and the reports
+    struct UnionParts {
+      std::vector<std::string> plugins;
+      std::vector<std::string> scripts;
+      std::vector<std::string> patches;
+      std::vector<std::string> ninja;
+      bool empty() const { return plugins.empty() && scripts.empty() && patches.empty() && ninja.empty(); }
+      };
+    static UnionParts                unionParts();
     static void                      unloadAll();
 
     static const Tempest::Sampler&   shadowSampler();
@@ -189,6 +201,8 @@ class Resources final {
 
     int64_t               vdfTimestamp(const std::u16string& name);
     void                  detectVdf(std::vector<Archive>& ret, const std::u16string& root);
+    void                  collectUnion(const std::string& where);
+    void                  collectUnionHost();
     static void           keepOneLanguage(std::vector<Archive>& archives);
 
     Tempest::Texture2d*   implLoadTexture(std::string_view cname, bool forceMips, bool world = false);
@@ -242,6 +256,8 @@ class Resources final {
     DmLoader*                         dmLoader = nullptr;
     zenkit::Vfs                       gothicAssets;
     std::vector<std::string>          broken;
+    UnionParts                        unionFound;
+    std::set<std::string>             unionSeen;
 
     std::vector<uint8_t>              fBuff, ddsBuf;
     Tempest::IndexBuffer<uint16_t>    cube;

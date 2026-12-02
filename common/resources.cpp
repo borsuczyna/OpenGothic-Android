@@ -39,6 +39,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <functional>
 
 #include <dmusic.h>
 #include <cstdlib>
@@ -243,24 +244,132 @@ std::vector<std::string> Resources::brokenArchives() {
   return inst->broken;
   }
 
+Resources::UnionParts Resources::unionParts() {
+  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  return inst->unionFound;
+  }
+
+static std::string upperAscii(std::string s) {
+  for(auto& c:s)
+    if(c>='a' && c<='z')
+      c = char(c-'a'+'A');
+  return s;
+  }
+
+/// one file of System/Autorun (of a volume or of the folder) by its kind: a plugin, a script of zParserExtender, a patch
+static void classifyAutorun(Resources::UnionParts& u, const std::string& rel, const std::string& where) {
+  const std::string up   = upperAscii(rel);
+  const auto        dot  = up.find_last_of('.');
+  const auto        ext  = dot==std::string::npos ? std::string() : up.substr(dot);
+  const auto        sl   = up.find_last_of('/');
+  const std::string base = up.substr(sl==std::string::npos ? 0 : sl+1, dot==std::string::npos ? std::string::npos : dot-(sl==std::string::npos ? 0 : sl+1));
+  if(ext==".DLL") {
+    // the libraries that the plugins load (bass of zBassMusic, UnionAPI) are not plugins of their own
+    if(base.rfind("BASS",0)==0 || base=="UNIONAPI")
+      return;
+    u.plugins.push_back(base + " (" + where + ")");
+    }
+  else if(ext==".D")
+    u.scripts.push_back(up + " (" + where + ")");
+  else if(ext==".PATCH")
+    u.patches.push_back(base + " (" + where + ")");
+  }
+
+void Resources::collectUnion(const std::string& where) {
+  // the archives are mounted one after another without overwriting: what is new under System/Autorun and Ninja/ came
+  // with this one (the same file in a later archive is not counted again)
+  std::function<void(const zenkit::VfsNode&, const std::string&)> walk;
+  walk = [&](const zenkit::VfsNode& n, const std::string& rel) {
+    for(auto& c:n.children()) {
+      const std::string path = rel.empty() ? c.name() : rel + "/" + c.name();
+      if(c.type()==zenkit::VfsNodeType::DIRECTORY) {
+        walk(c,path);
+        continue;
+        }
+      if(unionSeen.insert(upperAscii("AUTORUN/"+path)).second)
+        classifyAutorun(unionFound,path,where);
+      }
+    };
+  if(auto* autorun = gothicAssets.resolve("SYSTEM/AUTORUN"))
+    walk(*autorun,"");
+  if(auto* ninja = gothicAssets.resolve("NINJA")) {
+    for(auto& c:ninja->children())
+      if(c.type()==zenkit::VfsNodeType::DIRECTORY && unionSeen.insert(upperAscii("NINJA/"+c.name())).second)
+        unionFound.ninja.push_back(upperAscii(c.name()) + " (" + where + ")");
+    }
+  }
+
+void Resources::collectUnionHost() {
+  // the files of the folder of the game: System/Autorun of a mod (zGoldenGate2.dll, zBowRelaxFix.patch of Golden Gate 2),
+  // the .patch in System/ (Union.patch)
+  std::error_code ec;
+  const auto autorun = Gothic::nestedPath({u"System",u"Autorun"},Dir::FT_Dir);
+  if(!autorun.empty()) {
+    const std::filesystem::path root(autorun);
+    for(auto it = std::filesystem::recursive_directory_iterator(root,ec); !ec && it!=std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+      if(!it->is_regular_file(ec))
+        continue;
+      const auto rel = std::filesystem::relative(it->path(),root,ec).generic_u8string();
+      const std::string path(rel.begin(),rel.end());
+      if(unionSeen.insert(upperAscii("AUTORUN/"+path)).second)
+        classifyAutorun(unionFound,path,"System/Autorun");
+      }
+    }
+  ec.clear();
+  const auto system = Gothic::nestedPath({u"System"},Dir::FT_Dir);
+  if(!system.empty()) {
+    for(auto& e:std::filesystem::directory_iterator(std::filesystem::path(system),ec)) {
+      if(!e.is_regular_file(ec))
+        continue;
+      const auto name = e.path().filename().generic_u8string();
+      const std::string file(name.begin(),name.end());
+      if(upperAscii(file).size()>6 && upperAscii(file).ends_with(".PATCH"))
+        classifyAutorun(unionFound,file,"System");
+      }
+    }
+  }
+
+static void logUnionList(const char* what, const std::vector<std::string>& list) {
+  if(list.empty())
+    return;
+  std::string text;
+  for(size_t i=0; i<list.size() && i<40; ++i)
+    text += (i==0 ? "" : ", ") + list[i];
+  if(list.size()>40)
+    text += ", ...";
+  Log::i(what," (",list.size(),"): ",text);
+  }
+
 void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFilter) {
   std::vector<Archive> archives;
   inst->broken.clear();
+  inst->unionFound = UnionParts();
+  inst->unionSeen.clear();
   inst->detectVdf(archives,Gothic::nestedPath({u"Data"},Dir::FT_Dir));
   keepOneLanguage(archives);
 
   // Remove all mod files, that are not listed in modvdfs
   if(modFilter) {
     // NOTE: apparently in CoM there is no mods list declaration. In such case - assume all modes
+    // the names of the ini are compared without the case, as Windows does (Odyssee_PL.ini: "VDF=ODYSSEE.MOD" for
+    // Odyssee.mod), and as the whole name of the file (ODYSSEE.MOD is not XODYSSEE.MOD)
+    auto lower = [](char16_t c) { return (c>=u'A' && c<=u'Z') ? char16_t(c-u'A'+u'a') : (c==u'\\' ? u'/' : c); };
+    auto listed = [&](const Archive& a, std::u16string_view file_name) {
+      const std::u16string_view full_path = a.name;
+      if(file_name.empty() || file_name.size()>full_path.size())
+        return false;
+      const size_t at = full_path.size()-file_name.size();
+      if(at>0 && full_path[at-1]!=u'/' && full_path[at-1]!=u'\\')
+        return false;
+      for(size_t i=0; i<file_name.size(); ++i)
+        if(lower(full_path[at+i])!=lower(file_name[i]))
+          return false;
+      return true;
+      };
     archives.erase(std::remove_if(archives.begin(), archives.end(),
-                  [&modvdfs](const Archive& a){
+                  [&](const Archive& a){
                     return a.isMod && modvdfs.end() == std::find_if(modvdfs.begin(), modvdfs.end(),
-                          [&a](const std::u16string& modname) {
-                            const std::u16string_view& full_path = a.name;
-                            const std::u16string_view& file_name = modname;
-                            return (0 == full_path.compare(full_path.length() - file_name.length(),
-                                                           file_name.length(), file_name));
-                            });
+                          [&](const std::u16string& modname) { return listed(a,modname); });
                     }), archives.end());
     }
 
@@ -297,6 +406,10 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
       // Archives are already sorted by mod priority and descending timestamp.
       // Keep that order: a newer vanilla VDF must not overwrite a mod's file.
       inst->gothicAssets.mount_disk(i.name, zenkit::VfsOverwriteBehavior::NONE);
+      auto name = TextCodec::toUtf8(i.name);
+      if(auto s = name.find_last_of("/\\"); s!=std::string::npos)
+        name = name.substr(s+1);
+      inst->collectUnion(name);
       }
     catch(const zenkit::VfsBrokenDiskError& err) {
       Log::e("unable to load archive: \"", TextCodec::toUtf8(i.name), "\", reason: ", err.what());
@@ -309,6 +422,21 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
       inst->broken.push_back(TextCodec::toUtf8(i.name));
       }
     }
+
+  inst->collectUnionHost();
+  {
+  // the parts of Union and Ninja that the mod brings: OpenGothic does not run them (yet), the log of a player tells what
+  // the mod may miss and which plugins are worth doing (docs: the plan of the support of Union)
+  auto& u = inst->unionFound;
+  if(u.empty()) {
+    Log::i("Union: no plugins, scripts of zParserExtender, patches or Ninja");
+    } else {
+    logUnionList("Union: plugins of Windows, not run by OpenGothic",u.plugins);
+    logUnionList("Union: scripts of zParserExtender (System/Autorun), not run yet",u.scripts);
+    logUnionList("Union: patches of the engine (.patch), not applied",u.patches);
+    logUnionList("Ninja: script patches, not run",u.ninja);
+    }
+  }
 
   //for(auto& i:inst->gothicAssets.getKnownFiles())
   //  Log::i(i);

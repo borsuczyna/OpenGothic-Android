@@ -123,13 +123,24 @@ elseif(UNIX)
   target_link_libraries(${PROJECT_NAME} -lpthread -ldl)
 endif()
 
+# zip (before ZenKit: the packed volumes of Union are blocks of zlib that ZenKit reads with this miniz)
+include_directories(lib/miniz)
+add_definitions(-DMINIZ_NO_STDIO)
+
 # ZenKit
 set(BUILD_SQUISH_WITH_SSE2     OFF CACHE INTERNAL "")
 set(ZK_ENABLE_ASAN             OFF CACHE INTERNAL "")
 set(ZK_ENABLE_DEPRECATION      OFF CACHE INTERNAL "")
+# the volumes of Union (Data/Plugins/zMarkItems.vdf, Union.vdf...): ZenKit takes miniz from cmake/miniz, not from the internet
+set(ZK_ENABLE_ZIPPED_VDF       ON  CACHE INTERNAL "")
+set(FETCHCONTENT_SOURCE_DIR_MINIZ "${CMAKE_CURRENT_SOURCE_DIR}/cmake/miniz" CACHE INTERNAL "")
 
 include(cmake/zenkitpatch.cmake)
 add_subdirectory(lib/ZenKit)
+if(NOT MSVC)
+  # the writer of the packed volumes keeps the result of mz_compress only for an assert: unused in a release build (-Werror)
+  target_compile_options(zenkit PRIVATE -Wno-error=unused-variable)
+endif()
 target_link_libraries(${PROJECT_NAME} zenkit)
 
 # dmusic
@@ -162,10 +173,7 @@ if(TARGET minivorbis)
   target_compile_definitions(${PROJECT_NAME} PRIVATE OPENGOTHIC_RECORDED_MUSIC)
 endif()
 
-# zip
-include_directories(lib/miniz)
-add_definitions(-DMINIZ_NO_STDIO)
-add_library(miniz STATIC EXCLUDE_FROM_ALL "lib/miniz/miniz.h" "lib/miniz/miniz.c")
+# zip (the target is made by ZenKit from cmake/miniz)
 target_link_libraries(${PROJECT_NAME} miniz)
 
 # JavaScript for the mods

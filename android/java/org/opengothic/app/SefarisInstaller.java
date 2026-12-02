@@ -275,10 +275,18 @@ final class SefarisInstaller {
                 throw new IOException(Texts.t(
                         "This archive holds only an installer for Windows (.exe). It cannot be opened on the phone: run it on a computer and choose the folder it made.",
                         "To archiwum zawiera tylko instalator dla Windows (.exe). Nie otworzy się na telefonie: uruchom go na komputerze i wskaż folder, który utworzył."));
+            if (mod.ini.isEmpty() && stats.installers > 0 && !hasGameFiles(mod.files))
+                throw new IOException(Texts.t(
+                        "This archive holds an installer for Windows (.exe with its .bin files). It cannot be opened on the phone: run it on a computer and choose the folder it made.",
+                        "To archiwum zawiera instalator dla Windows (.exe z plikami .bin). Nie otworzy się na telefonie: uruchom go na komputerze i wskaż folder, który utworzył."));
+            if (mod.ini.isEmpty()) {
+                // a patch of the game (volumes of Data, files of _work): it starts over the game with an ini written for it
+                mod.ini = SpineStore.patchIni(dir, mod);
+            }
             if (mod.ini.isEmpty())
                 throw new IOException(Texts.t(
-                        "There is no ini file in System/ of this mod. It is a patch for the game that needs Union, OpenGothic cannot start it.",
-                        "Ten mod nie ma pliku ini w System/. To łatka do gry wymagająca Union, OpenGothic jej nie uruchomi."));
+                        "This mod has neither an ini file in System/ nor files of the game (Data/*.vdf, *.mod, _work/): there is nothing to start.",
+                        "Ten mod nie ma ani pliku ini w System/, ani plików gry (Data/*.vdf, *.mod, _work/): nie ma czego uruchomić."));
             for (String f : mod.files)
                 mod.size += new File(dir, f).length();
             store.write(mod);
@@ -293,6 +301,16 @@ final class SefarisInstaller {
             SpineStore.delete(dir);
             throw e;
         }
+    }
+
+    /** The mod has files that the game loads: the volumes of Data, the files of _work. */
+    private static boolean hasGameFiles(List<String> files) {
+        for (String f : files) {
+            String low = f.toLowerCase(Locale.ROOT);
+            if ((low.startsWith("data/") && (low.endsWith(".vdf") || low.endsWith(".mod"))) || low.startsWith("_work/data/"))
+                return true;
+        }
+        return false;
     }
 
     private static String noSpace() {
