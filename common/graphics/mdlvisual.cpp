@@ -286,19 +286,20 @@ void MdlVisual::setDecor(MeshObjects::Mesh&& itm, std::string_view bone) {
   syncAttaches();
   }
 
-void MdlVisual::clearDecor(std::string_view bone) {
+bool MdlVisual::clearDecor(std::string_view bone) {
   size_t id = skeleton==nullptr ? size_t(-1) : skeleton->findNode(bone);
   if(id==size_t(-1))
-    return;
+    return false;
 
   for(size_t i=0;i<decor.size();++i) {
     if(decor[i].boneId==id) {
       decor[i] = std::move(decor.back());
       decor.pop_back();
       syncAttaches();
-      return;
+      return true;
       }
     }
+  return false;
   }
 
 void MdlVisual::setStateItem(MeshObjects::Mesh&& a, std::string_view bone) {

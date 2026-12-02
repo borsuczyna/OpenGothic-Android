@@ -1195,8 +1195,8 @@ void Npc::setDecor(MeshObjects::Mesh&& itm, std::string_view slot) {
   visual.setDecor(std::move(itm),slot);
   }
 
-void Npc::clearDecor(std::string_view slot) {
-  visual.clearDecor(slot);
+bool Npc::clearDecor(std::string_view slot) {
+  return visual.clearDecor(slot);
   }
 
 void Npc::updateWeaponSkeleton() {

@@ -56,7 +56,7 @@ class MdlVisual final {
     void                           setStateItem  (MeshObjects::Mesh&& itm,  std::string_view bone);
     void                           clearSlotItem (std::string_view bone);
     void                           setDecor      (MeshObjects::Mesh&& itm,  std::string_view bone);
-    void                           clearDecor    (std::string_view bone);
+    bool                           clearDecor    (std::string_view bone);
     bool                           setFightMode  (zenkit::MdsFightMode mode);
     void                           dropWeapon    (Npc& owner);
     void                           dropShield    (Npc& owner);

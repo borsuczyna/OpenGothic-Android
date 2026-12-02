@@ -375,6 +375,7 @@ class DirectMemory {
     void        tickInfos();
     //
     void        setupNpcFunctions();
+    bool        putVobInSlot(Npc& npc, std::string_view slot, ptr32_t vob);
     void        setupWorldFunctions();
 
     // vobs of the world that scripts find by name: the movers are mirrored as zCMover, see Compatibility::zCMover

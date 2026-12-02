@@ -2595,6 +2595,8 @@ void DirectMemory::setupInitFileFunctions() {
     });
   }
 
+static bool equalsNoCase(std::string_view a, std::string_view b);
+
 void DirectMemory::setupNpcFunctions() {
   auto npcAt = [this](ptr32_t p) -> Npc* {
     auto inst = handles.instanceAt(p);
@@ -2683,6 +2685,43 @@ void DirectMemory::setupNpcFunctions() {
     return npc!=nullptr && npc->isSpellActive(spell) ? 1 : 0;
     });
 
+  // oCNpc::PutInSlot(slot, vob, inInventory) and oCNpc::RemoveFromSlot(slot, drop, killEffect). Odyseja shows what characters
+  // carry and give: GIBITEM is CreateInvItem, PutInSlot(ZS_RIGHTHAND, item, TRUE) and Npc_RemoveInvItem, so the item is out of
+  // the inventory and only its visual stays in the hand; NIMMITEM takes it out of both hands (RemoveFromSlot, no drop); the
+  // crates, barrels and sacks go to ZS_LEFTHAND with an overlay of carrying (ZS_WALK_LITTELCRATEWALK_LOOP). The visual is a
+  // decoration of the model, as the quivers of CoM (Npc::setDecor); a slot without one is the hand of the inventory.
+  const ptr32_t OCNPC__PUTINSLOT      = 7642288; // 0x749cb0
+  const ptr32_t OCNPC__REMOVEFROMSLOT = 7643760; // 0x74a270
+  cpu.register_thiscall(OCNPC__PUTINSLOT,[this,npcAt](ptr32_t self, std::string slot, ptr32_t vob, int32_t /*inInventory*/) {
+    auto* npc = npcAt(self);
+    if(npc==nullptr || vob==0)
+      return;
+    if(!putVobInSlot(*npc,slot,vob) && logBudget("putinslot-vob",4))
+      Log::e("DMA: oCNpc::PutInSlot ",slot,": the vob ",vob," is not an item nor a vob of MEM_InsertVob, nothing is put");
+    });
+  cpu.register_thiscall(OCNPC__REMOVEFROMSLOT,[this,npcAt](ptr32_t self, std::string slot, int32_t drop, int32_t /*killEffect*/) -> ptr32_t {
+    auto* npc = npcAt(self);
+    if(npc==nullptr)
+      return 0;
+    // the item of the decoration was taken out of the inventory by the scripts already: no vob is left to give back
+    if(npc->clearDecor(slot))
+      return 0;
+    if(equalsNoCase(slot,"ZS_LEFTHAND") && npc->isUsingTorch()) {
+      const auto torch = handles.pointerTo(npc->torchItem());
+      npc->setTorch(false);
+      return torch;
+      }
+    auto* item = npc->itemInSlot(slot);
+    if(item==nullptr)
+      return 0;
+    const ptr32_t ret = handles.pointerTo(item->handlePtr());
+    if(drop!=0)
+      npc->dropFromSlot(slot);
+    else if(logBudget("removefromslot-keep",4))
+      Log::e("DMA: oCNpc::RemoveFromSlot ",slot," of ",npc->displayName(),": the item of the inventory stays in the hand");
+    return ret;
+    });
+
   // oCNpc::EquipWeapon: the character takes the weapon in the hand (the item is put in his inventory first)
   const ptr32_t OCNPC__EQUIPWEAPON = 7577648;
   cpu.register_thiscall(OCNPC__EQUIPWEAPON, [this,npcAt](ptr32_t pHero, ptr32_t pItem) {
@@ -2697,6 +2736,22 @@ void DirectMemory::setupNpcFunctions() {
       npc->addItem(cls,1);
     npc->equipItem(cls);
     });
+  }
+
+/// A vob of the scripts in a slot of the model of a character, as a decoration (Npc::setDecor): a vob of MEM_InsertVob (its
+/// visual) or an item (its visual, the item itself may leave the inventory right after).
+bool DirectMemory::putVobInSlot(Npc& npc, std::string_view slot, ptr32_t vob) {
+  auto deco = decoVobs.find(vob);
+  if(deco!=decoVobs.end()) {
+    npc.setDecor(npc.world().addView(deco->second),slot);
+    return true;
+    }
+  auto inst = handles.instanceAt(vob);
+  auto* item = dynamic_cast<zenkit::IItem*>(inst.get());
+  if(item==nullptr)
+    return false;
+  npc.setDecor(npc.world().addView(*item),slot);
+  return true;
   }
 
 static bool equalsNoCase(std::string_view a, std::string_view b) {
