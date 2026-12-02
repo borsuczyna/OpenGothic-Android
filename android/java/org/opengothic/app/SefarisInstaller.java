@@ -283,6 +283,10 @@ final class SefarisInstaller {
                 // a patch of the game (volumes of Data, files of _work): it starts over the game with an ini written for it
                 mod.ini = SpineStore.patchIni(dir, mod);
             }
+            if (mod.ini.isEmpty() && hasGameFiles(mod.files))
+                throw new IOException(Texts.t(
+                        "This archive holds only volumes .mod without an ini file: it is an add-on of another mod (a dubbing, the scripts). Install the mod itself first.",
+                        "To archiwum ma tylko archiwa .mod bez pliku ini: to dodatek do innego moda (dubbing, skrypty). Zainstaluj najpierw sam mod."));
             if (mod.ini.isEmpty())
                 throw new IOException(Texts.t(
                         "This mod has neither an ini file in System/ nor files of the game (Data/*.vdf, *.mod, _work/): there is nothing to start.",

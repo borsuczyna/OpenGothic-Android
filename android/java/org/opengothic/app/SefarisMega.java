@@ -114,9 +114,10 @@ final class SefarisMega {
                 continue;
             String name = node.name.toLowerCase(Locale.ROOT);
             boolean archive = name.endsWith(".zip") || name.endsWith(".rar") || name.endsWith(".7z");
-            // the mod is an archive, in the folder itself (older versions lie in the folders inside), and the biggest of them
-            // (the others are patches, voice packs, readmes)
-            int rank = (archive ? 2 : 0) + (folderId.equals(n.optString("p", "")) ? 1 : 0);
+            // the mod is an archive, not an add-on by its name, in the folder itself (older versions lie in the folders inside), and
+            // the biggest of them (the others are patches, voice packs, readmes). Odyseja: "Odyseja 2.7.4.4 Dubbing DE.zip" (3.5 GB of
+            // German speech) is bigger than the mod "Odyseja 2.7.4.4 PL.zip", and "PL - Skrypty" holds only the volume of scripts.
+            int rank = (archive ? 4 : 0) + (addOn(name) ? 0 : 2) + (folderId.equals(n.optString("p", "")) ? 1 : 0);
             long size = n.optLong("s", 0);
             if (bestHandle == null || rank > bestRank || (rank == bestRank && size > bestSize)) {
                 bestHandle = n.getString("h");
@@ -135,6 +136,15 @@ final class SefarisMega {
             }
         }
         return target(file, bestKey);
+    }
+
+    /** An archive that goes over a mod by its name: a voice pack or the scripts alone. */
+    static boolean addOn(String lowerName) {
+        for (String w : new String[] {"dubbing", "speech", "voice", "skrypty", "scripts"}) {
+            if (lowerName.contains(w))
+                return true;
+        }
+        return false;
     }
 
     /** A node of a folder: its key (16 bytes for a folder, 32 for a file) and its name. */
