@@ -314,9 +314,14 @@ public final class LauncherActivity extends Activity {
         String tail = Logs.tail(new java.io.File(getFilesDir(), "crash.log"), 1500);
         if (tail.isEmpty())
             tail = Logs.tail(new java.io.File(getFilesDir(), "log.txt"), 1500);
+        // the engine did not find the game in its folder: the reason in words of the player, before the log
+        String reason = "";
+        if (Logs.tail(new java.io.File(getFilesDir(), "log.txt"), 4000).contains("Invalid gothic path"))
+            reason = Texts.t("The game was not found in its folder (the Data folder with the .vdf archives is missing). Check that the folder of the game is the one that holds Data, _work and System directly (an archive is sometimes unpacked one folder deeper), or choose the folder again in the menu of the tile.\n\n",
+                    "Gra nie znalazła swoich plików w folderze (brakuje folderu Data z archiwami .vdf). Sprawdź, czy folder gry to ten, w którym bezpośrednio są Data, _work i System (archiwum bywa rozpakowane o jeden folder głębiej), albo wskaż folder ponownie w menu kafelka.\n\n");
         new AlertDialog.Builder(this)
                 .setTitle(Texts.t("The game has closed", "Gra się zamknęła"))
-                .setMessage(Texts.t("The game ended a moment after the start. If it was not meant to, send the log.\n\n",
+                .setMessage(reason + Texts.t("The game ended a moment after the start. If it was not meant to, send the log.\n\n",
                         "Gra zakończyła się chwilę po starcie. Jeśli to nie było zamierzone, wyślij log.\n\n") + tail)
                 .setPositiveButton(Texts.t("Share the log", "Udostępnij log"), (d, w) -> {
                     askedAboutExit = false;
