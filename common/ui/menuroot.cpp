@@ -4,6 +4,7 @@
 #include <Tempest/Log>
 
 #include "ui/gamemenu.h"
+#include "world/world.h"
 #include "gothic.h"
 
 using namespace Tempest;
@@ -62,6 +63,7 @@ void MenuRoot::setMenu(std::string_view menuEv, KeyCodec::Action key) {
     Log::e("invalid menu-id: ",menuEv);
     return;
     }
+  mainMenuOpen = (menuEv==Gothic::inst().menuMain());
   setMenu(new GameMenu(*this,keyCodec,*vm,menuEv,key));
   }
 
@@ -90,6 +92,7 @@ void MenuRoot::popMenu() {
       current=nullptr;
       removeAllWidgets();
       owner()->setFocus(true);
+      onMenuClosed();
       }
     return;
     }
@@ -108,7 +111,19 @@ void MenuRoot::closeAll() {
   if(Gothic::inst().isInGame() || Gothic::inst().checkLoading()!=Gothic::LoadState::Idle) {
     current=nullptr;
     removeAllWidgets();
+    onMenuClosed();
     }
+  }
+
+/// The main menu is closed and the game goes on: the original engine reads its options again
+/// (CGameManager::Menu -> ApplySomeSettings), the mods hook it to read their own options from the menu
+void MenuRoot::onMenuClosed() {
+  const bool wasMain = mainMenuOpen;
+  mainMenuOpen = false;
+  if(!wasMain || !Gothic::inst().isInGame() || Gothic::inst().checkLoading()!=Gothic::LoadState::Idle)
+    return;
+  if(auto* w = Gothic::inst().world())
+    w->script().dmaApplySettings();
   }
 
 bool MenuRoot::isActive() const {

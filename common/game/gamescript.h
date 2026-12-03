@@ -106,6 +106,7 @@ class GameScript final {
     void         dmaFallDamage(Npc& npc);
     void         dmaFocus(Npc& player, const Focus& focus);
     void         dmaStatusScreen(bool show);
+    void         dmaApplySettings();
     bool         dmaDropVob(Npc& npc, Item& item);
     bool         dmaSellItem(Npc& npc, Item& item);
     void         dmaEquipItem(Npc& npc, Item& item, bool equip);

@@ -53,6 +53,10 @@ namespace HookAdr {
   constexpr uint32_t DropUnconscious        = 0x735FAB; // oCNpc::DropUnconscious: esi = oCNpc*, CoM keeps the weapons of the hero in some scenes
   constexpr uint32_t StatusScreenShow       = 0x47ED60;
   constexpr uint32_t StatusScreenClose      = 0x47EB50;
+  // CGameManager::ApplySomeSettings: the engine reads the options again after its main menu (CGameManager::Menu and
+  // PostMenu). CoM reads there its own options of the menu (the inventory of G1, the sight, the LOD, the ambient vobs)
+  constexpr uint32_t ApplySomeSettings      = 0x4276B0; // the beginning
+  constexpr uint32_t ApplySomeSettingsEnd   = 0x42926A; // the end
 
   // Spine (its scripts in many mods): the vibration of the gamepad in an earthquake
   constexpr uint32_t EarthquakeTrigger      = 0x613F90; // zCEarthquake::OnTrigger: ecx = zCEarthquake*, [esp+4] other, [esp+8] instigator

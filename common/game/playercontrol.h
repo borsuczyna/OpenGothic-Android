@@ -40,6 +40,7 @@ class PlayerControl final {
     void  autoLock();
     void  unlockTarget(Npc& pl);
     bool  hasLock() const { return lockedNpc!=nullptr; }
+    Npc*  lockedTarget() const { return lockedNpc; }
     void  releaseLock() { lockedNpc = nullptr; }
 
     bool  interact(Interactive& it);

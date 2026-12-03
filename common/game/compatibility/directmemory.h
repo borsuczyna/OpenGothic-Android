@@ -109,6 +109,7 @@ class DirectMemory {
     bool        inFinalBoards();
     bool        takeInventoryClose();
     void        eventStatusScreen(bool show);
+    void        eventApplySettings();
     void        eventCsCamera(bool trigger);
     void        eventEarthquake(bool trigger);
     auto        takeMenuTexts() -> std::vector<std::pair<std::string,std::string>>;

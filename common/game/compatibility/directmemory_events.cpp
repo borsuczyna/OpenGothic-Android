@@ -486,6 +486,17 @@ void DirectMemory::eventStatusScreen(bool show) {
   fireHook(adr,r);
   }
 
+/// The main menu is closed in the game: the original calls CGameManager::ApplySomeSettings, the hooks of its beginning and
+/// of its end read the options of the mod again (CoM: APPLYGOTHIC1MODESETTINGS, SIGHTSCALING, LODSETTING, AMBIENTVOBS)
+void DirectMemory::eventApplySettings() {
+  for(const uint32_t adr:{HookAdr::ApplySomeSettings,HookAdr::ApplySomeSettingsEnd}) {
+    if(!hasHook(adr))
+      continue;
+    HookRegs r;
+    fireHook(adr,r);
+    }
+  }
+
 auto DirectMemory::takeMenuTexts() -> std::vector<std::pair<std::string,std::string>> {
   auto ret = std::move(menuTexts);
   menuTexts.clear();

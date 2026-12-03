@@ -381,6 +381,11 @@ void InventoryMenu::keyDownEvent(KeyEvent &e) {
     update();
     return;
     }
+  if(catInvKey(e)) {
+    adjustScroll();
+    update();
+    return;
+    }
 #endif
 
   processMove(e);
@@ -1290,6 +1295,32 @@ void InventoryMenu::shiftCategory(int dir) {
   Gothic::inst().emitGlobalSound("INV_CHANGE");
   }
 
+bool InventoryMenu::catInvKey(const KeyEvent& e) {
+  if(state==State::Closed || state==State::LockPicking || !hasCategories())
+    return false;
+  if(e.key==KeyEvent::K_Home || e.key==KeyEvent::K_End) {
+    const bool first = (e.key==KeyEvent::K_Home);
+    if((e.modifier&Event::M_Shift)!=0) {
+      // CATINV_SETCATEGORYFIRST and LAST: the script keeps the first category of the G1 mode
+      const int before = category();
+      setCategory(CategoryOrder[first ? 0 : int(CatCount)-1]);
+      if(category()!=before)
+        Gothic::inst().emitGlobalSound("INV_CHANGE");
+      } else {
+      auto&        sel = activePageSel();
+      const size_t n   = activePage().size();
+      sel.sel = (first || n==0) ? 0 : n-1;
+      }
+    return true;
+    }
+  if(keycodec.tr(e)==KeyCodec::Weapon && pagesCount()>1) {
+    // CATINV_SWITCHCONTAINER: oCItemContainer::ActivateNextContainer to the other side
+    page = (page==0 ? 1 : 0);
+    return true;
+    }
+  return false;
+  }
+
 /// The name of the category is a box on the left of the gold, as in CoM
 void InventoryMenu::drawCategoryTitle(Painter& p, int goldX, int y) {
   if(!hasCategories() || category()==CatAll)
@@ -1345,6 +1376,10 @@ void InventoryMenu::setCategory(int category) {
   update();
   }
 
+void InventoryMenu::setScriptCategory(int index) {
+  setCategory(CategoryOrder[std::clamp(index,0,int(CatCount)-1)]);
+  }
+
 void InventoryMenu::syncScriptCategory(bool reset) {
   if(player==nullptr)
     return;
@@ -1364,6 +1399,37 @@ void InventoryMenu::updateItemInfo(const Item& item) {
     return;
   player->world().script().dmaItemInfo(item);
   infoItem = item.handlePtr();
+  }
+
+std::string InventoryMenu::debugState() const {
+  static const char* names[] = {"Closed","Equip","Chest","Trade","Ransack","LockPicking"};
+  std::string ret = "{\"state\":\"";
+  ret += names[size_t(state)];
+  ret += "\",\"category\":" + std::to_string(category());
+  int script = -1;
+  if(player!=nullptr)
+    script = player->world().script().inventoryScriptCategory();
+  ret += ",\"scriptCategory\":" + std::to_string(script);
+  ret += ",\"active\":\"";
+  ret += (pageOth!=nullptr && page==0) ? "other" : "mine";
+  ret += "\",\"sel\":" + std::to_string((pageOth!=nullptr && page==0) ? pageLocal[0].sel : pageLocal[1].sel);
+  auto list = [&](const Page* pg) {
+    std::string s = "[";
+    if(pg!=nullptr && player!=nullptr) {
+      bool firstItem = true;
+      for(auto it = pg->first(); it.isValid(); pg->next(it)) {
+        auto* sym = player->world().script().findSymbol(it->clsId());
+        s += firstItem ? "\"" : ",\"";
+        s += sym!=nullptr ? sym->name() : std::to_string(it->clsId());
+        s += ":" + std::to_string(it.count()) + "\"";
+        firstItem = false;
+        }
+      }
+    return s + "]";
+    };
+  ret += ",\"mine\":"  + list(pagePl.get());
+  ret += ",\"other\":" + list(pageOth.get());
+  return ret + "}";
   }
 
 int InventoryMenu::category() const {

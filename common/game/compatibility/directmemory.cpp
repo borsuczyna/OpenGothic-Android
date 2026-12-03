@@ -740,6 +740,13 @@ void DirectMemory::setupEngineMemory() {
   const ptr32_t AMBIENTVOBSENABLED = 9079488;
   mem32.alloc(AMBIENTVOBSENABLED, 4, "AMBIENTVOBSENABLED");
 
+  // oCItemContainer::s_openContainers (zCList: data, next): the containers of the engine that are open. OpenGothic has none,
+  // its inventory window lists the inventory itself every frame. CoM, CATINV_NPCINVINSERT: an item that the player gets
+  // while a category is shown goes to the list of an open container of the player; with the empty list the window shows
+  // it by itself (comcheck catinv)
+  const ptr32_t OCITEMCONTAINER__S_OPENCONTAINERS = 0xAB0FD4;
+  mem32.alloc(OCITEMCONTAINER__S_OPENCONTAINERS, 8, "oCItemContainer::s_openContainers");
+
   const ptr32_t GAME_HOLDTIME_ADDRESS = 11208840;
   mem32.alloc(GAME_HOLDTIME_ADDRESS, 4, "GAME_HOLDTIME_ADDRESS"); // need to investigate how exactly it affects game
 

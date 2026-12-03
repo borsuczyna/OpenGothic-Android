@@ -60,6 +60,8 @@ bool DirectMemory::isHookAnswered(uint32_t address) {
     HookAdr::GameRender,
     HookAdr::StatusScreenShow,
     HookAdr::StatusScreenClose,
+    HookAdr::ApplySomeSettings,
+    HookAdr::ApplySomeSettingsEnd,
     HookAdr::EquipItem,
     HookAdr::EquipBestWeapons,
     HookAdr::UnequipItem,
