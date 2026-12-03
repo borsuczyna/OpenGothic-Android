@@ -431,6 +431,15 @@ void Gothic::stopGlobalSounds() {
   sndStorage.clear();
   }
 
+void Gothic::setSoundOutputPaused(bool paused) {
+  if(soundOutputPaused==paused)
+    return;
+  soundOutputPaused = paused;
+  if(paused)
+    sndDev.pauseOutput(); else
+    sndDev.resumeOutput();
+  }
+
  const std::vector<ItmFlags>& Gothic::invCatOrder() {
   return instance->inventoryOrder;
   }

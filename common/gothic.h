@@ -108,6 +108,8 @@ class Gothic final {
 
     void         emitGlobalSoundWav(std::string_view wav);
     void         stopGlobalSounds();
+    /// the output of all the sound (effects and music) stops while the game is in the background, and goes on after
+    void         setSoundOutputPaused(bool paused);
 
     static auto  invCatOrder()  -> const std::vector<ItmFlags>&;
 
@@ -265,6 +267,7 @@ class Gothic final {
 
     std::mutex                              syncSnd;
     Tempest::SoundDevice                    sndDev;
+    bool                                    soundOutputPaused = false;
     std::unordered_map<std::string,SoundFx> sndFxCache;
     std::unordered_map<std::string,SoundFx> sndWavCache;
     std::vector<Tempest::SoundEffect>       sndStorage;
