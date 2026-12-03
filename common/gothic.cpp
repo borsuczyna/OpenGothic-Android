@@ -18,6 +18,7 @@
 #include "game/definitions/particlesdefinitions.h"
 
 #include "world/objects/npc.h"
+#include "world/objects/staticobj.h"
 #include "game/savestore.h"
 
 #include "utils/fileutil.h"
@@ -985,6 +986,13 @@ void Gothic::detectGothicVersion() {
 void Gothic::setupSettings() {
   if(game!=nullptr)
     game->setupSettings();
+
+  const bool ambientHidden = StaticObj::ambientVobsHidden();
+  if(ambientHidden!=ambientVobsHidden) {
+    ambientVobsHidden = ambientHidden;
+    if(auto w = world())
+      w->applyVisualFilter();
+    }
 
   const float soundVolume = settingsSoundVolume();
   sndDev.setGlobalVolume(soundVolume);

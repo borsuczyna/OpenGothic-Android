@@ -231,6 +231,7 @@ class Gothic final {
 
   private:
     static inline uint64_t settingsGen = 1;
+    bool                   ambientVobsHidden = false;   // [ENGINE] zAmbientVobsEnabled=0 at the last setupSettings
     std::vector<float> objectDistanceChoices;
     VersionInfo                             vinfo;
     Options                                 opts;

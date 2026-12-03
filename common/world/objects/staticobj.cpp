@@ -4,6 +4,7 @@
 
 #include "world/visualfilter.h"
 #include "world/world.h"
+#include "gothic.h"
 #include "utils/string_frm.h"
 
 using namespace Tempest;
@@ -27,8 +28,9 @@ StaticObj::StaticObj(Vob* parent, World& world, const zenkit::VirtualObject& vob
   visual.setVisual(vob,world,(flags & Flags::Static));
   visual.setObjMatrix(transform());
 
-  scheme = vob.visual->name;
-  shown  = vob.show_visual;
+  scheme  = vob.visual->name;
+  shown   = vob.show_visual;
+  ambient = vob.ambient;
 
   // the crown of a tree: a disc in the bounding box of the mesh (the physics does not have the leaves, so the rain falls through them)
   if(!scheme.empty() && isTreeWithCrown(scheme)) {
@@ -38,8 +40,8 @@ StaticObj::StaticObj(Vob* parent, World& world, const zenkit::VirtualObject& vob
       world.addTreeCrown(Vec3(0.5f*(b.min.x+b.max.x), b.min.y, 0.5f*(b.min.z+b.max.z)), 0.40f*std::max(w,d), b.max.y);
     }
 
-  // the world is made while a mod that hides some visuals is running: they are not drawn from the start
-  if(!scheme.empty() && VisualFilter::inst().hides(scheme)) {
+  // the world is made while a mod that hides some visuals is running, or without the ambient vobs: they are not drawn from the start
+  if(isFilteredOut()) {
     filtered = true;
     visual.setShown(false,-1,world,transform());
     }
@@ -50,10 +52,20 @@ void StaticObj::setVobVisual(bool show, bool collideDynamic) {
   visual.setShown(shown && !filtered,collideDynamic ? 1 : 0,world,transform());
   }
 
+bool StaticObj::ambientVobsHidden() {
+  return Gothic::settingsHas("ENGINE","zAmbientVobsEnabled") && Gothic::settingsGetI("ENGINE","zAmbientVobsEnabled")==0;
+  }
+
+bool StaticObj::isFilteredOut() const {
+  if(scheme.empty())
+    return false;
+  return (ambient && ambientVobsHidden()) || VisualFilter::inst().hides(scheme);
+  }
+
 void StaticObj::filterVisual() {
   if(scheme.empty())
     return;
-  const bool want = VisualFilter::inst().hides(scheme);
+  const bool want = isFilteredOut();
   if(want==filtered)
     return;
   filtered = want;

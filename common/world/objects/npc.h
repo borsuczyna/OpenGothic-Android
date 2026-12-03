@@ -426,6 +426,7 @@ class Npc final {
     void      transformBack();
     /// A transformation spell (a beetle, ...) is on: the key Enter turns the character back
     bool      isTransformed() const;
+    bool      isTransformedBySpell() const { return transformSpl!=nullptr; }
     // The control of the player (the spell Control): the state of the script is put aside, as the player moves only an npc without a state
     void      suspendState();
     void      finishSuspendedState();

@@ -24,6 +24,47 @@
 #include "commandline.h"
 
 using namespace Tempest;
+
+namespace {
+/// A patch of the code of the engine (MEM_WriteByte into Gothic2.exe after MemoryProtectionOverride) whose effect OpenGothic
+/// has natively: the byte that the original gets, where, and what OpenGothic does instead
+struct EngineCodePatch {
+  uint32_t    begin, end;   // the bytes [begin, end) of the code of Gothic 2 (G2A)
+  uint8_t     value;
+  const char* what;
+  };
+
+const EngineCodePatch engineCodePatches[] = {
+  // CoM, INIT_MOD: five NOPs over the call of zSTRING::UpperFirstLowerRest
+  {0x42EBE3, 0x42EBE8, 0x90, "oCMenuSavegame::HandleSlotChange without zSTRING::UpperFirstLowerRest of the name of the world: "
+                             "the menu of the saves of OpenGothic shows the name of the world as it is saved"},
+  // CoM, INIT_TRANSFORMSPELLSPATCH: the transformations are the spells 47..58 (cmp reg,0x3A), the mod adds the spell 59
+  {0x486A3B, 0x486A3C, 59,   "oCSpell::CastSpecificSpell: the transformations go to the spell 59: OpenGothic transforms with "
+                             "any spell that sets the info of the spell (Npc_SetActiveSpellInfo), the number does not matter"},
+  {0x486EE3, 0x486EE4, 59,   "oCSpell::EndTimedEffect: the transformations go to the spell 59: OpenGothic ends a transformation "
+                             "by the state of the character (Npc::transformBack), not by the number of the spell"},
+  {0x48732A, 0x48732B, 59,   "oCSpell::DeleteCaster: the transformations go to the spell 59: the same, by the state of the character"},
+  {0x472143, 0x472144, 59,   "oCAIHuman::CheckActiveSpells: the transformations go to the spell 59: the key of the action ends "
+                             "any transformation (PlayerControl, Npc::transformBack)"},
+  {0x43BE83, 0x43BE84, 59,   "oCTriggerChangeLevel::TriggerTarget: the transformations go to the spell 59: the trigger of a change "
+                             "of the level ends any transformation and keeps the world (ZoneTrigger::onIntersect)"},
+  // CoM, PATCHAMBIENTVOBS: zCarsten_StartUp writes its flag to 0x8A8AC0 instead of 0x8A8AC4, so the flag of the ambient
+  // vobs stays what the option of the mod sets (AMBIENTVOBS_APPLYSOMESETTINGS: [ENGINE] zAmbientVobsEnabled)
+  {0x50A049, 0x50A04A, 0xC0, "zCarsten_StartUp keeps the flag of the ambient vobs of the option: OpenGothic hides the vobs with "
+                             "isAmbient when [ENGINE] zAmbientVobsEnabled is 0 (StaticObj::ambientVobsHidden)"},
+  };
+
+/// The patch of the code of the engine that this write belongs to, or nullptr: then the write is a gap as any other
+const EngineCodePatch* engineCodePatch(uint32_t address, uint8_t value) {
+  if(Gothic::inst().version().game!=2)
+    return nullptr;
+  for(auto& p:engineCodePatches)
+    if(p.begin<=address && address<p.end && p.value==value)
+      return &p;
+  return nullptr;
+  }
+}
+
 using namespace Compatibility;
 
 static uint32_t nextPot(uint32_t x) {
@@ -1499,6 +1540,15 @@ void DirectMemory::setupMemoryFunctions() {
     return int32_t(mem32.readByte(ptr32_t(address)));
     });
   vm.override_function("MEM_WriteByte",[this](int address, int value) {
+    if(auto* p = engineCodePatch(uint32_t(address),uint8_t(value))) {
+      // the code of the engine is not in the memory of the layer: OpenGothic has the effect of the patch natively
+      static bool told[std::size(engineCodePatches)] = {};
+      auto& t = told[size_t(p-engineCodePatches)];
+      if(!t)
+        Log::i("DMA: the patch of the engine code at ",reinterpret_cast<void*>(uint64_t(p->begin)),", ",p->what);
+      t = true;
+      return;
+      }
     mem32.writeByte(ptr32_t(address),uint8_t(value));
     if(!ownedStrings.empty())
       syncOwnedStrings(ptr32_t(address),1);
