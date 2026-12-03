@@ -76,6 +76,8 @@ JSValue get(JSContext* ctx, JSValueConst obj, int prop) {
     case CompatibilityState: {
       JSValue state = JS_NewObject(ctx);
       JS_SetPropertyStr(ctx,state,"diving",JS_NewBool(ctx,npc->isDive()));
+      JS_SetPropertyStr(ctx,state,"swimming",JS_NewBool(ctx,npc->isSwim()));
+      JS_SetPropertyStr(ctx,state,"inWater",JS_NewBool(ctx,npc->isInWater()));
       JS_SetPropertyStr(ctx,state,"diveElapsedMs",JS_NewInt32(ctx,npc->diveTime()));
       JS_SetPropertyStr(ctx,state,"diveLimitMs",JS_NewInt32(ctx,npc->diveTimeLimit()));
       auto* effects = npc->world().globalFx();

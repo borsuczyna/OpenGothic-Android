@@ -274,6 +274,10 @@ void Npc::save(Serialize &fout, size_t id, std::string_view directory) {
     fout.setEntry("worlds/",fout.worldName(),directory,id,"/compat-breath");
     fout.write(uint8_t(1),compatDiveLimit,compatDiveRemaining);
     }
+  if(breathUsed>0) {
+    fout.setEntry("worlds/",fout.worldName(),directory,id,"/breath");
+    fout.write(uint8_t(1),breathUsed);
+    }
   if(visual.pose().hasModelClock()) {
     fout.setEntry("worlds/",fout.worldName(),directory,id,"/compat-model-clock");
     fout.write(uint8_t(1));
@@ -380,6 +384,13 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
     fin.read(version);
     if(version==1)
       fin.read(compatDiveLimit,compatDiveRemaining);
+    }
+  breathUsed = 0;
+  if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/breath")) {
+    uint8_t version = 0;
+    fin.read(version);
+    if(version==1)
+      fin.read(breathUsed);
     }
 
   randomAni.clear();
@@ -1683,7 +1694,7 @@ int32_t Npc::learningPoints() const {
 int32_t Npc::diveTime() const {
   if(compatDiveLimit>=0 && isDive())
     return int32_t(std::min<int64_t>(int64_t(compatDiveLimit)-compatDiveRemaining,INT32_MAX));
-  return mvAlgo.diveTime();
+  return isDive() ? breathUsed : 0;
   }
 
 int32_t Npc::diveTimeLimit() const {
@@ -1697,7 +1708,7 @@ int32_t Npc::diveTimeLimit() const {
 int32_t Npc::diveBreathLeft() const {
   if(compatDiveLimit>=0)
     return compatDiveRemaining;
-  return int32_t(std::clamp<int64_t>(int64_t(diveTimeLimit())-mvAlgo.diveTime(),INT32_MIN,INT32_MAX));
+  return int32_t(std::clamp<int64_t>(int64_t(diveTimeLimit())-breathUsed,INT32_MIN,INT32_MAX));
   }
 
 void Npc::setDiveBreath(int32_t limit, int32_t remaining) {
@@ -3111,6 +3122,14 @@ void Npc::tick(uint64_t dt) {
     const int64_t left = int64_t(compatDiveRemaining) + (isDive() ? -step : 2*step);
     compatDiveRemaining = int32_t(isDive() ? std::max<int64_t>(left,INT32_MIN)
                                          : std::min<int64_t>(left,compatDiveLimit));
+    }
+  else if(isDive() || breathUsed>0) {
+    // the same as the counter above (oCNpc::ProcessNpc: divectr -= the time of the frame under water, += twice that out
+    // of it up to divetime): after a dive the breath comes back in half the time that it took
+    const int64_t step = int64_t(std::min<uint64_t>(dt,INT32_MAX));
+    if(isDive())
+      breathUsed = int32_t(std::min<int64_t>(int64_t(breathUsed)+step,INT32_MAX)); else
+      breathUsed = int32_t(std::max<int64_t>(int64_t(breathUsed)-2*step,0));
     }
   if(isDive()) {
     int32_t  v  = diveTimeLimit();

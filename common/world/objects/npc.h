@@ -694,6 +694,9 @@ class Npc final {
     bool                           walkStopChasmEnabled     =true;
     int32_t                        compatDiveLimit          =-1;
     int32_t                        compatDiveRemaining      =0;
+    // the breath under water that is used, in ms (0: a whole breath). As oCNpc::ProcessNpc of the original: it grows by
+    // the time under water and goes back at twice that rate out of it, so a breath does not come back at once
+    int32_t                        breathUsed               =0;
 
     struct RandomAni {
       std::string              base;                 // upper case name of the animation that the random ones belong to
