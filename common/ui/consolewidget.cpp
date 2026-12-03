@@ -8,6 +8,8 @@
 #include "utils/gthfont.h"
 #include "resources.h"
 #include "gothic.h"
+#include "game/gamescript.h"
+#include "world/world.h"
 #include "build.h"
 
 using namespace Tempest;
@@ -209,7 +211,24 @@ void ConsoleWidget::keyDownEvent(KeyEvent& e) {
       const size_t cmdId = log.size()-1;
       cmdHist.emplace_back(cmd);
       log.push_back("");
-      if(!marvin.exec(cmd) && cmdId<log.size()) {
+      std::string answer;
+      auto*       world = Gothic::inst().world();
+      if(marvin.exec(cmd)) {
+        // known to OpenGothic
+        }
+      else if(world!=nullptr && world->script().dmaConsoleCommand(cmd,answer)) {
+        // a command of the mod (LeGo CC_Register): its answer under the command, line by line
+        size_t at = 0;
+        while(at<=answer.size()) {
+          size_t end = answer.find_first_of("\r\n",at);
+          if(end==std::string::npos)
+            end = answer.size();
+          if(end>at)
+            log.insert(log.end()-1,answer.substr(at,end-at));
+          at = end+1;
+          }
+        }
+      else if(cmdId<log.size()) {
         log[cmdId] = "Unknown command : " + cmd;
         }
       cursPos = 0;

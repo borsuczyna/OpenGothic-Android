@@ -67,6 +67,8 @@ class DirectMemory {
     void        eventFocus(Npc& player, const Focus& focus);
     /// the color of the name in the focus that a hook of the mod sets (LeGo FocusNames), false without such a hook
     bool        focusNameColor(uint32_t& argb);
+    /// a command of the console that OpenGothic does not know: the commands of the mod (LeGo CC_Register) answer it
+    bool        consoleCommand(std::string_view cmd, std::string& answer);
     void        eventSpellFocus(Npc& caster, int spellId);
     bool        eventSpellTarget(Interactive& mob, TargetType type);
     void        syncFocusMage(zenkit::IFocus& focus);

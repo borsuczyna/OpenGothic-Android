@@ -277,6 +277,10 @@ bool GameScript::dmaCutsceneMenuBlocked() const {
   return dma!=nullptr && dma->cutsceneMenuBlocked();
   }
 
+bool GameScript::dmaConsoleCommand(std::string_view cmd, std::string& answer) {
+  return dma!=nullptr && dma->consoleCommand(cmd,answer);
+  }
+
 bool GameScript::dmaFocusNameColor(uint32_t& argb) {
   return dma!=nullptr && dma->focusNameColor(argb);
   }

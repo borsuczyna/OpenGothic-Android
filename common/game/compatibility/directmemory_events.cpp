@@ -16,6 +16,8 @@
 #include "game/inventory.h"
 #include "world/objects/npc.h"
 #include "world/world.h"
+
+#include <cctype>
 #include "gothic.h"
 
 using namespace Tempest;
@@ -261,6 +263,39 @@ void DirectMemory::memoryCallback(Compatibility::MobSlot& m, uint32_t index, std
 /// The player looks at a character, an item or a mob: oCNpc.focus_vob is the pointer
 /// The name in the focus is printed (oCGame::UpdatePlayerStatus+0xA39): LeGo FocusNames sets the font color of the screen by
 /// the attitude of the character, OpenGothic prints the name in that color
+/// A command of the console that OpenGothic does not know (oCGame::ConsoleEvalFunc+0x3D58): LeGo ConsoleCommands looks for a
+/// command of the mod (CC_Register) that the text starts with, runs its function and writes its answer into the zSTRING of
+/// the answer (EAX). The engine passes the command in upper case, as the commands are registered.
+bool DirectMemory::consoleCommand(std::string_view cmd, std::string& answer) {
+  if(!hasHook(HookAdr::ConsoleEval))
+    return false;
+  const ptr32_t query  = mem32.alloc(sizeof(zString),"console command");
+  const ptr32_t result = mem32.alloc(sizeof(zString),"console answer");
+  bool ret = false;
+  if(query!=0 && result!=0) {
+    std::string upper(cmd);
+    for(auto& c:upper)
+      c = char(std::toupper(uint8_t(c)));
+    if(auto* q = mem32.deref<zString>(query); q!=nullptr && memAssignString(*q,upper)) {
+      HookRegs r;
+      r.eax = result;
+      r.args.resize(266);           // [esp+4] .. [esp+1064]
+      r.args[265] = int32_t(query); // [esp+1064]: the command (MEMINT_SwitchG1G2(684,1060)+4)
+      fireHook(HookAdr::ConsoleEval,r);
+      if(auto* a = mem32.deref<zString>(result)) {
+        memFromString(answer,*a);
+        ret = !answer.empty();
+        mem32.free(a->ptr);
+        }
+      }
+    if(auto* q = mem32.deref<zString>(query))
+      mem32.free(q->ptr);
+    }
+  mem32.free(query);
+  mem32.free(result);
+  return ret;
+  }
+
 bool DirectMemory::focusNameColor(uint32_t& argb) {
   if(!hasHook(HookAdr::FocusName))
     return false;

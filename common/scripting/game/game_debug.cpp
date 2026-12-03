@@ -831,6 +831,15 @@ JSValue focusColor(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   return JS_NewString(ctx,buf);
   }
 
+/// debug.consoleCommand("LeGo") -> the answer of a command of the mod (LeGo CC_Register), "" when no command of the mod answers
+JSValue consoleCommand(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* w = world();
+  std::string answer;
+  if(w==nullptr || argc<1 || !w->script().dmaConsoleCommand(js::str(ctx,argv[0]),answer))
+    return JS_NewString(ctx,"");
+  return JS_NewString(ctx,answer.c_str());
+  }
+
 /// debug.cameraShake() -> the length of the offset of the camera by an earthquake now, in cm (0 without one)
 JSValue cameraShake(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   auto* c = Gothic::inst().camera();
@@ -961,6 +970,7 @@ void game::installDebug(JSContext* ctx) {
   js::fn(ctx,dbg,"trigger",   trigger,2);
   js::fn(ctx,dbg,"cameraShake",cameraShake,0);
   js::fn(ctx,dbg,"focusColor",focusColor,1);
+  js::fn(ctx,dbg,"consoleCommand",consoleCommand,1);
   js::fn(ctx,dbg,"points",    points,2);
   js::fn(ctx,dbg,"containers",containers,1);
   js::fn(ctx,dbg,"parkNpc",   parkNpc,1);

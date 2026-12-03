@@ -1624,6 +1624,20 @@ void DirectMemory::setupMemoryFunctions() {
     });
   vm.override_function("MEM_ReadStatArr",      [this](zenkit::DaedalusVm& vm){ return mem_readstatarr(vm); });
   vm.override_function("MEM_WriteStatArr",     [this](zenkit::DaedalusVm& vm){ return mem_writestatarr(vm); });
+  // MEM_InitStatArrs is not run (see above): the string arrays are read here too (GFA_GetInfo, the texts of the libraries)
+  if(vm.find_symbol_by_name("MEM_ReadStatStringArr")!=nullptr)
+    vm.override_function("MEM_ReadStatStringArr", [](zenkit::DaedalusVm& vm) {
+      const int index = vm.pop_int();
+      auto [ref, idx, context] = vm.pop_reference();
+      const uint32_t at = uint32_t(idx)+uint32_t(std::max(index,0));
+      if(ref==nullptr || ref->type()!=zenkit::DaedalusDataType::STRING || index<0 || at>=ref->count()) {
+        Log::e("MEM_ReadStatStringArr: no element ",index," in ",ref==nullptr ? std::string("?") : ref->name());
+        vm.push_string("");
+        } else {
+        vm.push_string(ref->get_string(uint16_t(at),context.get()));
+        }
+      return zenkit::DaedalusNakedCall();
+      });
 
   // ## MEM_Alloc and MEM_Free ##
   vm.override_function("MEM_Alloc",   [this](int amount )                      { return mem_alloc(amount);               });
@@ -2150,7 +2164,8 @@ void DirectMemory::setupStringsFunctions() {
       return "";
       };
 
-    if(size_t(start)>=str.size()) {
+    // as Ikarus: the start may be the end of the string (an empty substring), only beyond it is wrong
+    if(size_t(start)>str.size()) {
       Log::e("STR_SubStr: The desired start of the substring lies beyond the end of the string.");
       return "";
       };
