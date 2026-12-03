@@ -4,6 +4,7 @@
 
 #include "graphics/meshobjects.h"
 #include "physics/physicmesh.h"
+#include "world/objects/pfxemitter.h"
 #include "abstracttrigger.h"
 
 class MoveTrigger : public AbstractTrigger {
@@ -58,6 +59,7 @@ class MoveTrigger : public AbstractTrigger {
 
     Tempest::Matrix4x4                   pos0;
     MeshObjects::Mesh                    view;
+    PfxEmitter                           pfx;         // the visual is a particle effect: it moves with the mover
     PhysicMesh                           physic;
     std::vector<KeyLen>                  keyframes;
     std::vector<zenkit::AnimationSample> moverKeyFrames;
@@ -71,6 +73,8 @@ class MoveTrigger : public AbstractTrigger {
     std::string                          sfxCloseEnd;
     std::string                          sfxMoving;
     std::string                          visualName;
+    bool                                 meshVisual  = false;   // a mesh or a model: drawn as a mesh, it can collide
+    bool                                 pfxVisual   = false;   // a particle effect (CoM: the fire of the explosion of Q401)
     uint64_t                             stayOpenTime;
 
     bool                                 hidden      = false;   // a script has hidden the visual (showVisual)

@@ -909,6 +909,19 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
     Log::e("decals should be loaded by Resources::implDecalMesh instead");
     }
 
+  // The original finds the class of a visual by its extension anywhere in the name (zCVisual::LoadVisual: zSTRING::Search
+  // of ".3DS") and the mesh by the name without its extension (zCProgMeshProto: zPATH::GetFilename + ".MRM"), so a typo
+  // after the extension still shows the mesh (CoM worlds: "KM_VOB_FLOWERS_08.3DSM", "NW_NATURE_WATERGRASS_02_100P.3DSS",
+  // the crates QA304_CHEST_* with "NW_HARBOUR_CRATE_01.3DS ")
+  if(!FileExt::hasExt(name,"3DS")) {
+    std::string up = name;
+    for(auto& c:up)
+      c = char(std::toupper(static_cast<unsigned char>(c)));
+    const size_t dot = name.rfind('.');
+    if(dot!=std::string::npos && dot>0 && up.find(".3DS")!=std::string::npos)
+      return implLoadMeshMain(name.substr(0,dot)+".3DS");
+    }
+
   return nullptr;
   }
 
