@@ -1913,6 +1913,39 @@ int DirectMemory::mem_realloc(int address, int oldsz, int size) {
 
 
 void DirectMemory::setupDirectFunctions() {
+  // MEM_GetUseInstance / MEM_SetUseInstance: the instance that the code of the parser works on (zCParser at 0xAB6430: its
+  // symbol, at 0xAB6434 its data) is the instance of the VM; Save_GetFuncID of LeGo keeps it around a call (CoM, the scene of
+  // SQ125). The symbol is given as its address in the symbol table of the layer.
+  constexpr uint32_t symbolSize = uint32_t(sizeof(zCPar_Symbol));
+  // an instance without a symbol (0 for the scripts) comes back with MEM_SetUseInstance(0)
+  auto noSymbol = std::make_shared<std::shared_ptr<zenkit::DaedalusInstance>>();
+  if(vm.find_symbol_by_name("MEM_GetUseInstance")!=nullptr)
+    vm.override_function("MEM_GetUseInstance",[this,noSymbol]() -> int {
+      auto inst = vm.unsafe_get_gi();
+      noSymbol->reset();
+      if(inst==nullptr || inst->symbol_index()==uint32_t(-1) || inst->symbol_index()>=vm.symbols().size()) {
+        *noSymbol = inst;
+        return 0;
+        }
+      return int32_t(scriptSymbols + inst->symbol_index()*symbolSize);
+      });
+  if(vm.find_symbol_by_name("MEM_SetUseInstance")!=nullptr)
+    vm.override_function("MEM_SetUseInstance",[this,noSymbol](int symbol) {
+      if(symbol==0) {
+        vm.unsafe_set_gi(*noSymbol);
+        noSymbol->reset();
+        return;
+        }
+      const uint32_t at = uint32_t(symbol);
+      auto* sym = at>=scriptSymbols && (at-scriptSymbols)%symbolSize==0 ? vm.find_symbol_by_index((at-scriptSymbols)/symbolSize) : nullptr;
+      if(sym==nullptr || sym->type()!=zenkit::DaedalusDataType::INSTANCE) {
+        if(logBudget("setuseinstance"))
+          Log::e("MEM_SetUseInstance: ",at," is not the symbol of an instance");
+        return;
+        }
+      vm.unsafe_set_gi(sym->get_instance());
+      });
+
   // A func parameter contains a symbol ID, possibly another func variable.
   // Resolve it without the parser's self-modifying MEM_GetFuncID trampoline.
   auto resolve = [this](uint32_t id) -> zenkit::DaedalusSymbol* {
