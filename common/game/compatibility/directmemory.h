@@ -65,6 +65,8 @@ class DirectMemory {
     void        eventZoneMusic(std::string_view name);
     void        eventFallDamage(Npc& npc);
     void        eventFocus(Npc& player, const Focus& focus);
+    /// the color of the name in the focus that a hook of the mod sets (LeGo FocusNames), false without such a hook
+    bool        focusNameColor(uint32_t& argb);
     void        eventSpellFocus(Npc& caster, int spellId);
     bool        eventSpellTarget(Interactive& mob, TargetType type);
     void        syncFocusMage(zenkit::IFocus& focus);
@@ -91,6 +93,8 @@ class DirectMemory {
     bool        inCamera();
     bool        cutsceneMenuBlocked();
     bool        cutsceneStatusHidden();
+    /// oCGame.showPlayerStatus: the scripts set it to 0 to hide the status of the player (the bars, the focus)
+    bool        playerStatusShown() const { return memGame.SHOWPLAYERSTATUS!=0; }
     void        eventDialogMessage(std::string& name, uint32_t& color, bool& bottom, bool playerLine);
     /// who OTHER was in the last command that AI_Function ran (for the developer tests)
     const std::string& lastCallOther() const { return lastCallOtherName; }
@@ -376,6 +380,7 @@ class DirectMemory {
     void        tickInfos();
     //
     void        setupNpcFunctions();
+    void        setupClassDefs();
     bool        putVobInSlot(Npc& npc, std::string_view slot, ptr32_t vob);
     void        setupWorldFunctions();
 
@@ -427,6 +432,7 @@ class DirectMemory {
     int32_t     diveCtrBits  = 0;
     void        syncDiveBreath(Npc& pl);
     ptr32_t     csCamera = 0;
+    ptr32_t     screenView = 0;   // the global zCView* screen of the engine (0xAB6468)
     ptr32_t     earthquake = 0;
     void        refreshNpcList();
     void        setupInstanceAliases();

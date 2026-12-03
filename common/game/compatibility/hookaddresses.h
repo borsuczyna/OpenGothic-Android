@@ -22,6 +22,8 @@ namespace HookAdr {
   constexpr uint32_t SpriteRender           = 0x64DF20;
   constexpr uint32_t GameRender             = 0x6C8800; // LeGo Render item/view previews
   constexpr uint32_t BarUpdateResolution    = 0x6C30F0;
+  constexpr uint32_t FocusName              = 0x6C3B79; // oCGame::UpdatePlayerStatus, before the name in the focus is printed: ecx = screen, LeGo sets its font color
+  constexpr uint32_t UpdatePlayerStatus     = 0x6C3140; // oCGame::UpdatePlayerStatus, every frame: ecx = oCGame*, the bars of LeGo follow showPlayerStatus
 
   // CoM
   constexpr uint32_t InventoryInsert        = 0x70C8A8; // oCNpcInventory::Insert: ecx = oCNpcInventory*, esi = oCItem*

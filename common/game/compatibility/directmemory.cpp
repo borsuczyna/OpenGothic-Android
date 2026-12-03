@@ -282,6 +282,12 @@ void DirectMemory::tick(uint64_t dt) {
     HookRegs r;
     fireHook(HookAdr::BarUpdateResolution,r);
     }
+  if(hasHook(HookAdr::UpdatePlayerStatus)) {
+    // the engine updates the status of the player every frame; LeGo shows or hides its bars when showPlayerStatus changes
+    HookRegs r;
+    r.ecx = oGame_Pointer;
+    fireHook(HookAdr::UpdatePlayerStatus,r);
+    }
 
   npcListTimer += dt;
   if(npcListTimer>=1000 || npcList==0) {
@@ -675,10 +681,14 @@ void DirectMemory::setupEngineMemory() {
   parserBase = ContentParserAddress;
   mem32.pin(ContentParserAddress, sizeof(zCParser), Mem32::Type::zCParser);
   mem32.pin(&focusList, OCNPCFOCUS__FOCUSLIST_G2, sizeof(focusList), "OCNPCFOCUS__FOCUSLIST_G2");
+  const ptr32_t ZCVIEW_SCREEN                  = 0xAB6468; // zCView* screen, set to the view of the screen below
+  mem32.pin(&screenView, ZCVIEW_SCREEN, 4, "zCView* screen");
 
   const ptr32_t INGAME_MENU_INSTANCE = 8980576;
   mem32.pin(menuName, INGAME_MENU_INSTANCE, sizeof(menuName)-1, "MENU_NAME");
   std::strncpy(menuName, ::menuMain.data(), std::min(sizeof(menuName), ::menuMain.size()));
+
+  setupClassDefs();
 
   const ptr32_t ZERRPTR = 9231568;
   mem32.alloc(ZERRPTR, sizeof(zError));
@@ -746,6 +756,7 @@ void DirectMemory::setupEngineMemory() {
   worldTimer               = mem32.alloc(sizeof(oCWorldTimer),"oCWorldTimer");
   memGame.WLDTIMER         = worldTimer;
   memGame.TIMESTEP         = 1; // used as boolean in anim8
+  memGame.SHOWPLAYERSTATUS = 1; // as the engine starts: the status of the player is shown
 
   auto& mem_world = *mem32.deref<oWorld>(memGame._ZCSESSION_WORLD);
   mem_world.WAYNET       = BAD_BUILTIN_PTR; //TODO: add implement some proxy to waynet
@@ -772,6 +783,8 @@ void DirectMemory::setupEngineMemory() {
 
   memGame._ZCSESSION_VIEWPORT = mem32.alloc(sizeof(zCView));
   memGame.ARRAY_VIEW[0] = mem32.alloc(sizeof(zCView));
+  // the global `screen` of the engine is the view of the whole screen: what the game prints there
+  screenView = memGame.ARRAY_VIEW[0];
   // the screen of the scripts is 800x600 (the scripts read it at the start, before the first frame)
   if(auto* v = mem32.deref<zCView>(memGame._ZCSESSION_VIEWPORT)) {
     v->PSIZEX = 800;  v->PSIZEY = 600;
@@ -2596,6 +2609,49 @@ void DirectMemory::setupInitFileFunctions() {
   }
 
 static bool equalsNoCase(std::string_view a, std::string_view b);
+
+/// The classes of the objects that the layer makes (oCNpc, oCItem, the mobs, zCMover) for MEM_GetClassDef and
+/// MEM_CheckInheritance of Ikarus (Hlp_Is_oCNpc, Hlp_Is_oCItem, Hlp_Is_oCMobInter...): the first entry of the table of
+/// virtual functions is _GetClassDef, whose code is `mov eax, classDef; retn`, and the zCClassDef has its base at +0x3C.
+/// Gothic 2 (enginedb G2A): the table of virtual functions, _GetClassDef, classDef, the classDef of the base.
+void DirectMemory::setupClassDefs() {
+  struct Class {
+    const char* name;
+    ptr32_t     vtbl, getClassDef, classDef, base;
+    };
+  static const Class classes[] = {
+    {"zCObject",       0x82E89C, 0x401EC0, 0x8D8CD8, 0},
+    {"zCVob",          0x83997C, 0x43CCB0, 0x9A34D8, 0x8D8CD8},
+    {"oCVob",          0x83DFE4, 0x77B6C0, 0xAB3510, 0x9A34D8},
+    {"oCNpc",          0x83D724, 0x72E370, 0xAB1E20, 0xAB3510},
+    {"oCItem",         0x83C804, 0x711410, 0xAB1168, 0xAB3510},
+    {"oCMOB",          0x83D4D4, 0x71BA20, 0xAB1A10, 0xAB3510},
+    {"oCMobInter",     0x83D58C, 0x71D190, 0xAB19A0, 0xAB1A10},
+    {"oCMobLockable",  0x83CCBC, 0x719610, 0xAB1598, 0xAB19A0},
+    {"oCMobContainer", 0x83CB64, 0x719990, 0xAB18B0, 0xAB1598},
+    {"oCMobDoor",      0x83D054, 0x71A420, 0xAB1518, 0xAB1598},
+    {"zCTriggerBase",  0x839C3C, 0x60B8D0, 0x9A3C90, 0x9A34D8},
+    {"zCTrigger",      0x83A3FC, 0x610090, 0x9A3D70, 0x9A3C90},
+    {"zCMover",        0x83A47C, 0x610F00, 0x9A3A60, 0x9A3D70},
+    };
+  constexpr uint32_t ClassDefSize = 0x6C;
+  for(auto& c:classes) {
+    try {
+      mem32.alloc(c.vtbl,4,"vtable");
+      mem32.alloc(c.getClassDef,6,"_GetClassDef");
+      mem32.alloc(c.classDef,ClassDefSize,"zCClassDef");
+      }
+    catch(const std::bad_alloc&) {
+      Log::e("DMA: the class ",c.name," cannot be mapped (its addresses are in use)");
+      continue;
+      }
+    mem32.writeInt (c.vtbl,int32_t(c.getClassDef));
+    mem32.writeByte(c.getClassDef,  0xB8);             // mov eax, imm32
+    mem32.writeInt (c.getClassDef+1,int32_t(c.classDef));
+    mem32.writeByte(c.getClassDef+5,0xC3);             // retn
+    mem32.writeInt (c.classDef+0x3C,int32_t(c.base));  // zCClassDef::baseClassDef
+    }
+  }
 
 void DirectMemory::setupNpcFunctions() {
   auto npcAt = [this](ptr32_t p) -> Npc* {

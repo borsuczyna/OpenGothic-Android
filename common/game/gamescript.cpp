@@ -277,6 +277,14 @@ bool GameScript::dmaCutsceneMenuBlocked() const {
   return dma!=nullptr && dma->cutsceneMenuBlocked();
   }
 
+bool GameScript::dmaFocusNameColor(uint32_t& argb) {
+  return dma!=nullptr && dma->focusNameColor(argb);
+  }
+
+bool GameScript::dmaPlayerStatusShown() const {
+  return dma==nullptr || dma->playerStatusShown();
+  }
+
 bool GameScript::dmaCutsceneStatusHidden() const {
   return dma!=nullptr && dma->cutsceneStatusHidden();
   }

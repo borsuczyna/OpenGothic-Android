@@ -262,7 +262,8 @@ void MainWindow::paintEvent(PaintEvent& event) {
       if(auto* pl = Gothic::inst().player())
         world->script().dmaFocus(*pl,focus);
       // CoM hides the status of the player in a camera of a cutscene (OCGAME__UPDATEPLAYERSTATUS_REPLACECHECKINGGLOBALCUTSCENE)
-      const bool inCamera = world->script().dmaCutsceneStatusHidden();
+      // a mod of Ikarus can hide the status of the player itself (MEM_Game.showPlayerStatus = 0)
+      const bool inCamera = world->script().dmaCutsceneStatusHidden() || !world->script().dmaPlayerStatusShown();
       if(!inCamera) {
         paintFocus(p,focus,vp);
         CombatFx::inst().paint(p,vp,w(),h(),Gothic::interfaceScale(this));
@@ -762,7 +763,15 @@ void MainWindow::paintFocus(Painter& p, const Focus& focus, const Matrix4x4& vp)
     iy = tsize.h;
   if(iy>h())
     iy = h();
-  fnt.drawText(p,ix,iy,focus.displayName());
+  uint32_t nameColor = 0;
+  if(world->script().dmaFocusNameColor(nameColor)) {
+    // LeGo FocusNames: the color of the name by the attitude to the hero
+    const auto cl = Tempest::Color(float((nameColor>>16)&0xFF)/255.f,float((nameColor>>8)&0xFF)/255.f,
+                                   float(nameColor&0xFF)/255.f,float((nameColor>>24)&0xFF)/255.f);
+    fnt.tinted(cl).drawText(p,ix,iy,focus.displayName());
+    } else {
+    fnt.drawText(p,ix,iy,focus.displayName());
+    }
 
   if(focus.npc!=nullptr && !focus.npc->isDead() &&
      !(focus.npc->handle().aivar[15]!=0 && world->script().dmaHidesPartyFocus())) {   // CoM: no bar for the companions

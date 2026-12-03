@@ -52,6 +52,8 @@ bool DirectMemory::isHookAnswered(uint32_t address) {
     HookAdr::EarthquakeTrigger,
     HookAdr::EarthquakeUntrigger,
     HookAdr::BarUpdateResolution,
+    HookAdr::UpdatePlayerStatus,
+    HookAdr::FocusName,
     HookAdr::SpriteRender,
     HookAdr::GameRender,
     HookAdr::StatusScreenShow,

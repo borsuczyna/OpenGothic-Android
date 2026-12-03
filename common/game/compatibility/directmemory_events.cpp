@@ -259,6 +259,22 @@ void DirectMemory::memoryCallback(Compatibility::MobSlot& m, uint32_t index, std
   }
 
 /// The player looks at a character, an item or a mob: oCNpc.focus_vob is the pointer
+/// The name in the focus is printed (oCGame::UpdatePlayerStatus+0xA39): LeGo FocusNames sets the font color of the screen by
+/// the attitude of the character, OpenGothic prints the name in that color
+bool DirectMemory::focusNameColor(uint32_t& argb) {
+  if(!hasHook(HookAdr::FocusName))
+    return false;
+  auto* screen = mem32.deref<zCView>(screenView);
+  if(screen==nullptr)
+    return false;
+  screen->FONTCOLOR = int32_t(0xFFFFFFFF);
+  HookRegs r;
+  r.ecx = screenView;
+  fireHook(HookAdr::FocusName,r);
+  argb = uint32_t(screen->FONTCOLOR);
+  return true;
+  }
+
 void DirectMemory::eventFocus(Npc& player, const Focus& focus) {
   int32_t ptr = 0;
   if(focus.npc!=nullptr)

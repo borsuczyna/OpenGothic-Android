@@ -13,6 +13,7 @@
 #include "utils/gamelog.h"
 #include "world/objects/npc.h"
 #include "world/objects/interactive.h"
+#include "world/focus.h"
 #include "world/triggers/earthquake.h"
 #include "world/triggers/movetrigger.h"
 #include "world/waypoint.h"
@@ -810,6 +811,26 @@ JSValue triggers(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   return arr;
   }
 
+/// debug.focusColor("BAU_904_BAUER") -> "AARRGGBB": the color of the name of the character in the focus of the hero, as a hook
+/// of the mod gives it (LeGo FocusNames), "" without such a hook; the character is put in the focus for it
+JSValue focusColor(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* w  = world();
+  auto* pl = w==nullptr ? nullptr : w->player();
+  if(pl==nullptr || argc<1)
+    return JS_NewString(ctx,"");
+  const auto id  = game::findInstance(*w,js::str(ctx,argv[0]));
+  auto*      npc = id==size_t(-1) ? nullptr : w->findNpcByInstance(id);
+  if(npc==nullptr)
+    return JS_NewString(ctx,"");
+  w->script().dmaFocus(*pl,Focus(*npc));
+  uint32_t c = 0;
+  if(!w->script().dmaFocusNameColor(c))
+    return JS_NewString(ctx,"");
+  char buf[16] = {};
+  std::snprintf(buf,sizeof(buf),"%08X",c);
+  return JS_NewString(ctx,buf);
+  }
+
 /// debug.cameraShake() -> the length of the offset of the camera by an earthquake now, in cm (0 without one)
 JSValue cameraShake(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   auto* c = Gothic::inst().camera();
@@ -939,6 +960,7 @@ void game::installDebug(JSContext* ctx) {
   js::fn(ctx,dbg,"triggers",  triggers,2);
   js::fn(ctx,dbg,"trigger",   trigger,2);
   js::fn(ctx,dbg,"cameraShake",cameraShake,0);
+  js::fn(ctx,dbg,"focusColor",focusColor,1);
   js::fn(ctx,dbg,"points",    points,2);
   js::fn(ctx,dbg,"containers",containers,1);
   js::fn(ctx,dbg,"parkNpc",   parkNpc,1);
