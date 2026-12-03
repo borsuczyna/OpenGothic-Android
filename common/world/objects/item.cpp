@@ -24,7 +24,9 @@ Item::Item(World &owner, size_t itemInstance, Type type)
   setCount(1);
 
   if(type!=T_Inventory) {
-    visual = world.addView(*hitem);
+    // a visual of *.ZEN (the burning torch) is a bundle of vobs, made by ItemTorchBurning: not a mesh (as the load of a save)
+    if(!FileExt::hasExt(hitem->visual,"ZEN"))
+      visual = world.addView(*hitem);
     if(type==T_WorldDyn)
       setPhysicsEnable(visual);
     }
