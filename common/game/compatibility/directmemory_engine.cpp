@@ -230,6 +230,9 @@ void DirectMemory::setupEngineCalls() {
 
   // the state of the keys: MEM_KeyPressed(key) reads a byte of this table
   mem32.pin(keyEvents,9246328,uint32_t(sizeof(keyEvents)),"key events");
+  // the state of the mouse of the frame (DirectInput): LeGo Cursor and Free Aim read it
+  mem32.pin(&mouseState,9246300,uint32_t(sizeof(mouseState)),"mouse state");
+  mem32.pin(mouseSpeed,0x89A148,uint32_t(sizeof(mouseSpeed)),"mouse sensitivity");
 
   // UPDATE_MENU_ITEM(item, text) of CoM changes the text of an item of the menu that is open (the status screen): the
   // menus of OpenGothic are not in the memory of the layer, the texts wait until the menu takes them

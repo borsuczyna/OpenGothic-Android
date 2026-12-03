@@ -62,6 +62,8 @@ class DirectMemory {
     int         eventChangeAttribute(Npc& npc, int attribute, int change);
     void        eventKey(int key);
     void        eventKeyState(int key, bool down);
+    /// the mouse of a frame: the hook of LeGo Cursor reads it (and may take it from the engine: Cursor_NoEngine)
+    void        eventMouse(int& dx, int& dy, int& wheel, bool left, bool mid, bool right);
     void        eventZoneMusic(std::string_view name);
     void        eventFallDamage(Npc& npc);
     void        eventFocus(Npc& player, const Focus& focus);
@@ -269,6 +271,10 @@ class DirectMemory {
     bool                             dropCancelled = false;
     ptr32_t                          focusMagic = 0;
     uint8_t                          keyEvents[1100] = {};   // MEM_KeyPressed reads it (the table of the keys of the engine)
+    struct MouseState {
+      int32_t relX = 0, relY = 0, wheel = 0, keyLeft = 0, keyMid = 0, keyRight = 0;
+      }                              mouseState;             // the state of the mouse at 0x8D165C (class _Cursor of LeGo)
+    float                            mouseSpeed[2] = {0.5f,0.5f}; // the sensitivity of the mouse, x and y (0x89A148, CURSOR_SX/SY of LeGo)
     uint8_t                          keyToggles[1100] = {};
     int                              lastSpellFocus = -1;
     auto        mobPointer(Interactive& mob) -> ptr32_t;

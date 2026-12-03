@@ -443,6 +443,12 @@ void MainWindow::processMouse(MouseEvent& event, bool enable) {
 
 void MainWindow::tickMouse(uint64_t dt) {
   auto camera = Gothic::inst().camera();
+  if(auto* world = Gothic::inst().world()) {
+    // the scripts read the mouse first (LeGo Cursor); what they leave of it turns the camera
+    int wheel = dWheel;
+    world->script().dmaMouse(dMouse.x,dMouse.y,wheel,mouseP[Event::ButtonLeft],mouseP[Event::ButtonMid],mouseP[Event::ButtonRight]);
+    }
+  dWheel = 0;
   if(dialogs.hasContent() || Gothic::inst().isPause() || camera==nullptr || camera->isCutscene()) {
     dMouse = Point();
     return;
@@ -497,6 +503,7 @@ void MainWindow::onSettings() {
   }
 
 void MainWindow::mouseWheelEvent(MouseEvent &event) {
+  dWheel += event.delta;
   if(auto camera = Gothic::inst().camera())
     camera->changeZoom(event.delta);
   }

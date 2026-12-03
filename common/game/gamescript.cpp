@@ -164,6 +164,11 @@ void GameScript::dmaKey(int key) {
     dma->eventKey(key);
   }
 
+void GameScript::dmaMouse(int& dx, int& dy, int& wheel, bool left, bool mid, bool right) {
+  if(dma!=nullptr)
+    dma->eventMouse(dx,dy,wheel,left,mid,right);
+  }
+
 void GameScript::dmaKeyState(int key, bool down) {
   if(dma!=nullptr)
     dma->eventKeyState(key,down);

@@ -410,6 +410,27 @@ void DirectMemory::eventMobCanOpen(Interactive& mob) {
   }
 
 /// A key is down or up: MEM_KeyPressed and MEM_KeyState of Ikarus read it
+/// The engine reads the mouse once a frame; the hook there (LeGo _Cursor_GetVal) moves the cursor of LeGo with it, sends its
+/// clicks to the buttons and, while the cursor is shown with Cursor_NoEngine, empties the state: the camera does not turn.
+void DirectMemory::eventMouse(int& dx, int& dy, int& wheel, bool left, bool mid, bool right) {
+  if(!hasHook(HookAdr::MouseState))
+    return;
+  mouseState.relX     = dx;
+  mouseState.relY     = dy;
+  mouseState.wheel    = wheel;
+  mouseState.keyLeft  = left  ? 0x80 : 0;
+  mouseState.keyMid   = mid   ? 0x80 : 0;
+  mouseState.keyRight = right ? 0x80 : 0;
+  // the sensitivity of the options of the game, as the engine has it for the mouse
+  const float speed = Gothic::settingsGetF("GAME","mouseSensitivity");
+  mouseSpeed[0] = mouseSpeed[1] = speed>0 ? speed : 0.5f;
+  HookRegs r;
+  fireHook(HookAdr::MouseState,r);
+  dx    = mouseState.relX;
+  dy    = mouseState.relY;
+  wheel = mouseState.wheel;
+  }
+
 void DirectMemory::eventKeyState(int key, bool down) {
   if(key>0 && size_t(key)<sizeof(keyEvents)) {
     if(down && keyEvents[key]==0)

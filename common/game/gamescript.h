@@ -101,6 +101,7 @@ class GameScript final {
     int          dmaChangeAttribute(Npc& npc, int attribute, int change);
     void         dmaKey(int key);
     void         dmaKeyState(int key, bool down);
+    void         dmaMouse(int& dx, int& dy, int& wheel, bool left, bool mid, bool right);
     void         dmaZoneMusic(std::string_view name);
     void         dmaFallDamage(Npc& npc);
     void         dmaFocus(Npc& player, const Focus& focus);

@@ -202,6 +202,7 @@ class MainWindow : public Tempest::Window {
     bool                      brokenArchivesShown = false;
     std::bitset<1100>         dmaKeysDown;
     Tempest::Point            dMouse;
+    int                       dWheel = 0;   // the wheel of a frame, for the scripts (LeGo Cursor)
     PlayerControl             player;
     uint64_t                  lastTick=0;
     uint64_t                  realTickDt=0;   // the step of the real time, the camera does not speed up
