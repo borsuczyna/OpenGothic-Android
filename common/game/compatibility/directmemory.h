@@ -102,6 +102,7 @@ class DirectMemory {
     bool        takeInventoryClose();
     void        eventStatusScreen(bool show);
     void        eventCsCamera(bool trigger);
+    void        eventEarthquake(bool trigger);
     auto        takeMenuTexts() -> std::vector<std::pair<std::string,std::string>>;
     void        eventDamageBegin(Npc& victim, Npc& attacker, bool isSpell, int spellId, bool ranged, GameScript::DmaDamage& d);
     void        eventDamageEnd(Npc& victim, GameScript::DmaDamage& d);
@@ -426,6 +427,7 @@ class DirectMemory {
     int32_t     diveCtrBits  = 0;
     void        syncDiveBreath(Npc& pl);
     ptr32_t     csCamera = 0;
+    ptr32_t     earthquake = 0;
     void        refreshNpcList();
     void        setupInstanceAliases();
     auto        searchVobsByName(std::string_view name) -> std::vector<ptr32_t>;

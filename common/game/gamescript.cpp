@@ -332,6 +332,11 @@ void GameScript::dmaCsCamera(bool trigger) {
     dma->eventCsCamera(trigger);
   }
 
+void GameScript::dmaEarthquake(bool trigger) {
+  if(dma!=nullptr)
+    dma->eventEarthquake(trigger);
+  }
+
 void GameScript::dmaStatusScreen(bool show) {
   if(dma!=nullptr)
     dma->eventStatusScreen(show);

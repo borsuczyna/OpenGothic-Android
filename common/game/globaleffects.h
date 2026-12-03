@@ -26,6 +26,8 @@ class GlobalEffects {
     /// an effect of the time (time.slw) is there: without one every model has the normal time
     bool     hasTimeEffects() const { return !timeEff.empty(); }
     GlobalFx startEffect(std::string_view what, uint64_t len, const std::string* argv, size_t argc);
+    /// the earthquake of a vob (zCEarthquake): len 0 is until the vob is untriggered, amplitude in cm
+    GlobalFx startQuake (const Tempest::Vec3& pos, float radius, uint64_t len, const Tempest::Vec3& amplitude);
     void     stopEffect (const VisualFx& vfx);
 
     void     scaleTime(uint64_t& dt);
@@ -71,6 +73,10 @@ class GlobalEffects {
       float          arg0  = 0; // unknown
       float          loop  = 0; // earthquake loop duration
       Tempest::Vec3  off   = {};
+      // an earthquake of a vob (zCEarthquake): it shakes the camera only while the player is in its radius
+      bool           local  = false;
+      Tempest::Vec3  pos    = {};
+      float          radius = 0;
 
       Tempest::Vec3  last  = {};
       uint64_t       tLast = 0;

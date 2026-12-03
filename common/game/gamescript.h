@@ -143,6 +143,7 @@ class GameScript final {
     void         dmaDialogChoice(const DlgChoice* choice, bool subChoice, int selection);
     bool         dmaTakeInventoryClose();
     void         dmaCsCamera(bool trigger);
+    void         dmaEarthquake(bool trigger);
     auto         dmaTakeMenuTexts() -> std::vector<std::pair<std::string,std::string>>;
     void         dmaMobCanOpen(Interactive& mob);
     void         dmaSpellFocus(Npc& caster, int spellId);

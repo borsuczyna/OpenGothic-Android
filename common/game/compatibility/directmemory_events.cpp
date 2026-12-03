@@ -432,6 +432,21 @@ void DirectMemory::eventCsCamera(bool trigger) {
   fireHook(adr,r);
   }
 
+/// An earthquake vob starts or stops (zCEarthquake::OnTrigger and OnUntrigger). The scripts of Spine vibrate the gamepad
+/// there (Spine_Earthquake_Trigger); the vob and the vobs of the event are not read by them and stay empty.
+void DirectMemory::eventEarthquake(bool trigger) {
+  const uint32_t adr = trigger ? HookAdr::EarthquakeTrigger : HookAdr::EarthquakeUntrigger;
+  if(!hasHook(adr))
+    return;
+  if(earthquake==0)
+    earthquake = mem32.alloc(0x134,"zCEarthquake");
+  HookRegs r;
+  r.ecx = earthquake;
+  r.args.push_back(0);
+  r.args.push_back(0);
+  fireHook(adr,r);
+  }
+
 /// The player drops an item (oCNpc::EV_DropVob). The hook of CoM keeps the important items: it plays "no" and finishes
 /// the message at once, true means that the drop is cancelled.
 bool DirectMemory::eventDropVob(Npc& npc, Item& item) {

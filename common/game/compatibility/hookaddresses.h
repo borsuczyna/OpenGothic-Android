@@ -49,4 +49,8 @@ namespace HookAdr {
   constexpr uint32_t DropUnconscious        = 0x735FAB; // oCNpc::DropUnconscious: esi = oCNpc*, CoM keeps the weapons of the hero in some scenes
   constexpr uint32_t StatusScreenShow       = 0x47ED60;
   constexpr uint32_t StatusScreenClose      = 0x47EB50;
+
+  // Spine (its scripts in many mods): the vibration of the gamepad in an earthquake
+  constexpr uint32_t EarthquakeTrigger      = 0x613F90; // zCEarthquake::OnTrigger: ecx = zCEarthquake*, [esp+4] other, [esp+8] instigator
+  constexpr uint32_t EarthquakeUntrigger    = 0x613FE0; // zCEarthquake::OnUntrigger
   }

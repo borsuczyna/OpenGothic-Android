@@ -114,6 +114,8 @@ class Camera final {
 
     ListenerPos        listenerPosition() const;
     Tempest::Vec3      originLwc() const { return origin+shake; };
+    /// the offset of an earthquake now (cm)
+    Tempest::Vec3      shakeOffset() const { return shake; }
 
     float              zNear() const;
     float              zFar()  const;
