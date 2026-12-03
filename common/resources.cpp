@@ -821,7 +821,19 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
       mdhName = name;
     FileExt::assignExt(mdhName,"MDH");
 
-    if(const auto* entryMdh = Resources::vdfsIndex().find(mdhName)) {
+    const auto* entryMdh = Resources::vdfsIndex().find(mdhName);
+    if(entryMdh==nullptr) {
+      // the hierarchy of a model is named after the model, its mesh after the mesh (CoM: HumanS_Hay.mds is KM_STRAW.MDM with
+      // HUMANS_HAY.MDH, the hay that a character hides in)
+      auto byModel = std::string(name);
+      FileExt::assignExt(byModel,"MDH");
+      if(const auto* e = Resources::vdfsIndex().find(byModel)) {
+        entryMdh = e;
+        mdhName  = byModel;
+        }
+      }
+
+    if(entryMdh!=nullptr) {
       // Find a MDH hirarchy file and separate mesh
       zenkit::ModelHierarchy mdh;
       auto reader = entryMdh->open_read();
