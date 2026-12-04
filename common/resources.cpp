@@ -449,6 +449,7 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
 void Resources::unloadAll() {
   device().waitIdle();
 
+  std::lock_guard musicGuard(inst->musicSync);
   std::lock_guard<std::recursive_mutex> g(inst->sync);
   inst->gothicAssets = zenkit::Vfs();
   inst->texCache.clear();
@@ -1337,12 +1338,12 @@ Tempest::Sound Resources::loadSoundBuffer(std::string_view name) {
   }
 
 Dx8::PatternList Resources::loadDxMusic(std::string_view name) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard guard(inst->musicSync);
   return inst->implLoadDxMusic(name);
   }
 
 DmSegment* Resources::loadMusicSegment(char const* name) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard guard(inst->musicSync);
   return inst->implLoadMusicSegment(name);
   }
 
@@ -1357,7 +1358,7 @@ const Resources::VobTree* Resources::loadVobBundle(std::string_view name) {
   }
 
 void Resources::resetRecycled(uint8_t fId) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycledId = fId;
   inst->recycled[fId].ssbo.clear();
   inst->recycled[fId].img.clear();
@@ -1370,42 +1371,42 @@ void Resources::resetRecycled(uint8_t fId) {
 void Resources::recycle(Tempest::DescriptorArray &&arr) {
   if(arr.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].arr.emplace_back(std::move(arr));
   }
 
 void Resources::recycle(Tempest::StorageBuffer&& ssbo) {
   if(ssbo.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].ssbo.emplace_back(std::move(ssbo));
   }
 
 void Resources::recycle(Tempest::StorageImage&& img) {
   if(img.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].img.emplace_back(std::move(img));
   }
 
 void Resources::recycle(Tempest::Attachment&& img) {
   if(img.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].att.emplace_back(std::move(img));
   }
 
 void Resources::recycle(Tempest::ZBuffer&& img) {
   if(img.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].zb.emplace_back(std::move(img));
   }
 
 void Resources::recycle(Tempest::AccelerationStructure&& rtas) {
   if(rtas.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].rtas.emplace_back(std::move(rtas));
   }
 

@@ -252,6 +252,7 @@ class Resources final {
     Tempest::SoundDevice              sound;
 
     std::recursive_mutex              sync;
+    std::mutex                        musicSync;
     std::unique_ptr<Dx8::DirectMusic> dxMusic;
     DmLoader*                         dmLoader = nullptr;
     zenkit::Vfs                       gothicAssets;
@@ -270,6 +271,7 @@ class Resources final {
       std::vector<Tempest::DescriptorArray> arr;
       std::vector<Tempest::AccelerationStructure> rtas;
       };
+    std::mutex  recycledSync;
     DeleteQueue recycled[MaxFramesInFlight];
     uint8_t     recycledId = 0;
 
