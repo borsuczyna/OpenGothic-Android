@@ -69,6 +69,17 @@ void FightAlgo::fillQueue(Npc &npc, Npc &tg, GameScript& owner) {
       if(focus && npc.bodyStateMasked()!=BS_RUN)
         if(fillQueue(owner,ai.my_g_focus))
           return;
+      // the original (oCNpc::FindNextFightAction): in the G range without the focus
+      if(fillQueue(owner,ai.my_g_fk_nofocus))
+        return;
+      }
+    // the original: farther, up to the FK range: with the focus MY_FK_FOCUS (the young scavenger of G1, FAI_MONSTER_COWARD:
+    // RUN; with the fall-back my_w_nofocus it only strafed and waited far from the hero), without it MY_G_FK_NOFOCUS
+    if(isInFkRange(npc,tg)) {
+      if(focus && fillQueue(owner,ai.my_fk_focus))
+        return;
+      if(!focus && fillQueue(owner,ai.my_g_fk_nofocus))
+        return;
       }
     }
 
@@ -255,6 +266,12 @@ float FightAlgo::prefferedGDistance(const Npc& npc, const Npc& tg, GameScript &o
   auto&  gv      = owner.guildVal();
   float  baseTg  = float(gv.fight_range_base[tg.guild()]);
   float  baseNpc = float(gv.fight_range_base[npc.guild()]);
+  const auto ws = npc.weaponState();
+  const bool melee = ws==WeaponState::NoWeapon || ws==WeaponState::Fist || ws==WeaponState::W1H || ws==WeaponState::W2H;
+  if(Gothic::inst().version().game==1 && melee) {
+    // G1 has no FIGHT_RANGE_G: the G range is 3 times the weapon range (oCNpc::FindNextFightAction of Gothic 1)
+    return baseTg + baseNpc + 3.f*weaponRange(owner,npc);
+    }
   return float(baseTg + baseNpc + float(gv.fight_range_g[gl])) + weaponRange(owner,npc);
   }
 
@@ -302,6 +319,12 @@ bool FightAlgo::isInGRange(const Npc &npc, const Npc &tg, GameScript &owner) con
   auto dist = qDistTo(npc, tg);
   auto pd   = prefferedGDistance(npc,tg,owner);
   return (dist<=pd*pd);
+  }
+
+bool FightAlgo::isInFkRange(const Npc& npc, const Npc& tg) const {
+  // the FK range of the original: 30 m
+  const float fk = 3000.f;
+  return qDistTo(npc,tg)<=fk*fk;
   }
 
 bool FightAlgo::isInFocusAngle(const Npc &npc, const Npc &tg) const {

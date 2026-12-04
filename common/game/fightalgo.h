@@ -55,6 +55,7 @@ class FightAlgo final {
     bool   isInCloseupRange       (const Npc &npc, const Npc &tg, GameScript &owner) const;
     bool   isInWRange             (const Npc &npc, const Npc &tg, GameScript &owner) const;
     bool   isInGRange             (const Npc &npc, const Npc &tg, GameScript &owner) const;
+    bool   isInFkRange            (const Npc &npc, const Npc &tg) const;
     bool   isInFocusAngle         (const Npc &npc, const Npc &tg) const;
     bool   isInFocusAngle         (const Npc &npc, const Npc &tg, float ang) const;
     bool   isInJumpBackAngle      (const Npc &npc, const Npc &tg) const;
