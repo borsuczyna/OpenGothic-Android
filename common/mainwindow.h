@@ -70,6 +70,12 @@ class MainWindow : public Tempest::Window {
     void keyUpEvent     (Tempest::KeyEvent&   event) override;
 
     void focusEvent     (Tempest::FocusEvent&  event) override;
+#ifdef __ANDROID__
+    // the game in the background (a setting): the surface of Android goes away and another one comes back
+    void androidWindowLost();
+    bool androidWindowCheck();
+    uint64_t androidWindowGen = 0;
+#endif
 
     void paintFocus     (Tempest::Painter& p, const Focus& fc, const Tempest::Matrix4x4& vp);
     void paintFocus     (Tempest::Painter& p, Tempest::Rect rect);

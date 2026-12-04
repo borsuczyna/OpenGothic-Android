@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 using namespace Tempest;
 
@@ -190,6 +191,20 @@ void ImGuiBackend::newFrame(int width, int height) {
   io.DisplaySize = ImVec2(float(width),float(height));
   io.DeltaTime   = 1.f/60.f;
   ImGui::NewFrame();
+
+  if(pendingScroll!=0.f) {
+    // the content follows the finger exactly: the nearest window under it that can move
+    const float dy = pendingScroll;
+    pendingScroll = 0.f;
+    for(ImGuiWindow* w=ImGui::GetCurrentContext()->HoveredWindow; w!=nullptr; w=w->ParentWindow) {
+      if(w->ScrollMax.y<=0.f || (w->Flags&ImGuiWindowFlags_NoScrollWithMouse))
+        continue;
+      if((dy>0 && w->Scroll.y<=0.f) || (dy<0 && w->Scroll.y>=w->ScrollMax.y))
+        continue;
+      ImGui::SetScrollY(w,std::clamp(w->Scroll.y-dy,0.f,w->ScrollMax.y));
+      break;
+      }
+    }
   }
 
 void ImGuiBackend::render(Painter& p) {
@@ -262,10 +277,7 @@ void ImGuiBackend::mouseWheel(float x, float y) {
   }
 
 void ImGuiBackend::scrollByPixels(float dy) {
-  ImGui::SetCurrentContext(ctx);
-  // a step of the wheel is five lines
-  const float step = 5.f*ImGui::GetFontSize();
-  ImGui::GetIO().AddMouseWheelEvent(0.f,dy/std::max(1.f,step));
+  pendingScroll += dy;
   }
 
 void ImGuiBackend::key(Event::KeyType k, bool down) {

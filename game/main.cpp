@@ -82,7 +82,8 @@ static Tempest::WFile* appLogFile = nullptr; // the log of this run, to be flush
 int main(int argc,const char** argv) {
 #if defined(__ANDROID__)
   {
-    auto appdir = InstallDetect::androidInternalDataPath();
+    // Documents/OpenGothic when the launcher has chosen it (the saves and the logs are seen in a file manager)
+    auto appdir = InstallDetect::androidWorkPath();
     std::filesystem::current_path(appdir);
   }
 #elif defined(__IOS__)

@@ -1,4 +1,5 @@
 #include "haptics.h"
+#include "tts.h"
 
 #ifdef __ANDROID__
 #include <jni.h>
@@ -24,6 +25,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* jvm, void*) {
     }
   if(env->ExceptionCheck())
     env->ExceptionClear();
+  Tts::onLoad(vm,env);   // the speech synthesizer of the mods (mods/tts)
   return JNI_VERSION_1_6;
   }
 

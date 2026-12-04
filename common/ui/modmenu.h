@@ -50,4 +50,6 @@ class ModMenu : public Tempest::Widget {
     bool  active  = false;
     bool  paused  = false;
     float touchY  = 0;
+    float startY  = 0;
+    bool  scrolling = false;
   };

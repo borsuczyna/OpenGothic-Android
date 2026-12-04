@@ -428,7 +428,7 @@ final class SefarisReport {
         } catch (NumberFormatException e) {
             return;
         }
-        final File files = c.getFilesDir();
+        final File files = WorkDir.current(c);
         final String dir = run.getProperty("dir", "");
         final String root = run.getProperty("root", "");
         Runnable work = () -> {

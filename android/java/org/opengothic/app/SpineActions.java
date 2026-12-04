@@ -173,9 +173,7 @@ final class SpineActions {
         try {
             // the files of the mod go to the folder of the game until the game is over
             SpineActivation.activate(store.root, rootOf(a, external, game), mod);
-            try (OutputStream out = new FileOutputStream(new File(external, "game.txt"))) {
-                out.write((GameRoots.gameTxt(a, GAME_FOLDERS[game]) + "\n" + mod.ini + "\n").getBytes(StandardCharsets.UTF_8));
-            }
+            GameRoots.writeGameTxt(external, GameRoots.gameTxt(a, GAME_FOLDERS[game]), mod.ini, WorkDir.choose(a));
         } catch (IOException e) {
             SpineActivation.restore(store.root);
             new AlertDialog.Builder(a).setMessage(e.getMessage()).setPositiveButton("OK", null).show();

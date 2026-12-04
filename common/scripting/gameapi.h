@@ -28,6 +28,7 @@ void installTouch (JSContext* ctx);   // touch, the controls of the touch interf
 void installCombat(JSContext* ctx);   // combat, numbers of damage and health in a fight, see game_combat.cpp
 void installUi    (JSContext* ctx);   // ui, the tabs of the menu of the mods, see game_ui.cpp
 void installDebug (JSContext* ctx);   // debug, for the developers: the log, the scripts, the triggers, see game_debug.cpp
+void installTts   (JSContext* ctx);   // tts, the speech synthesizer of the phone, see game_tts.cpp
 
 // --- characters
 constexpr uint32_t PlayerId = 0xFFFFFFFEu;
@@ -54,5 +55,8 @@ void noteVisualFilter(const World* world);
 void keyEvent(const Tempest::KeyEvent& e, bool down);
 bool isKeyDown(std::string_view name);
 std::string keyName(int key);
+/// A line of a dialogue starts (dialog:line: text, speaker, voice, player, recorded). True when a mod reads it with tts.speak:
+/// the line then lasts as long as it is read, and its recording is silent.
+bool dialogLine(std::string_view text, int voice, std::string_view speaker, bool isPlayer, bool recorded);
 
 }

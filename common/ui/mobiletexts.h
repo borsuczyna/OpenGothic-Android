@@ -44,6 +44,11 @@ inline const char* text(int lang, const char* en) {
     {"heavy",                "ulewa",                  "ливень"},
     {"darker only",          "tylko ciemniejsza",      "только темнее"},
     {"reflections",          "odbicia",                "отражения"},
+    {"GRAPHICS",             "GRAFIKA",                "ГРАФИКА"},
+    {"INTERFACE",            "INTERFEJS",              "ИНТЕРФЕЙС"},
+    {"CONTROLS",             "STEROWANIE",             "УПРАВЛЕНИЕ"},
+    {"SYSTEM",               "SYSTEM",                 "СИСТЕМА"},
+    {"Game in the background","Gra w tle",             "Игра в фоне"},
     };
   if(lang==English)
     return en;

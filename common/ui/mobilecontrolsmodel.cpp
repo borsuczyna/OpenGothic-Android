@@ -326,31 +326,76 @@ void Controls::buildSettings(const Anchor& a) {
   static const char* labels[SettingCount] = {
     "Button size", "3D resolution", "Shadow quality", "SSAO effects",
     "FPS limit", "Joystick deadzone", "Camera sensitivity", "Vibration", "GUI scale",
-    "Fast forward", "HP/Mana numbers", "XP counter", "Step buttons", "Auto lock", "Water reflections", "Gamepad movement", "Rain", "Wet ground"
+    "Fast forward", "HP/Mana numbers", "XP counter", "Step buttons", "Auto lock", "Water reflections", "Gamepad movement", "Rain", "Wet ground",
+    "Game in the background"
     };
-  // The speed is not a part of the vanilla game: its row is there only when a mod has asked for it
-  std::vector<int> rows;
-  for(int i=0; i<SettingCount; ++i) {
-    if(i==SettingSpeed && !featureSpeed)
-      continue;
-    rows.push_back(i);
+  // Two columns of titled groups on the whole screen (the look of the settings of the port of New Balance): one column of
+  // rows shrank with every new setting until they touched
+  struct Group { const char* title; int column; std::vector<int> rows; bool hud; };
+  std::vector<Group> groups = {
+    {"GRAPHICS",  0, {SettingResolution,SettingShadows,SettingEffects,SettingReflections,SettingRain,SettingWetGround,SettingFps}, false},
+    {"INTERFACE", 0, {SettingButtons,SettingGui,SettingHudNumbers,SettingHudXp}, false},
+    {"CONTROLS",  1, {SettingDeadzone,SettingSensitivity,SettingVibration,SettingPadStyle,SettingStrafe,SettingAutoLock,SettingSpeed}, false},
+    {"SYSTEM",    1, {SettingBackground}, true}   // the editor of the HUD is the last row
+    };
+  for(auto& g:groups) {
+    std::vector<int> rows;
+    for(int i:g.rows) {
+      // The speed is not a part of the vanilla game: its row is there only when a mod has asked for it
+      if(i==SettingSpeed && !featureSpeed)
+        continue;
+#ifndef __ANDROID__
+      // a computer has no background that ends the game
+      if(i==SettingBackground)
+        continue;
+#endif
+      rows.push_back(i);
+      }
+    g.rows = std::move(rows);
     }
-  // the last row opens the editor of the HUD
-  const int   count = int(rows.size())+1;
-  // The rows shrink when there are too many of them for the height of the screen (every new setting adds a row)
-  const float pitch = std::min(40.f*scale,(a.b-a.t-36.f*scale)/float(std::max(count-1,1)));
-  const float rowH  = std::min(36.f*scale,pitch-2.f*scale)/scale;
-  float       y     = a.t;
-  for(int i:rows) {
-    add(width*0.22f,y,560,rowH,Mobile::text(lang,labels[i]),Key::Enter).special = Special::FirstSetting+i;
-    y += pitch;
-    }
-  add(width*0.22f,y,560,rowH,Mobile::text(lang,"Edit HUD layout"),Key::Enter).special = Special::EditHud;
 
-  // The menu of the mods, bottom left: it is never covered by the rows, they start at 22% of the width
+  // The rows shrink when there are too many of them for the height of the screen; the bottom strip has the buttons of
+  // the mods and of the language
+  const float groupGap = 12.f*scale;
+  const float headK    = 0.8f;
+  float       pitch    = 46.f*scale;
+  for(int c=0; c<2; ++c) {
+    float units = 0, gaps = 0;
+    for(auto& g:groups)
+      if(g.column==c) {
+        units += headK+float(g.rows.size()+(g.hud ? 1 : 0));
+        gaps  += groupGap;
+        }
+    pitch = std::min(pitch,(a.b-a.t-44.f*scale-gaps)/std::max(units,1.f));
+    }
+  const float rowH   = (pitch-4.f*scale)/scale;
+  const float headH  = (pitch*headK-4.f*scale)/scale;
+  // the columns lie between the left edge and the arrow back (the top right corner)
+  const float left   = 48.f*scale;
+  const float right  = width-112.f*scale;
+  const float gap    = 18.f*scale;
+  const float colW   = (right-left-gap)/2.f;
+
+  float y[2] = {a.t,a.t};
+  for(auto& g:groups) {
+    float& yy = y[g.column];
+    const float x = left+float(g.column)*(colW+gap);
+    add(x,yy,colW/scale,headH,Mobile::text(lang,g.title),Key::Enter).special = Special::Heading;
+    yy += pitch*headK;
+    for(int i:g.rows) {
+      add(x,yy,colW/scale,rowH,Mobile::text(lang,labels[i]),Key::Enter).special = Special::FirstSetting+i;
+      yy += pitch;
+      }
+    if(g.hud) {
+      add(x,yy,colW/scale,rowH,Mobile::text(lang,"Edit HUD layout"),Key::Enter).special = Special::EditHud;
+      yy += pitch;
+      }
+    yy += groupGap;
+    }
+
+  // The menu of the mods and the language of these texts, bottom left, under the columns
   add(a.l,a.b-36.f*scale,150,36,Mobile::text(lang,"Mods"),Key::Enter).special = Special::Mods;
-  // the language of these texts, top left (the rows start at 22% of the width, the way back is on the right)
-  add(a.l,a.t,96,36,Mobile::languageLabel(lang),Key::Enter).special = Special::Language;
+  add(a.l+160.f*scale,a.b-36.f*scale,96,36,Mobile::languageLabel(lang),Key::Enter).special = Special::Language;
 
   // The way out: the same button that has opened the settings, it is drawn as the arrow back
   round(fromRight(62),fromTop(36),50,"SETTINGS",Key::Enter).special = Special::Settings;

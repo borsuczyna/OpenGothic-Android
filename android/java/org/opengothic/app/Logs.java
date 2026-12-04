@@ -52,7 +52,7 @@ final class Logs {
 
     /** The log of the last run of the game and the crash, if there was one. */
     static String report(Context c, int maxBytes) {
-        File dir = c.getFilesDir();
+        File dir = WorkDir.current(c);
         StringBuilder b = new StringBuilder();
         b.append("OpenGothic ").append(version(c)).append(", Android ").append(android.os.Build.VERSION.RELEASE)
                 .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append("), ")
@@ -179,7 +179,7 @@ final class Logs {
             out.write(report(c, 400000).getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
             for (String name : LOG_FILES) {
-                File f = new File(c.getFilesDir(), name);
+                File f = new File(WorkDir.current(c), name);
                 if (!f.isFile())
                     continue;
                 out.putNextEntry(new ZipEntry(name));
@@ -227,11 +227,11 @@ final class Logs {
 
     /** Is there a log of a crash that is newer than the given time. */
     static boolean crashedSince(Context c, long time) {
-        File crash = new File(c.getFilesDir(), "crash.log");
+        File crash = new File(WorkDir.current(c), "crash.log");
         return crash.isFile() && crash.lastModified() >= time;
     }
 
     static boolean hasLog(Context c) {
-        return new File(c.getFilesDir(), "log.txt").isFile();
+        return new File(WorkDir.current(c), "log.txt").isFile();
     }
 }

@@ -22,3 +22,7 @@
 [submodule "lib/imgui"]
 	path = lib/imgui
 	url = https://github.com/ocornut/imgui.git
+[submodule "nb"]
+	path = nb
+	url = https://github.com/matixds99/OpenGothic-Android.git
+	branch = touch-ui

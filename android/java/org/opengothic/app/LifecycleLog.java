@@ -23,7 +23,7 @@ final class LifecycleLog {
 
     static synchronized void begin(Context c) {
         started = SystemClock.elapsedRealtime();
-        file    = new File(c.getFilesDir(), "lifecycle.txt");
+        file    = new File(WorkDir.current(c), "lifecycle.txt");
         file.delete();
         note("begin, " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
     }

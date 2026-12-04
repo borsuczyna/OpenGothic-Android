@@ -67,6 +67,7 @@ void game::setup() {
     installCombat(ctx);
     installUi(ctx);
     installDebug(ctx);
+    installTts(ctx);
     };
 
   registerBuiltinMods(host);

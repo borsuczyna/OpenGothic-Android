@@ -38,8 +38,9 @@ final class SaveExport {
                 zip.putNextEntry(new ZipEntry("opengothic/game.txt"));
                 zip.write(gameId.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 zip.closeEntry();
-                // NativeActivity's internal working directory is the app's files directory.
-                addTree(context.getFilesDir(), context.getFilesDir(), "saves/internal", 0, zip, entries, count, gameId);
+                // the folder that the engine works in (WorkDir: Documents/OpenGothic or the files of the application)
+                File work = WorkDir.choose(context);
+                addTree(work, work, "saves/internal", 0, zip, entries, count, gameId);
 
                 // Also check the app-specific external directory in case a build or mod stored saves there.
                 File external = context.getExternalFilesDir(null);
@@ -175,7 +176,7 @@ final class SaveExport {
     /** The names of all the save files of the application, in the folders that the export reads. */
     static List<String> listSaveNames(Context context) {
         List<String> ret = new ArrayList<>();
-        collectNames(context.getFilesDir(), 0, ret);
+        collectNames(WorkDir.choose(context), 0, ret);
         File external = context.getExternalFilesDir(null);
         if (external != null)
             collectNames(external, 0, ret);

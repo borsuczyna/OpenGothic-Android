@@ -98,7 +98,10 @@ public final class LauncherActivity extends Activity {
         new GameDef("Gothic1", "Gothic", "", 65540, "covers/gothic1.webp", "-"),
         new GameDef("Gothic2", "Gothic II", "Noc Kruka", 39510, "covers/gothic2.webp", "-"),
         new GameDef("Myrtana", "The Chronicles of Myrtana", "Archolos", 1467450, "covers/myrtana.webp", "TheChroniclesOfMyrtana.ini"),
+        // Gothic II with the mod New Balance in a folder of its own, played with the engine of the mod (NbGameActivity); no download from Steam
+        new GameDef("NewBalance", "Gothic II", "New Balance", 0, "covers/newbalance.webp", NbEngine.INI),
     };
+    private static final int NB = 3;
 
     /** The names that Steam gives the languages of a game and what the player reads. */
     private static final String[][] LANGUAGES = {
@@ -136,6 +139,7 @@ public final class LauncherActivity extends Activity {
     private volatile int importing = -1;  // the game that is imported or removed now
     private volatile String importText = "";
     private int importTarget = -1;
+    private int originalSaveGame = 1;    // the game that the chosen save of the original goes to (Gothic II or New Balance)
     private int folderTarget = -1;        // the game that waits for the access to the files of the phone to choose a folder for it
     private int saveImportMode = SaveImport.OVERWRITE;
     private String saveGameId = "gothic2_notr";
@@ -158,7 +162,37 @@ public final class LauncherActivity extends Activity {
         reloadSession();
         refresh();
         checkUpdate();
+        askWorkDir();
+        WorkDir.prepare(this);
         ui.postDelayed(this::tick, 600);
+    }
+
+    /**
+     * The saves, the settings and the logs of the game go to Documents/OpenGothic, which a file manager shows, when the application
+     * may write there (WorkDir). Android asks for the access to all the files for it: the player is asked once, and can allow it later
+     * with "Use a folder on the phone" too.
+     */
+    private void askWorkDir() {
+        if (WorkDir.canUsePublic(this) || prefs.getBoolean("workDirAsked", false))
+            return;
+        prefs.edit().putBoolean("workDirAsked", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Saves and logs", "Zapisy i logi"))
+                .setMessage(Texts.t("The saves, the settings and the logs of the game can be kept in the folder Documents/OpenGothic, where any "
+                                + "file manager finds them (now they are in the files of the application, which can be seen only with root). "
+                                + "Android needs the access to all the files for it. Allow it on the next screen and come back here.",
+                        "Zapisy, ustawienia i logi gry mogą być w folderze Documents/OpenGothic, gdzie znajdzie je każdy menedżer plików "
+                                + "(teraz są w plikach aplikacji, widocznych tylko z rootem). Android wymaga do tego dostępu do wszystkich plików. "
+                                + "Zezwól na następnym ekranie i wróć tutaj."))
+                .setPositiveButton(Texts.t("Allow", "Zezwól"), (d, w) -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                        openAllFilesSettings();
+                    else
+                        requestPermissions(new String[] {android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                                android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_STORAGE);
+                })
+                .setNegativeButton(Texts.t("Not now", "Nie teraz"), null)
+                .show();
     }
 
     /** Asks GitHub once at the start, a failure (no connection) only means that nothing is shown. */
@@ -284,6 +318,8 @@ public final class LauncherActivity extends Activity {
             return;
         reloadSession();
         refresh();
+        // the access to all the files may have been allowed just now: the files of the game go to Documents/OpenGothic
+        WorkDir.prepare(this);
         // the player came back from the settings where the access to all the files was allowed: the choice of the folder goes on
         if (folderTarget >= 0 && hasStorageAccess()) {
             int game = folderTarget;
@@ -311,12 +347,12 @@ public final class LauncherActivity extends Activity {
         if (!quick && !Logs.crashedSince(this, started))
             return;
         askedAboutExit = true;
-        String tail = Logs.tail(new java.io.File(getFilesDir(), "crash.log"), 1500);
+        String tail = Logs.tail(new java.io.File(WorkDir.current(this), "crash.log"), 1500);
         if (tail.isEmpty())
-            tail = Logs.tail(new java.io.File(getFilesDir(), "log.txt"), 1500);
+            tail = Logs.tail(new java.io.File(WorkDir.current(this), "log.txt"), 1500);
         // the engine did not find the game in its folder: the reason in words of the player, before the log
         String reason = "";
-        if (Logs.tail(new java.io.File(getFilesDir(), "log.txt"), 4000).contains("Invalid gothic path"))
+        if (Logs.tail(new java.io.File(WorkDir.current(this), "log.txt"), 4000).contains("Invalid gothic path"))
             reason = Texts.t("The game was not found in its folder (the Data folder with the .vdf archives is missing). Check that the folder of the game is the one that holds Data, _work and System directly (an archive is sometimes unpacked one folder deeper), or choose the folder again in the menu of the tile.\n\n",
                     "Gra nie znalazła swoich plików w folderze (brakuje folderu Data z archiwami .vdf). Sprawdź, czy folder gry to ten, w którym bezpośrednio są Data, _work i System (archiwum bywa rozpakowane o jeden folder głębiej), albo wskaż folder ponownie w menu kafelka.\n\n");
         new AlertDialog.Builder(this)
@@ -518,11 +554,15 @@ public final class LauncherActivity extends Activity {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 0, 1.f);
         rp.setMargins(0, dp(14), 0, 0);
         page.addView(row, rp);
+        boolean nb = NbEngine.packaged(this);
         for (int i = 0; i < GAMES.length; ++i) {
+            // a build without the engine of New Balance (no submodule nb/) has no card for it
+            if (i == NB && !nb)
+                continue;
             Card c = buildCard(i);
             cards[i] = c;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1.f);
-            lp.setMargins(i == 0 ? 0 : dp(8), 0, i == GAMES.length - 1 ? 0 : dp(8), 0);
+            lp.setMargins(i == 0 ? 0 : dp(8), 0, i == GAMES.length - 1 || (i == NB - 1 && !nb) ? 0 : dp(8), 0);
             row.addView(c.root, lp);
         }
         return page;
@@ -785,9 +825,11 @@ public final class LauncherActivity extends Activity {
 
         for (int i = 0; i < GAMES.length; ++i) {
             Card c = cards[i];
+            if (c == null)
+                continue;
             GameDef g = GAMES[i];
             boolean installed = isInstallation(rootOf(i));
-            boolean downloading = busy != null && busy.appId == g.appId;
+            boolean downloading = busy != null && g.appId != 0 && busy.appId == g.appId;
             boolean importingThis = importing == i;
 
             c.error.setText("");
@@ -861,7 +903,7 @@ public final class LauncherActivity extends Activity {
 
     private void onPrimary(int game) {
         Downloads.State busy = Downloads.running();
-        if (busy != null && busy.appId == GAMES[game].appId) {
+        if (busy != null && GAMES[game].appId != 0 && busy.appId == GAMES[game].appId) {
             startService(SteamBridge.stopIntent(this));
             return;
         }
@@ -957,20 +999,32 @@ public final class LauncherActivity extends Activity {
     }
 
     private void play(int game, String ini) {
+        if (game == NB) {
+            // System/GothicII.ini of the mod is written here: the player does not copy it
+            String problem = NbEngine.prepare(this, rootOf(game));
+            if (problem != null) {
+                new AlertDialog.Builder(this).setTitle(GAMES[game].title + " " + GAMES[game].subtitle)
+                        .setMessage(problem).setPositiveButton("OK", null).show();
+                return;
+            }
+        }
         lastPlayed = game;
         // a mod from Spine that is still in the folder of the game would be loaded with the game
         SpineActivation.restore(new File(external, "spine"));
         prefs.edit().putInt("game", game).putLong("started", System.currentTimeMillis()).apply();
         // an installation from before the choice was written down: the language of the phone (CoM started in Russian with the volumes
         // of two languages, Polish was chosen)
-        Texts.writeGameLanguage(new File(external, GAMES[game].folder), Texts.steamLanguage(), false);
-        // the engine reads which of the installations it is and which mod (the ini of it): it has no command line
-        try (OutputStream out = new FileOutputStream(new File(external, "game.txt"))) {
-            out.write((GameRoots.gameTxt(this, GAMES[game].folder) + "\n" + ini + "\n").getBytes(StandardCharsets.UTF_8));
+        if (game != NB)
+            Texts.writeGameLanguage(new File(external, GAMES[game].folder), Texts.steamLanguage(), false);
+        // the engine reads which of the installations it is and which mod (the ini of it): it has no command line.
+        // The engine of New Balance takes only a full path, and works in the folder of the game (its saves and logs are there).
+        String path = game == NB ? rootOf(game).getAbsolutePath() : GameRoots.gameTxt(this, GAMES[game].folder);
+        try {
+            GameRoots.writeGameTxt(external, path, ini, game == NB ? rootOf(game) : WorkDir.choose(this));
         } catch (IOException ignored) {
             // the engine takes Gothic II then
         }
-        startActivity(new Intent(this, GameActivity.class));
+        startActivity(new Intent(this, game == NB ? NbGameActivity.class : GameActivity.class));
     }
 
     private void chooseLanguage(final int game, final boolean classic) {
@@ -1116,6 +1170,7 @@ public final class LauncherActivity extends Activity {
                                     "Wybierz jeden folder zapisu z oryginalnego Gothica II, np. Saves/savegame1. "
                                             + "Zostanie wczytany przy następnej Nowej grze i zapisany jako nowy slot."))
                             .setPositiveButton(Texts.t("Choose folder", "Wybierz folder"), (d, w) -> {
+                                originalSaveGame = 1;
                                 Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                                 startActivityForResult(open, REQUEST_ORIGINAL_SAVE);
                             })
@@ -1147,7 +1202,7 @@ public final class LauncherActivity extends Activity {
 
     /** Copies the chosen original save folder into the Gothic II installation on a thread. */
     private void runOriginalSaveImport(final Uri tree) {
-        final File root = rootOf(1);
+        final File root = rootOf(originalSaveGame);
         new Thread(() -> {
             String failure = null;
             try {
@@ -1179,6 +1234,8 @@ public final class LauncherActivity extends Activity {
             menu.getMenu().add(0, 2, 0, Texts.t("Import from ZIP", "Importuj z ZIP"));
             menu.getMenu().add(0, 5, 1, Texts.t("Use a folder on the phone", "Użyj folderu z telefonu"));
         }
+        if (game == NB && isInstallation(rootOf(game)))
+            menu.getMenu().add(0, 6, 1, Texts.t("Import a save from the PC", "Importuj zapis z PC"));
         if (Logs.hasLog(this))
             menu.getMenu().add(0, 3, 2, Texts.t("Share the log of the game", "Udostępnij log gry"));
         menu.setOnMenuItemClickListener(item -> {
@@ -1197,6 +1254,21 @@ public final class LauncherActivity extends Activity {
                     break;
                 case 5:
                     pickFolder(game);
+                    break;
+                case 6:
+                    // the engine of New Balance reads Saves/import at the next New game, like ours
+                    new AlertDialog.Builder(this)
+                            .setTitle(Texts.t("Save from the PC", "Zapis z PC"))
+                            .setMessage(Texts.t("Choose one save folder of New Balance from the PC, like Saves/savegame1. It is loaded at the "
+                                            + "next New game (experimental: not everything of the mod may work in it).",
+                                    "Wybierz jeden folder zapisu New Balance z komputera, np. Saves/savegame1. Zostanie wczytany przy "
+                                            + "następnej Nowej grze (eksperymentalne: nie wszystko z moda może w nim działać)."))
+                            .setPositiveButton(Texts.t("Choose folder", "Wybierz folder"), (d, w) -> {
+                                originalSaveGame = NB;
+                                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_ORIGINAL_SAVE);
+                            })
+                            .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                            .show();
                     break;
                 default:
                     pickArchive(game);
@@ -1317,6 +1389,8 @@ public final class LauncherActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == REQUEST_STORAGE)
+            WorkDir.prepare(this);   // Android 10 and older: the saves and the logs go to Documents/OpenGothic now
         if (request != REQUEST_STORAGE || folderTarget < 0)
             return;
         int game = folderTarget;
