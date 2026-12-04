@@ -402,7 +402,7 @@ bool PlayerControl::interact(Item &item) {
     return true;
   if(!canInteract())
     return false;
-  return pl->takeItem(item)!=nullptr;
+  return pl->takeItem(item);
   }
 
 void PlayerControl::moveFocus(FocusAction act) {
@@ -1287,10 +1287,14 @@ void PlayerControl::cycleTarget(bool fightOnly) {
     };
   std::vector<Candidate> list;
 
+  // CoM (HIDEFOCUSFORPARTYMEMBERS, the hook of oCNpc::ToggleFocusVob): a companion (AIV_PARTYMEMBER) is not a target
+  const bool hideParty = w->script().dmaHidesPartyFocus();
   auto vp = c->viewProj();
   for(uint32_t i=0; i<w->npcCount(); ++i) {
     Npc* npc = w->npcById(i);
     if(npc==nullptr || npc==pl || npc->isPlayer() || npc->isDown())
+      continue;
+    if(hideParty && npc->handle().aivar[15]!=0)
       continue;
     const float dist = std::sqrt(pl->qDistTo(*npc));
     if(dist>LockRange)

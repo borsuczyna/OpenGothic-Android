@@ -1,4 +1,5 @@
 #include "directmemory.h"
+#include "gaplog.h"
 #include "hookaddresses.h"
 #include "logbudget.h"
 
@@ -23,6 +24,47 @@
 #include "commandline.h"
 
 using namespace Tempest;
+
+namespace {
+/// A patch of the code of the engine (MEM_WriteByte into Gothic2.exe after MemoryProtectionOverride) whose effect OpenGothic
+/// has natively: the byte that the original gets, where, and what OpenGothic does instead
+struct EngineCodePatch {
+  uint32_t    begin, end;   // the bytes [begin, end) of the code of Gothic 2 (G2A)
+  uint8_t     value;
+  const char* what;
+  };
+
+const EngineCodePatch engineCodePatches[] = {
+  // CoM, INIT_MOD: five NOPs over the call of zSTRING::UpperFirstLowerRest
+  {0x42EBE3, 0x42EBE8, 0x90, "oCMenuSavegame::HandleSlotChange without zSTRING::UpperFirstLowerRest of the name of the world: "
+                             "the menu of the saves of OpenGothic shows the name of the world as it is saved"},
+  // CoM, INIT_TRANSFORMSPELLSPATCH: the transformations are the spells 47..58 (cmp reg,0x3A), the mod adds the spell 59
+  {0x486A3B, 0x486A3C, 59,   "oCSpell::CastSpecificSpell: the transformations go to the spell 59: OpenGothic transforms with "
+                             "any spell that sets the info of the spell (Npc_SetActiveSpellInfo), the number does not matter"},
+  {0x486EE3, 0x486EE4, 59,   "oCSpell::EndTimedEffect: the transformations go to the spell 59: OpenGothic ends a transformation "
+                             "by the state of the character (Npc::transformBack), not by the number of the spell"},
+  {0x48732A, 0x48732B, 59,   "oCSpell::DeleteCaster: the transformations go to the spell 59: the same, by the state of the character"},
+  {0x472143, 0x472144, 59,   "oCAIHuman::CheckActiveSpells: the transformations go to the spell 59: the key of the action ends "
+                             "any transformation (PlayerControl, Npc::transformBack)"},
+  {0x43BE83, 0x43BE84, 59,   "oCTriggerChangeLevel::TriggerTarget: the transformations go to the spell 59: the trigger of a change "
+                             "of the level ends any transformation and keeps the world (ZoneTrigger::onIntersect)"},
+  // CoM, PATCHAMBIENTVOBS: zCarsten_StartUp writes its flag to 0x8A8AC0 instead of 0x8A8AC4, so the flag of the ambient
+  // vobs stays what the option of the mod sets (AMBIENTVOBS_APPLYSOMESETTINGS: [ENGINE] zAmbientVobsEnabled)
+  {0x50A049, 0x50A04A, 0xC0, "zCarsten_StartUp keeps the flag of the ambient vobs of the option: OpenGothic hides the vobs with "
+                             "isAmbient when [ENGINE] zAmbientVobsEnabled is 0 (StaticObj::ambientVobsHidden)"},
+  };
+
+/// The patch of the code of the engine that this write belongs to, or nullptr: then the write is a gap as any other
+const EngineCodePatch* engineCodePatch(uint32_t address, uint8_t value) {
+  if(Gothic::inst().version().game!=2)
+    return nullptr;
+  for(auto& p:engineCodePatches)
+    if(p.begin<=address && address<p.end && p.value==value)
+      return &p;
+  return nullptr;
+  }
+}
+
 using namespace Compatibility;
 
 static uint32_t nextPot(uint32_t x) {
@@ -172,7 +214,13 @@ DirectMemory::DirectMemory(GameScript& owner, zenkit::DaedalusVm& vm) : gameScri
     auto f = vm.find_symbol_by_name(name);
     if(f==nullptr || f->type()!=zenkit::DaedalusDataType::FUNCTION)
       return;
-    vm.override_function(name, hook);
+    try {
+      vm.override_function(name, hook);
+      }
+    catch(const std::exception& e) {
+      // another function of the same name in this mod (another signature): it stays as the scripts have it
+      Log::i("DMA: ",name," has another signature here, it is left to the scripts (",e.what(),")");
+      }
     };
 
   safeOverrideFunction("_RENDER_INIT", [this]() {
@@ -219,7 +267,13 @@ DirectMemory::DirectMemory(GameScript& owner, zenkit::DaedalusVm& vm) : gameScri
     auto f = vm.find_symbol_by_name(name);
     if(f==nullptr || f->type()!=zenkit::DaedalusDataType::FUNCTION)
       return;
-    vm.override_function(name, hook);
+    try {
+      vm.override_function(name, hook);
+      }
+    catch(const std::exception& e) {
+      // another function of the same name in this mod (another signature): it stays as the scripts have it
+      Log::i("DMA: ",name," has another signature here, it is left to the scripts (",e.what(),")");
+      }
     };
   dummyfy("WRITENOP",    [](int,int){}); // hook-related mess
   setupQuiverFunctions();
@@ -244,6 +298,14 @@ void DirectMemory::tick(uint64_t dt) {
   if(auto* pl = gameScript.world().player()) {
     auto* mob = pl->interactive();
     pl->handle().compat_interact_mob = mob==nullptr ? 0 : int32_t(mobPointer(*mob));
+    syncDiveBreath(*pl);
+    }
+  // a frame starts outside of every script: what is on the call stack of the VM is left by a call that did not end
+  if(!vm.call_stack().empty() && logBudget("dma-call-stack-left")) {
+    std::string names;
+    for(auto& f:vm.call_stack())
+      names += (names.empty() ? "" : " < ") + (f.function!=nullptr ? f.function->name() : std::string("?"));
+    Log::e("DMA: ",vm.call_stack().size()," frames of the scripts are left on the call stack of the VM: ",names);
     }
   //TODO: propper hook-engine
   if(auto* sym = vm.find_symbol_by_name("_FF_Hook")) {
@@ -261,6 +323,12 @@ void DirectMemory::tick(uint64_t dt) {
     HookRegs r;
     fireHook(HookAdr::BarUpdateResolution,r);
     }
+  if(hasHook(HookAdr::UpdatePlayerStatus)) {
+    // the engine updates the status of the player every frame; LeGo shows or hides its bars when showPlayerStatus changes
+    HookRegs r;
+    r.ecx = oGame_Pointer;
+    fireHook(HookAdr::UpdatePlayerStatus,r);
+    }
 
   npcListTimer += dt;
   if(npcListTimer>=1000 || npcList==0) {
@@ -275,6 +343,32 @@ void DirectMemory::tick(uint64_t dt) {
   tickUi(dt);
   tickQuivers();
   tickVobStates();
+  }
+
+/// oCNpc.divetime and oCNpc.divectr of the hero, the breath under water and what is left of it (ms, floats). Odyseja gives the
+/// hero 15 s in DIA_GUNTHERBURG_HALLO ("npc.divetime = mkf(15000)", the same for divectr) and more with the skill of diving. What the
+/// scripts wrote since the last frame becomes the breath of the character (Npc::setDiveBreath: the bar, the damage, the save);
+/// then the instance gets the breath as the game has it, so that a script that reads it (and adds to it) reads the real one.
+void DirectMemory::syncDiveBreath(Npc& pl) {
+  auto& h = pl.handle();
+  if(diveHero.lock()==pl.handlePtr() && (h.compat_dive_time!=diveTimeBits || h.compat_dive_ctr!=diveCtrBits)) {
+    float limit = 0, left = 0;
+    std::memcpy(&limit,&h.compat_dive_time,sizeof(limit));
+    std::memcpy(&left, &h.compat_dive_ctr, sizeof(left));
+    if(std::isfinite(limit) && std::isfinite(left) && limit>=0.f) {
+      auto ms = [](float v) { return int32_t(std::clamp(v,-2.0e9f,2.0e9f)); };
+      pl.setDiveBreath(ms(limit),ms(left));
+      } else {
+      Log::e("DMA: oCNpc.divetime ",limit," and divectr ",left," of the hero are not a breath, left as it was");
+      }
+    }
+  const float limit = float(pl.diveTimeLimit());
+  const float left  = float(pl.diveBreathLeft());
+  std::memcpy(&h.compat_dive_time,&limit,sizeof(limit));
+  std::memcpy(&h.compat_dive_ctr, &left, sizeof(left));
+  diveHero     = pl.handlePtr();
+  diveTimeBits = h.compat_dive_time;
+  diveCtrBits  = h.compat_dive_ctr;
   }
 
 /// What the scripts wrote to the oCInfo objects (OCINFO.TOLD) goes to the dialogs of the game
@@ -623,13 +717,19 @@ void DirectMemory::setupEngineMemory() {
   mem32.pin(&zTimer,        MEMINT_zTimer_Address,          sizeof(zTimer), "zTimer");
   mem32.pin(&zFactory_Ptr,  ZFACTORY,                       4, "zFactory*");
   mem32.pin(&fontMan_Ptr,   ZFONTMAN,                       4, "zCFontMan*");
+  const ptr32_t ZRENDERER                      = 9973512;  //0x982F08
+  mem32.pin(&zRenderer_Ptr, ZRENDERER,                      4, "zCRenderer*");
   parserBase = ContentParserAddress;
   mem32.pin(ContentParserAddress, sizeof(zCParser), Mem32::Type::zCParser);
   mem32.pin(&focusList, OCNPCFOCUS__FOCUSLIST_G2, sizeof(focusList), "OCNPCFOCUS__FOCUSLIST_G2");
+  const ptr32_t ZCVIEW_SCREEN                  = 0xAB6468; // zCView* screen, set to the view of the screen below
+  mem32.pin(&screenView, ZCVIEW_SCREEN, 4, "zCView* screen");
 
   const ptr32_t INGAME_MENU_INSTANCE = 8980576;
   mem32.pin(menuName, INGAME_MENU_INSTANCE, sizeof(menuName)-1, "MENU_NAME");
   std::strncpy(menuName, ::menuMain.data(), std::min(sizeof(menuName), ::menuMain.size()));
+
+  setupClassDefs();
 
   const ptr32_t ZERRPTR = 9231568;
   mem32.alloc(ZERRPTR, sizeof(zError));
@@ -639,6 +739,13 @@ void DirectMemory::setupEngineMemory() {
 
   const ptr32_t AMBIENTVOBSENABLED = 9079488;
   mem32.alloc(AMBIENTVOBSENABLED, 4, "AMBIENTVOBSENABLED");
+
+  // oCItemContainer::s_openContainers (zCList: data, next): the containers of the engine that are open. OpenGothic has none,
+  // its inventory window lists the inventory itself every frame. CoM, CATINV_NPCINVINSERT: an item that the player gets
+  // while a category is shown goes to the list of an open container of the player; with the empty list the window shows
+  // it by itself (comcheck catinv)
+  const ptr32_t OCITEMCONTAINER__S_OPENCONTAINERS = 0xAB0FD4;
+  mem32.alloc(OCITEMCONTAINER__S_OPENCONTAINERS, 8, "oCItemContainer::s_openContainers");
 
   const ptr32_t GAME_HOLDTIME_ADDRESS = 11208840;
   mem32.alloc(GAME_HOLDTIME_ADDRESS, 4, "GAME_HOLDTIME_ADDRESS"); // need to investigate how exactly it affects game
@@ -678,6 +785,9 @@ void DirectMemory::setupEngineMemory() {
   handles.setSync([this](uint8_t* raw, zenkit::DaedalusInstance& inst, bool write) {
     syncHandleObject(raw,inst,write);
     });
+  mem32.setObserver(Mem32::Type::instanceHandle,[this](ptr32_t region, ptr32_t address, uint32_t size, bool write) {
+    observeHandleAccess(region,address,size,write);
+    });
   setupInstanceAliases();
   mem32.setCallbackR(Mem32::Type::mobHandle,[this](Compatibility::MobSlot& m, uint32_t id) {
     memoryCallback(m,id,std::memory_order::acquire);
@@ -694,6 +804,7 @@ void DirectMemory::setupEngineMemory() {
   worldTimer               = mem32.alloc(sizeof(oCWorldTimer),"oCWorldTimer");
   memGame.WLDTIMER         = worldTimer;
   memGame.TIMESTEP         = 1; // used as boolean in anim8
+  memGame.SHOWPLAYERSTATUS = 1; // as the engine starts: the status of the player is shown
 
   auto& mem_world = *mem32.deref<oWorld>(memGame._ZCSESSION_WORLD);
   mem_world.WAYNET       = BAD_BUILTIN_PTR; //TODO: add implement some proxy to waynet
@@ -706,6 +817,13 @@ void DirectMemory::setupEngineMemory() {
 
   fontMan_Ptr = mem32.alloc(sizeof(zCFontMan));
 
+  // the renderer: LeGo calls its methods (zRND_XD3D_SetRenderState, zRND_D3D_DrawPolySimple, SetAlphaBlendFunc)
+  // with ECX = [zrenderer]; the handlers in directmemory_ui.cpp draw into the UI pass and do not read the
+  // object, so it only holds the table of virtual functions of zCRnd_D3D
+  zRenderer_Ptr = mem32.alloc(64,"zCRnd_D3D");
+  if(auto vtbl = mem32.deref<uint32_t>(zRenderer_Ptr))
+    *vtbl = 0x0083b0c4;
+
   // ## UI data
   memGame.HPBAR    = mem32.alloc(sizeof(oCViewStatusBar));
   memGame.MANABAR  = mem32.alloc(sizeof(oCViewStatusBar));
@@ -713,6 +831,8 @@ void DirectMemory::setupEngineMemory() {
 
   memGame._ZCSESSION_VIEWPORT = mem32.alloc(sizeof(zCView));
   memGame.ARRAY_VIEW[0] = mem32.alloc(sizeof(zCView));
+  // the global `screen` of the engine is the view of the whole screen: what the game prints there
+  screenView = memGame.ARRAY_VIEW[0];
   // the screen of the scripts is 800x600 (the scripts read it at the start, before the first frame)
   if(auto* v = mem32.deref<zCView>(memGame._ZCSESSION_VIEWPORT)) {
     v->PSIZEX = 800;  v->PSIZEY = 600;
@@ -1427,6 +1547,15 @@ void DirectMemory::setupMemoryFunctions() {
     return int32_t(mem32.readByte(ptr32_t(address)));
     });
   vm.override_function("MEM_WriteByte",[this](int address, int value) {
+    if(auto* p = engineCodePatch(uint32_t(address),uint8_t(value))) {
+      // the code of the engine is not in the memory of the layer: OpenGothic has the effect of the patch natively
+      static bool told[std::size(engineCodePatches)] = {};
+      auto& t = told[size_t(p-engineCodePatches)];
+      if(!t)
+        Log::i("DMA: the patch of the engine code at ",reinterpret_cast<void*>(uint64_t(p->begin)),", ",p->what);
+      t = true;
+      return;
+      }
     mem32.writeByte(ptr32_t(address),uint8_t(value));
     if(!ownedStrings.empty())
       syncOwnedStrings(ptr32_t(address),1);
@@ -1460,6 +1589,70 @@ void DirectMemory::setupMemoryFunctions() {
       }
     return 1;
     });
+  // The arrays of Ikarus (zCArray: +0 the elements, +8 their number) are searched in bytecode one MEM_ReadInt at a time; LeGo
+  // removes every deleted handle from the list of its class that way (_PM_RemoveFromForeachTable). With a few thousand handles
+  // that is most of the time of a frame, so the search is done here, with the same results as the scripts.
+  if(vm.find_symbol_by_name("MEM_ReadIntArray")!=nullptr)   // not in the old versions of Ikarus
+  vm.override_function("MEM_ReadIntArray",[this](int address, int offset) -> int32_t {
+    return mem_readint(int(uint32_t(address)+4u*uint32_t(offset)));
+    });
+  if(vm.find_symbol_by_name("MEM_WriteIntArray")!=nullptr)   // not in the old versions of Ikarus
+  vm.override_function("MEM_WriteIntArray",[this](int address, int offset, int value) {
+    mem_writeint(int(uint32_t(address)+4u*uint32_t(offset)),value);
+    });
+  if(vm.find_symbol_by_name("MEM_ArrayIndexOf")!=nullptr)   // not in the old versions of Ikarus
+  vm.override_function("MEM_ArrayIndexOf",[this](int array, int value) -> int32_t {
+    if(array==0) {
+      memError("MEM_ArrayIndexOf: Invalid address: zCArray_ptr may not be null!");
+      return -1;
+      }
+    const int32_t n = mem32.readInt(ptr32_t(array)+8);
+    return arrayFind(mem32.readInt(ptr32_t(array)),0,n,value);
+    });
+  if(vm.find_symbol_by_name("MEM_ArrayRemoveValue")!=nullptr)   // not in the old versions of Ikarus
+  vm.override_function("MEM_ArrayRemoveValue",[this](int array, int value) {
+    if(array==0) {
+      memError("MEM_ArrayRemoveValue: Invalid address: zCArray_ptr may not be null!");
+      return;
+      }
+    // MEM_ArrayRemoveValueOnce sets MEMINT_ArrayRemoveValue_OnlyOnce and expects 2 back when the value was found
+    auto* once = vm.find_symbol_by_name("MEMINT_ArrayRemoveValue_OnlyOnce");
+    const ptr32_t arr = ptr32_t(array);
+    int32_t i = 0;
+    for(;;) {
+      const int32_t n    = mem32.readInt(arr+8);
+      const ptr32_t data = ptr32_t(mem32.readInt(arr));
+      i = arrayFind(int32_t(data),i,n,value);
+      if(i<0)
+        return;
+      // the last element goes into the gap, the search goes on at the same place
+      mem_writeint(int(arr+8),n-1);
+      mem_writeint(int(data+4u*uint32_t(i)),mem32.readInt(data+4u*uint32_t(n-1)));
+      if(once!=nullptr && once->type()==zenkit::DaedalusDataType::INT && once->get_int()!=0) {
+        once->set_int(2);
+        return;
+        }
+      }
+    });
+  // MEM_ArrayRead/Write: every lookup of the hash tables of LeGo (_HT_Get: the handles of PermMem) goes through them
+  if(vm.find_symbol_by_name("MEM_ArrayRead")!=nullptr)
+  vm.override_function("MEM_ArrayRead",[this](int array, int pos) -> int32_t {
+    const int32_t n = mem32.readInt(ptr32_t(array)+8);
+    if(pos<0 || n<=pos) {
+      memError("MEM_ArrayRead: pos out of bounds: "+std::to_string(pos));
+      return 0;
+      }
+    return mem_readint(int(ptr32_t(mem32.readInt(ptr32_t(array)))+4u*uint32_t(pos)));
+    });
+  if(vm.find_symbol_by_name("MEM_ArrayWrite")!=nullptr)
+  vm.override_function("MEM_ArrayWrite",[this](int array, int pos, int value) {
+    const int32_t n = mem32.readInt(ptr32_t(array)+8);
+    if(pos<0 || n<=pos) {
+      memError("MEM_ArrayWrite: pos out of bounds: "+std::to_string(pos));
+      return;
+      }
+    mem_writeint(int(ptr32_t(mem32.readInt(ptr32_t(array)))+4u*uint32_t(pos)),value);
+    });
   vm.override_function("MEM_ReadString",       [this](int sym){ return mem_readstring(sym);           });
   vm.override_function("MEM_WriteString", [this](int location, std::string_view text) {
     const auto address = ptr32_t(location);
@@ -1488,6 +1681,20 @@ void DirectMemory::setupMemoryFunctions() {
     });
   vm.override_function("MEM_ReadStatArr",      [this](zenkit::DaedalusVm& vm){ return mem_readstatarr(vm); });
   vm.override_function("MEM_WriteStatArr",     [this](zenkit::DaedalusVm& vm){ return mem_writestatarr(vm); });
+  // MEM_InitStatArrs is not run (see above): the string arrays are read here too (GFA_GetInfo, the texts of the libraries)
+  if(vm.find_symbol_by_name("MEM_ReadStatStringArr")!=nullptr)
+    vm.override_function("MEM_ReadStatStringArr", [](zenkit::DaedalusVm& vm) {
+      const int index = vm.pop_int();
+      auto [ref, idx, context] = vm.pop_reference();
+      const uint32_t at = uint32_t(idx)+uint32_t(std::max(index,0));
+      if(ref==nullptr || ref->type()!=zenkit::DaedalusDataType::STRING || index<0 || at>=ref->count()) {
+        Log::e("MEM_ReadStatStringArr: no element ",index," in ",ref==nullptr ? std::string("?") : ref->name());
+        vm.push_string("");
+        } else {
+        vm.push_string(ref->get_string(uint16_t(at),context.get()));
+        }
+      return zenkit::DaedalusNakedCall();
+      });
 
   // ## MEM_Alloc and MEM_Free ##
   vm.override_function("MEM_Alloc",   [this](int amount )                      { return mem_alloc(amount);               });
@@ -1640,6 +1847,40 @@ void DirectMemory::syncOwnedStrings(ptr32_t address, uint32_t size) {
     }
   }
 
+void DirectMemory::memError(const std::string& text) {
+  // MEM_Error of the scripts: the message goes where Ikarus sends it (zSpy, the log, a box in the debug mode)
+  if(auto* sym = vm.find_symbol_by_name("MEM_Error"); sym!=nullptr && sym->type()==zenkit::DaedalusDataType::FUNCTION) {
+    try {
+      vm.call_function<void>(sym,std::string_view(text));
+      return;
+      }
+    catch(const std::exception&) {}
+    }
+  Log::e(text);
+  }
+
+int DirectMemory::arrayFind(int32_t data, int32_t from, int32_t count, int32_t value) {
+  from = std::max(from,0);
+  if(from>=count)
+    return -1;
+  // the elements are one block of the memory (MEM_Alloc of MEM_ArrayInsert): read at once; otherwise one MEM_ReadInt after the other
+  const ptr32_t at = ptr32_t(data)+4u*uint32_t(from);
+  const uint64_t bytes = 4u*uint64_t(count-from);
+  if(auto* ptr = bytes<=UINT32_MAX ? reinterpret_cast<const uint8_t*>(mem32.deref(at,uint32_t(bytes))) : nullptr) {
+    for(int32_t k=0; k<count-from; ++k) {
+      int32_t v = 0;
+      std::memcpy(&v,ptr+4*k,4);
+      if(v==value)
+        return from+k;
+      }
+    return -1;
+    }
+  for(int32_t i=from; i<count; ++i)
+    if(mem_readint(int(ptr32_t(data)+4u*uint32_t(i)))==value)
+      return i;
+  return -1;
+  }
+
 int DirectMemory::mem_readint(int address) {
   if(uint32_t(address)<0x1000 && logBudget("nullpage",4)) {
     Log::e("DMA: MEM_ReadInt of the address ",address,", the stack of the script:");
@@ -1729,6 +1970,39 @@ int DirectMemory::mem_realloc(int address, int oldsz, int size) {
 
 
 void DirectMemory::setupDirectFunctions() {
+  // MEM_GetUseInstance / MEM_SetUseInstance: the instance that the code of the parser works on (zCParser at 0xAB6430: its
+  // symbol, at 0xAB6434 its data) is the instance of the VM; Save_GetFuncID of LeGo keeps it around a call (CoM, the scene of
+  // SQ125). The symbol is given as its address in the symbol table of the layer.
+  constexpr uint32_t symbolSize = uint32_t(sizeof(zCPar_Symbol));
+  // an instance without a symbol (0 for the scripts) comes back with MEM_SetUseInstance(0)
+  auto noSymbol = std::make_shared<std::shared_ptr<zenkit::DaedalusInstance>>();
+  if(vm.find_symbol_by_name("MEM_GetUseInstance")!=nullptr)
+    vm.override_function("MEM_GetUseInstance",[this,noSymbol]() -> int {
+      auto inst = vm.unsafe_get_gi();
+      noSymbol->reset();
+      if(inst==nullptr || inst->symbol_index()==uint32_t(-1) || inst->symbol_index()>=vm.symbols().size()) {
+        *noSymbol = inst;
+        return 0;
+        }
+      return int32_t(scriptSymbols + inst->symbol_index()*symbolSize);
+      });
+  if(vm.find_symbol_by_name("MEM_SetUseInstance")!=nullptr)
+    vm.override_function("MEM_SetUseInstance",[this,noSymbol](int symbol) {
+      if(symbol==0) {
+        vm.unsafe_set_gi(*noSymbol);
+        noSymbol->reset();
+        return;
+        }
+      const uint32_t at = uint32_t(symbol);
+      auto* sym = at>=scriptSymbols && (at-scriptSymbols)%symbolSize==0 ? vm.find_symbol_by_index((at-scriptSymbols)/symbolSize) : nullptr;
+      if(sym==nullptr || sym->type()!=zenkit::DaedalusDataType::INSTANCE) {
+        if(logBudget("setuseinstance"))
+          Log::e("MEM_SetUseInstance: ",at," is not the symbol of an instance");
+        return;
+        }
+      vm.unsafe_set_gi(sym->get_instance());
+      });
+
   // A func parameter contains a symbol ID, possibly another func variable.
   // Resolve it without the parser's self-modifying MEM_GetFuncID trampoline.
   auto resolve = [this](uint32_t id) -> zenkit::DaedalusSymbol* {
@@ -1980,7 +2254,8 @@ void DirectMemory::setupStringsFunctions() {
       return "";
       };
 
-    if(size_t(start)>=str.size()) {
+    // as Ikarus: the start may be the end of the string (an empty substring), only beyond it is wrong
+    if(size_t(start)>str.size()) {
       Log::e("STR_SubStr: The desired start of the substring lies beyond the end of the string.");
       return "";
       };
@@ -2170,6 +2445,24 @@ void DirectMemory::setupUtilityFunctions() {
       }
     return int32_t(c ^ 0xFFFFFFFF);
     });
+  // The same in the scripts: LeGo hashes every handle (_HT_Get: hash -> MEM_GetBufferCRC32) and Ikarus calls the engine
+  // through machine code that it writes for every call (CALL__cdecl: ASM_Open, ASM, ASM_RunOnce), a few hundred
+  // instructions of the scripts and of the x86 interpreter for four bytes. Answered here with the same result.
+  if(auto* sym = vm.find_symbol_by_name("MEM_GetBufferCRC32"); sym!=nullptr && sym->type()==zenkit::DaedalusDataType::FUNCTION) {
+    vm.override_function("MEM_GetBufferCRC32",[this](int buf, int bufLen) -> int32_t {
+      if(buf==0 || bufLen<=0)
+        return 0;
+      const auto ptr = reinterpret_cast<const uint8_t*>(mem32.deref(ptr32_t(buf),uint32_t(bufLen)));
+      if(ptr==nullptr)
+        return 0;
+      static auto table = generateCrcTable();
+      uint32_t c = 0xFFFFFFFF;
+      for(int i = 0; i < bufLen; ++i)
+        c = table[(c ^ ptr[i]) & 0xFF] ^ (c >> 8);
+      return int32_t(c ^ 0xFFFFFFFF);
+      });
+    }
+  setupNativeLeGo(generateCrcTable());
 
   const ptr32_t QSORT_G2 = 8195951;
   // (the C function qsort: cdecl, the arguments are all on the stack; registered as thiscall the first one was read from ECX)
@@ -2289,6 +2582,7 @@ void DirectMemory::setupHookEngine() {
       return;
     if(hooksUnanswered.size()<1000)
       hooksUnanswered.emplace_back(uint32_t(address),name);
+    GapLog::inst().note(GapLog::Kind::Hook, uint32_t(address), name, {}, "replaced bytes: "+std::to_string(oldInstr));
     Log::d("not implemented call [HookEngineI] (", reinterpret_cast<void*>(uint64_t(address)),
            " -> ", name, ")");
     });
@@ -2419,6 +2713,51 @@ void DirectMemory::setupInitFileFunctions() {
     });
   }
 
+static bool equalsNoCase(std::string_view a, std::string_view b);
+
+/// The classes of the objects that the layer makes (oCNpc, oCItem, the mobs, zCMover) for MEM_GetClassDef and
+/// MEM_CheckInheritance of Ikarus (Hlp_Is_oCNpc, Hlp_Is_oCItem, Hlp_Is_oCMobInter...): the first entry of the table of
+/// virtual functions is _GetClassDef, whose code is `mov eax, classDef; retn`, and the zCClassDef has its base at +0x3C.
+/// Gothic 2 (enginedb G2A): the table of virtual functions, _GetClassDef, classDef, the classDef of the base.
+void DirectMemory::setupClassDefs() {
+  struct Class {
+    const char* name;
+    ptr32_t     vtbl, getClassDef, classDef, base;
+    };
+  static const Class classes[] = {
+    {"zCObject",       0x82E89C, 0x401EC0, 0x8D8CD8, 0},
+    {"zCVob",          0x83997C, 0x43CCB0, 0x9A34D8, 0x8D8CD8},
+    {"oCVob",          0x83DFE4, 0x77B6C0, 0xAB3510, 0x9A34D8},
+    {"oCNpc",          0x83D724, 0x72E370, 0xAB1E20, 0xAB3510},
+    {"oCItem",         0x83C804, 0x711410, 0xAB1168, 0xAB3510},
+    {"oCMOB",          0x83D4D4, 0x71BA20, 0xAB1A10, 0xAB3510},
+    {"oCMobInter",     0x83D58C, 0x71D190, 0xAB19A0, 0xAB1A10},
+    {"oCMobLockable",  0x83CCBC, 0x719610, 0xAB1598, 0xAB19A0},
+    {"oCMobContainer", 0x83CB64, 0x719990, 0xAB18B0, 0xAB1598},
+    {"oCMobDoor",      0x83D054, 0x71A420, 0xAB1518, 0xAB1598},
+    {"zCTriggerBase",  0x839C3C, 0x60B8D0, 0x9A3C90, 0x9A34D8},
+    {"zCTrigger",      0x83A3FC, 0x610090, 0x9A3D70, 0x9A3C90},
+    {"zCMover",        0x83A47C, 0x610F00, 0x9A3A60, 0x9A3D70},
+    };
+  constexpr uint32_t ClassDefSize = 0x6C;
+  for(auto& c:classes) {
+    try {
+      mem32.alloc(c.vtbl,4,"vtable");
+      mem32.alloc(c.getClassDef,6,"_GetClassDef");
+      mem32.alloc(c.classDef,ClassDefSize,"zCClassDef");
+      }
+    catch(const std::bad_alloc&) {
+      Log::e("DMA: the class ",c.name," cannot be mapped (its addresses are in use)");
+      continue;
+      }
+    mem32.writeInt (c.vtbl,int32_t(c.getClassDef));
+    mem32.writeByte(c.getClassDef,  0xB8);             // mov eax, imm32
+    mem32.writeInt (c.getClassDef+1,int32_t(c.classDef));
+    mem32.writeByte(c.getClassDef+5,0xC3);             // retn
+    mem32.writeInt (c.classDef+0x3C,int32_t(c.base));  // zCClassDef::baseClassDef
+    }
+  }
+
 void DirectMemory::setupNpcFunctions() {
   auto npcAt = [this](ptr32_t p) -> Npc* {
     auto inst = handles.instanceAt(p);
@@ -2507,6 +2846,43 @@ void DirectMemory::setupNpcFunctions() {
     return npc!=nullptr && npc->isSpellActive(spell) ? 1 : 0;
     });
 
+  // oCNpc::PutInSlot(slot, vob, inInventory) and oCNpc::RemoveFromSlot(slot, drop, killEffect). Odyseja shows what characters
+  // carry and give: GIBITEM is CreateInvItem, PutInSlot(ZS_RIGHTHAND, item, TRUE) and Npc_RemoveInvItem, so the item is out of
+  // the inventory and only its visual stays in the hand; NIMMITEM takes it out of both hands (RemoveFromSlot, no drop); the
+  // crates, barrels and sacks go to ZS_LEFTHAND with an overlay of carrying (ZS_WALK_LITTELCRATEWALK_LOOP). The visual is a
+  // decoration of the model, as the quivers of CoM (Npc::setDecor); a slot without one is the hand of the inventory.
+  const ptr32_t OCNPC__PUTINSLOT      = 7642288; // 0x749cb0
+  const ptr32_t OCNPC__REMOVEFROMSLOT = 7643760; // 0x74a270
+  cpu.register_thiscall(OCNPC__PUTINSLOT,[this,npcAt](ptr32_t self, std::string slot, ptr32_t vob, int32_t /*inInventory*/) {
+    auto* npc = npcAt(self);
+    if(npc==nullptr || vob==0)
+      return;
+    if(!putVobInSlot(*npc,slot,vob) && logBudget("putinslot-vob",4))
+      Log::e("DMA: oCNpc::PutInSlot ",slot,": the vob ",vob," is not an item nor a vob of MEM_InsertVob, nothing is put");
+    });
+  cpu.register_thiscall(OCNPC__REMOVEFROMSLOT,[this,npcAt](ptr32_t self, std::string slot, int32_t drop, int32_t /*killEffect*/) -> ptr32_t {
+    auto* npc = npcAt(self);
+    if(npc==nullptr)
+      return 0;
+    // the item of the decoration was taken out of the inventory by the scripts already: no vob is left to give back
+    if(npc->clearDecor(slot))
+      return 0;
+    if(equalsNoCase(slot,"ZS_LEFTHAND") && npc->isUsingTorch()) {
+      const auto torch = handles.pointerTo(npc->torchItem());
+      npc->setTorch(false);
+      return torch;
+      }
+    auto* item = npc->itemInSlot(slot);
+    if(item==nullptr)
+      return 0;
+    const ptr32_t ret = handles.pointerTo(item->handlePtr());
+    if(drop!=0)
+      npc->dropFromSlot(slot);
+    else if(logBudget("removefromslot-keep",4))
+      Log::e("DMA: oCNpc::RemoveFromSlot ",slot," of ",npc->displayName(),": the item of the inventory stays in the hand");
+    return ret;
+    });
+
   // oCNpc::EquipWeapon: the character takes the weapon in the hand (the item is put in his inventory first)
   const ptr32_t OCNPC__EQUIPWEAPON = 7577648;
   cpu.register_thiscall(OCNPC__EQUIPWEAPON, [this,npcAt](ptr32_t pHero, ptr32_t pItem) {
@@ -2521,6 +2897,22 @@ void DirectMemory::setupNpcFunctions() {
       npc->addItem(cls,1);
     npc->equipItem(cls);
     });
+  }
+
+/// A vob of the scripts in a slot of the model of a character, as a decoration (Npc::setDecor): a vob of MEM_InsertVob (its
+/// visual) or an item (its visual, the item itself may leave the inventory right after).
+bool DirectMemory::putVobInSlot(Npc& npc, std::string_view slot, ptr32_t vob) {
+  auto deco = decoVobs.find(vob);
+  if(deco!=decoVobs.end()) {
+    npc.setDecor(npc.world().addView(deco->second),slot);
+    return true;
+    }
+  auto inst = handles.instanceAt(vob);
+  auto* item = dynamic_cast<zenkit::IItem*>(inst.get());
+  if(item==nullptr)
+    return false;
+  npc.setDecor(npc.world().addView(*item),slot);
+  return true;
   }
 
 static bool equalsNoCase(std::string_view a, std::string_view b) {
@@ -2770,6 +3162,9 @@ void DirectMemory::setupInstanceAliases() {
   reg("OCNPC.INTERACTMOB",     &N::compat_interact_mob);
   reg("OCNPC.MAG_BOOK",        &N::compat_magic_book);
   reg("OCNPC.MASS",            &N::body_mass);
+  // the breath under water (DirectMemory::syncDiveBreath)
+  reg("OCNPC.DIVETIME",        &N::compat_dive_time);
+  reg("OCNPC.DIVECTR",         &N::compat_dive_ctr);
   reg("OCNPC.DAILY_ROUTINE",   &N::daily_routine);
   reg("OCNPC.STARTAISTATE",    &N::start_aistate);
   reg("OCNPC.SPAWNPOINT",      &N::spawnpoint);
@@ -2782,6 +3177,15 @@ void DirectMemory::setupInstanceAliases() {
   reg("OCNPC.LEARN_POINTS",    &N::lp);
   reg("OCNPC.BODYSTATEINTERRUPTABLEOVERRIDE",&N::bodystate_interruptable_override);
   reg("OCNPC.NOFOCUS",         &N::no_focus);
+  // zCVob of a character: the map of CoM (SpriteMap_Loop) reads the rotation and the place of the hero on the instance of
+  // Hlp_GetNpc(PC_HERO). The movers are instances of their own (memoryCallback), this binding is for the characters only.
+  try {
+    if(vm.find_symbol_by_name("ZCVOB.TRAFOOBJTOWORLD")!=nullptr)
+      vm.register_member("ZCVOB.TRAFOOBJTOWORLD",&N::compat_trafo);
+    }
+  catch(const std::exception& e) {
+    Log::e("DMA: zCVob.trafoObjToWorld of the characters is not bound: ",e.what());
+    }
 
   using I = zenkit::IItem;
   reg("OCITEM.ID",             &I::id);
@@ -2828,4 +3232,388 @@ void DirectMemory::setupInstanceAliases() {
   reg("OCITEM.INV_ROTY",       &I::inv_rot_y);
   reg("OCITEM.INV_ROTZ",       &I::inv_rot_z);
   reg("OCITEM.INV_ANIMATE",    &I::inv_animate);
+  }
+
+std::string DirectMemory::bytecodeShape(const zenkit::DaedalusSymbol& fn) {
+  // the end of the function: the next code of the scripts that begins after it
+  uint32_t end = UINT32_MAX;
+  for(auto& s:vm.symbols()) {
+    const bool code = (s.type()==zenkit::DaedalusDataType::FUNCTION && s.is_const() && !s.is_external() && !s.is_member()) ||
+                      s.type()==zenkit::DaedalusDataType::INSTANCE || s.type()==zenkit::DaedalusDataType::PROTOTYPE;
+    if(code && s.address()>fn.address() && s.address()<end)
+      end = s.address();
+    }
+  std::string ret;
+  for(uint32_t pc=fn.address(); pc<end && ret.size()<8192; ) {
+    const auto in = vm.instruction_at(pc);
+    if(!ret.empty())
+      ret += ' ';
+    if(in.op==zenkit::DaedalusOpcode::BL) {
+      auto* f = vm.find_symbol_by_address(in.address);
+      ret += "bl:";
+      ret += f!=nullptr ? f->name() : std::to_string(in.address);
+      }
+    else if(in.op==zenkit::DaedalusOpcode::BE) {
+      auto* f = vm.find_symbol_by_index(in.symbol);
+      ret += "be:";
+      ret += f!=nullptr ? f->name() : std::to_string(in.symbol);
+      }
+    else if(in.op==zenkit::DaedalusOpcode::PUSHI) {
+      ret += std::to_string(int(in.op)) + ":" + std::to_string(in.immediate);
+      }
+    else {
+      ret += std::to_string(int(in.op));
+      }
+    pc += in.size;
+    }
+  return ret;
+  }
+
+void DirectMemory::setupNativeLeGo(const std::array<uint32_t,256>& crcTable) {
+  // The hot functions of Ikarus and LeGo, answered here with the same steps and the same reads and writes of the memory.
+  // A run of all the dialogs of CoM spent most of its time in their bytecode: they are small and called for every handle,
+  // every list and every call of the engine, and the VM pays for every call. Each one is replaced only when its bytecode is
+  // the one of Ikarus 1.2 / LeGo 2.x as the compiler of Gothic makes it (the numbers are the opcodes, bl: the calls); another
+  // version, or a mod that has changed it, runs in the scripts as before (the log says so).
+  struct Known {
+    const char* name;
+    const char* shape;
+    };
+  static const Known known[] = {
+    {"HASH",
+     "65 9 65 bl:_@ 64:4 bl:MEM_GETBUFFERCRC32 65 9 64:2147483647 65 6 60 60"},
+    {"_HT_GET",
+     "65 9 65 9 65 bl:_^ 67 74 64:4 80 65 3 65 bl:HASH 4 65 9 80 65 65 bl:MEM_READINTARRAY 65 9 65 32 76 65 60 65 bl:_^ 67 74 "
+     "65 64:2 80 65 3 bl:REPEAT 65 65 64:2 65 2 bl:MEM_ARRAYREAD 16 76 65 64:1 64:2 65 2 0 bl:MEM_ARRAYREAD 60 65 65 60 60"},
+    {"_HT_HAS",
+     "65 9 65 9 65 bl:_^ 67 74 64:4 80 65 3 65 bl:HASH 4 65 9 80 65 65 bl:MEM_READINTARRAY 65 9 65 32 76 65 60 65 bl:_^ 67 74 "
+     "65 64:2 80 65 3 bl:REPEAT 65 65 64:2 65 2 bl:MEM_ARRAYREAD 16 76 65 60 65 65 60 60"},
+    {"HLP_ISVALIDHANDLE",
+     "65 9 65 32 76 65 60 65 65 bl:_HT_GET 32 32 60 60"},
+    {"ASM",
+     "65 9 65 9 65 32 76 64:0 bl:ASM_OPEN 65 65 65 65 1 0 8 76 65 bl:MEM_ERROR 60 65 65 bl:MEM_WRITEINT 65 65 19 60"},
+    {"_HT_INSERT",
+     "65 9 65 9 65 9 65 bl:_^ 67 74 64:4 80 65 3 65 bl:HASH 4 65 9 80 65 65 bl:MEM_READINTARRAY 65 9 65 32 76 80 65 65 "
+     "bl:MEM_ARRAYCREATE bl:MEM_WRITEINTARRAY 80 65 65 bl:MEM_READINTARRAY 65 9 65 bl:_^ 67 74 65 64:2 80 65 3 bl:REPEAT 65 65 "
+     "64:2 65 2 bl:MEM_ARRAYREAD 16 76 65 bl:MEM_ERROR 65 65 65 bl:MEM_ARRAYINSERT 65 65 bl:MEM_ARRAYINSERT 64:1 80 65 19 80 "
+     "65 80 65 16 76 64:2 80 65 2 65 9 65 65 64:* bl:MEM_CALL 60"},
+    {"_HT_REMOVE",
+     "65 9 65 9 65 bl:_^ 67 74 64:4 80 65 3 65 bl:HASH 4 65 9 80 65 65 bl:MEM_READINTARRAY 65 9 65 32 76 65 bl:MEM_ERROR 60 "
+     "65 bl:_^ 67 74 65 64:2 80 65 3 bl:REPEAT 65 65 64:2 65 2 bl:MEM_ARRAYREAD 16 76 65 64:1 64:2 65 2 0 "
+     "bl:MEM_ARRAYREMOVEINDEX 65 64:2 65 2 bl:MEM_ARRAYREMOVEINDEX 64:1 80 65 20 60 65 65 bl:MEM_ERROR 60"},
+    {"GET",
+     "65 9 65 bl:HLP_ISVALIDHANDLE 32 76 60 65 65 bl:_HT_GET 65 9 65 76 65 bl:MEM_PTRTOINST 60 65 65 be:INTTOSTRING "
+     "be:CONCATSTRINGS bl:MEM_ERROR 64:* bl:MEMINT_STACKPUSHINST 60"},
+    {"GETPTR",
+     "65 9 65 bl:HLP_ISVALIDHANDLE 32 76 64:0 60 65 65 bl:_HT_GET 60 60"},
+    {"MEM_ARRAYINSERT",
+     "65 9 65 9 65 bl:_^ 67 74 80 65 32 76 64:16 80 65 9 64:4 80 65 2 bl:MEM_ALLOC 80 65 9 75 80 65 80 65 18 76 80 65 "
+     "64:2 2 80 65 9 80 65 64:4 80 65 2 64:4 80 65 2 bl:MEM_REALLOC 80 65 9 80 65 80 65 65 bl:MEM_WRITEINTARRAY 64:1 80 65 19 60"},
+    {"MEM_ARRAYREMOVEINDEX",
+     "65 9 65 9 65 32 76 65 bl:MEM_ERROR 60 65 bl:_^ 67 74 65 80 65 15 76 65 bl:MEM_ERROR 60 64:1 80 65 20 80 65 65 80 65 80 "
+     "65 bl:MEM_READINTARRAY bl:MEM_WRITEINTARRAY 60"},
+    {"LIST_END",
+     "65 9 65 32 76 65 bl:_LIST_ERRPTR 64:0 60 65 bl:_^ 67 74 80 65 bl:WHILE 80 65 bl:_^ 67 74 65 64:* bl:_@ 60 60"},
+    };
+  auto check = [this](const char* name) -> zenkit::DaedalusSymbol* {
+    auto* sym = vm.find_symbol_by_name(name);
+    if(sym==nullptr || sym->type()!=zenkit::DaedalusDataType::FUNCTION || !sym->is_const() || sym->is_external())
+      return nullptr;
+    for(auto& k:known) {
+      if(std::string_view(k.name)!=name)
+        continue;
+      const auto sh = bytecodeShape(*sym);
+      // the same tokens; "64:*" is a pushi of any number (the index of a symbol, another one in every mod)
+      std::string_view a = sh, b = k.shape;
+      bool same = true;
+      while(same && (!a.empty() || !b.empty())) {
+        const size_t ea = a.find(' '), eb = b.find(' ');
+        const auto   ta = a.substr(0,ea), tb = b.substr(0,eb);
+        same = ta==tb || (tb=="64:*" && ta.substr(0,3)=="64:");
+        a = ea==std::string_view::npos ? std::string_view() : a.substr(ea+1);
+        b = eb==std::string_view::npos ? std::string_view() : b.substr(eb+1);
+        }
+      if(same)
+        return sym;
+      Log::i("DMA: ",name," is not the one of Ikarus/LeGo, it runs in the scripts; its bytecode:");
+      for(size_t at=0; at<sh.size(); at+=200)   // a line of the log has a limit
+        Log::i("DMA:   ",std::string_view(sh).substr(at,200));
+      return nullptr;
+      }
+    return nullptr;
+    };
+  // the string of a call to an error function (pushv <the text> bl <fn>), for the same message as the scripts
+  auto literalFor = [this](const zenkit::DaedalusSymbol& fn, const char* callee) -> std::string {
+    auto* target = vm.find_symbol_by_name(callee);
+    if(target==nullptr)
+      return {};
+    uint32_t prevSym = UINT32_MAX;
+    for(uint32_t pc=fn.address(), n=0; n<512; ++n) {
+      const auto in = vm.instruction_at(pc);
+      if(in.op==zenkit::DaedalusOpcode::BL && in.address==target->address() && prevSym!=UINT32_MAX) {
+        auto* s = vm.find_symbol_by_index(prevSym);
+        return s!=nullptr && s->type()==zenkit::DaedalusDataType::STRING ? std::string(s->get_string()) : std::string();
+        }
+      prevSym = in.op==zenkit::DaedalusOpcode::PUSHV ? in.symbol : UINT32_MAX;
+      if(in.op==zenkit::DaedalusOpcode::RSR && pc>fn.address()+400)
+        break;
+      pc += in.size;
+      }
+    return {};
+    };
+
+  std::string done;
+  auto* hash  = check("HASH");
+  auto* htGet = hash!=nullptr ? check("_HT_GET") : nullptr;
+
+  // _HT_Get(ptr, key) / _HT_Has: the hash table of LeGo is a zCArray (+0 the buckets, +4 numAlloc: four bytes per bucket),
+  // a bucket a zCArray of pairs (key, value) (+8 numInArray). HASH(key): the CRC32 of the four bytes of the key, without the
+  // sign bit. Returns the address of the pair, 0 when the key is not there.
+  auto htFind = [this,crcTable](int ptr, int key) -> ptr32_t {
+    const int32_t numAlloc = mem32.readInt(ptr32_t(ptr)+4);
+    const int32_t buckets  = numAlloc/4;
+    uint32_t c = 0xFFFFFFFF;
+    for(int i=0; i<4; ++i)
+      c = crcTable[(c ^ (uint32_t(key)>>(8*i))) & 0xFF] ^ (c >> 8);
+    const int32_t h = int32_t((c ^ 0xFFFFFFFF) & 0x7FFFFFFF);
+    if(buckets==0)
+      throw zenkit::DaedalusVmException {"vm: division by zero"};   // the mod of the scripts
+    const int32_t slot   = h % buckets;
+    const int32_t bucket = mem_readint(int(uint32_t(mem32.readInt(ptr32_t(ptr)))+4u*uint32_t(slot)));   // MEM_ReadIntArray
+    if(bucket==0)
+      return 0;
+    const int32_t n    = mem32.readInt(ptr32_t(bucket)+8)/2;
+    const ptr32_t data = ptr32_t(mem32.readInt(ptr32_t(bucket)));
+    for(int32_t i=0; i<n; ++i) {
+      // MEM_ArrayRead(bucket, 2*i): always inside the array here
+      if(mem_readint(int(data+8u*uint32_t(i)))==key)
+        return data+8u*uint32_t(i);
+      }
+    return 0;
+    };
+  if(htGet!=nullptr) {
+    vm.override_function("_HT_Get",[this,htFind](int ptr, int key) -> int32_t {
+      const ptr32_t at = htFind(ptr,key);
+      return at==0 ? 0 : mem_readint(int(at+4));
+      });
+    done += " _HT_Get";
+    if(check("_HT_HAS")!=nullptr) {
+      vm.override_function("_HT_Has",[htFind](int ptr, int key) -> int32_t {
+        return htFind(ptr,key)!=0 ? 1 : 0;
+        });
+      done += " _HT_Has";
+      }
+    // _HT_Insert(ptr, val, key): the pair at the end of its bucket and the count of the table + 1. Natively only when the bucket
+    // is there, the key is not in it (MEM_Error), the bucket has room for both (MEM_ArrayInsert grows it) and the table does
+    // not grow (_HT_Resize): all the other cases go to the bytecode before anything is written.
+    auto bucketOf = [this,crcTable](int ptr, int key) -> int32_t {
+      const int32_t buckets = mem32.readInt(ptr32_t(ptr)+4)/4;
+      if(buckets==0)
+        return 0;   // the bytecode says what is wrong
+      uint32_t c = 0xFFFFFFFF;
+      for(int i=0; i<4; ++i)
+        c = crcTable[(c ^ (uint32_t(key)>>(8*i))) & 0xFF] ^ (c >> 8);
+      const int32_t slot = int32_t((c ^ 0xFFFFFFFF) & 0x7FFFFFFF) % buckets;
+      return mem_readint(int(uint32_t(mem32.readInt(ptr32_t(ptr)))+4u*uint32_t(slot)));
+      };
+    if(check("_HT_INSERT")!=nullptr) {
+      vm.override_function_or_bytecode("_HT_Insert",[this,bucketOf](zenkit::DaedalusVm& vm) -> bool {
+        const int32_t key = vm.pop_int();
+        const int32_t val = vm.pop_int();
+        const int32_t ptr = vm.pop_int();
+        const int32_t bucket = ptr!=0 ? bucketOf(ptr,key) : 0;
+        if(bucket!=0) {
+          const uint32_t data     = uint32_t(mem32.readInt(ptr32_t(bucket)));
+          const int32_t  bAlloc   = mem32.readInt(ptr32_t(bucket)+4);
+          const int32_t  bNum     = mem32.readInt(ptr32_t(bucket)+8);
+          const int32_t  tAlloc   = mem32.readInt(ptr32_t(ptr)+4);
+          const int32_t  tNum     = mem32.readInt(ptr32_t(ptr)+8);
+          bool known = false;
+          for(int32_t i=0; i<bNum/2 && !known; ++i)
+            known = mem_readint(int(data+8u*uint32_t(i)))==key;
+          if(data!=0 && !known && bNum+2<=bAlloc && tAlloc!=tNum+1) {
+            mem_writeint(int(data+4u*uint32_t(bNum)),key);     // MEM_ArrayInsert(bucket, key)
+            mem_writeint(bucket+8,bNum+1);
+            mem_writeint(int(data+4u*uint32_t(bNum+1)),val);   // MEM_ArrayInsert(bucket, val)
+            mem_writeint(bucket+8,bNum+2);
+            mem_writeint(ptr+8,tNum+1);                        // arr.numInArray += 1
+            return true;
+            }
+          }
+        vm.push_int(ptr);
+        vm.push_int(val);
+        vm.push_int(key);
+        return false;
+        });
+      done += " _HT_Insert";
+      }
+    // _HT_Remove(ptr, key): the pair out of its bucket (MEM_ArrayRemoveIndex of the value, then of the key: the last elements
+    // go into the gaps) and the count of the table - 1. A key that is not there (MEM_Error) goes to the bytecode.
+    if(check("_HT_REMOVE")!=nullptr) {
+      vm.override_function_or_bytecode("_HT_Remove",[this,bucketOf](zenkit::DaedalusVm& vm) -> bool {
+        const int32_t key = vm.pop_int();
+        const int32_t ptr = vm.pop_int();
+        const int32_t bucket = ptr!=0 ? bucketOf(ptr,key) : 0;
+        if(bucket!=0) {
+          const uint32_t data = uint32_t(mem32.readInt(ptr32_t(bucket)));
+          const int32_t  bNum = mem32.readInt(ptr32_t(bucket)+8);
+          for(int32_t i=0; i<bNum/2; ++i) {
+            if(mem_readint(int(data+8u*uint32_t(i)))!=key)
+              continue;
+            auto removeIndex = [this,bucket,data](int32_t index) {
+              const int32_t n = mem32.readInt(ptr32_t(bucket)+8);
+              mem_writeint(bucket+8,n-1);
+              mem_writeint(int(data+4u*uint32_t(index)),mem_readint(int(data+4u*uint32_t(n-1))));
+              };
+            removeIndex(2*i+1);
+            removeIndex(2*i);
+            mem_writeint(ptr+8,mem32.readInt(ptr32_t(ptr)+8)-1);
+            return true;
+            }
+          }
+        vm.push_int(ptr);
+        vm.push_int(key);
+        return false;
+        });
+      done += " _HT_Remove";
+      }
+    // Hlp_IsValidHandle(h): HandlesPointer && _HT_Get(HandlesPointer, h)
+    auto* handles = vm.find_symbol_by_name("HANDLESPOINTER");
+    if(handles!=nullptr && handles->type()==zenkit::DaedalusDataType::INT && check("HLP_ISVALIDHANDLE")!=nullptr) {
+      vm.override_function("Hlp_IsValidHandle",[this,htFind,handles](int h) -> int32_t {
+        const int32_t table = handles->get_int();
+        if(table==0)
+          return 0;
+        const ptr32_t at = htFind(table,h);
+        return at!=0 && mem_readint(int(at+4))!=0 ? 1 : 0;
+        });
+      done += " Hlp_IsValidHandle";
+      }
+    }
+
+  // ASM(data, length): the bytes of the machine code that Ikarus writes for a call of the engine (CALL__thiscall and the
+  // others: ASM_Open, ASM_1..4, ASM_RunOnce), at ASMINT_Cursor
+  {
+    auto* cursor  = vm.find_symbol_by_name("ASMINT_CURSOR");
+    auto* currRun = vm.find_symbol_by_name("ASMINT_CURRRUN");
+    auto* length  = vm.find_symbol_by_name("ASMINT_LENGTH");
+    auto* open    = vm.find_symbol_by_name("ASM_OPEN");
+    auto* asmFn   = check("ASM");
+    auto  isInt   = [](const zenkit::DaedalusSymbol* s){ return s!=nullptr && s->type()==zenkit::DaedalusDataType::INT; };
+    if(asmFn!=nullptr && isInt(cursor) && isInt(currRun) && isInt(length) && open!=nullptr) {
+      const std::string overflow = literalFor(*asmFn,"MEM_ERROR");
+      vm.override_function("ASM",[this,cursor,currRun,length,open,overflow](int data, int len) {
+        if(currRun->get_int()==0)
+          vm.call_function<void>(open,0);
+        if(len + (cursor->get_int()-currRun->get_int()) > length->get_int()) {
+          memError(overflow);
+          return;
+          }
+        mem_writeint(cursor->get_int(),data);   // MEM_WriteInt
+        cursor->set_int(cursor->get_int()+len);
+        });
+      done += " ASM";
+      }
+  }
+
+  // List_End(list): the last node of a zCList (+4 next)
+  if(auto* listEnd = check("LIST_END"); listEnd!=nullptr) {
+    auto* errPtr = vm.find_symbol_by_name("_LIST_ERRPTR");
+    const std::string name = literalFor(*listEnd,"_LIST_ERRPTR");
+    if(errPtr!=nullptr) {
+      vm.override_function("List_End",[this,errPtr,name](int list) -> int32_t {
+        if(list==0) {
+          vm.call_function<void>(errPtr,std::string_view(name));
+          return 0;
+          }
+        ptr32_t node = ptr32_t(list);
+        for(;;) {
+          const ptr32_t next = ptr32_t(mem32.readInt(node+4));
+          if(next==0)
+            return int32_t(node);
+          node = next;
+          }
+        });
+      done += " List_End";
+      }
+  }
+
+  // get(h) / getPtr(h): the instance / the address of a handle of PermMem. get of a handle that is not valid gives the call
+  // to the bytecode (MEM_Error and the null instance of the scripts).
+  if(htGet!=nullptr) {
+    auto* handles = vm.find_symbol_by_name("HANDLESPOINTER");
+    const bool tableOk = handles!=nullptr && handles->type()==zenkit::DaedalusDataType::INT && check("HLP_ISVALIDHANDLE")!=nullptr;
+    auto handlePtr = [this,htFind,handles](int32_t h) -> int32_t {
+      const int32_t table = handles->get_int();
+      if(table==0)
+        return 0;
+      const ptr32_t at = htFind(table,h);
+      return at==0 ? 0 : mem_readint(int(at+4));
+      };
+    if(tableOk && check("GET")!=nullptr) {
+      vm.override_function_or_bytecode("GET",[this,handlePtr](zenkit::DaedalusVm& vm) -> bool {
+        const int32_t h = vm.pop_int();
+        if(const int32_t p = handlePtr(h); p!=0) {
+          vm.push_instance(mem_ptrtoinst(ptr32_t(p)));   // MEM_PtrToInst
+          return true;
+          }
+        vm.push_int(h);
+        return false;
+        });
+      done += " get";
+      }
+    if(tableOk && check("GETPTR")!=nullptr) {
+      vm.override_function("getPtr",[handlePtr](int h) -> int32_t {
+        return handlePtr(h);
+        });
+      done += " getPtr";
+      }
+  }
+
+  // MEM_ArrayInsert(zCArray, value): the value at the end when there is room; the first allocation and the growth (MEM_Alloc,
+  // MEM_Realloc) go to the bytecode
+  if(check("MEM_ARRAYINSERT")!=nullptr) {
+    vm.override_function_or_bytecode("MEM_ArrayInsert",[this](zenkit::DaedalusVm& vm) -> bool {
+      const int32_t value = vm.pop_int();
+      const int32_t arr   = vm.pop_int();
+      if(arr!=0) {
+        const int32_t data     = mem32.readInt(ptr32_t(arr));
+        const int32_t numAlloc = mem32.readInt(ptr32_t(arr)+4);
+        const int32_t num      = mem32.readInt(ptr32_t(arr)+8);
+        if(data!=0 && num<numAlloc) {
+          mem_writeint(int(uint32_t(data)+4u*uint32_t(num)),value);   // MEM_WriteIntArray
+          mem_writeint(arr+8,num+1);
+          return true;
+          }
+        }
+      vm.push_int(arr);
+      vm.push_int(value);
+      return false;
+      });
+    done += " MEM_ArrayInsert";
+    }
+  // MEM_ArrayRemoveIndex(zCArray, index): the last element goes into the gap; a null array or a bad index (MEM_Error) go to
+  // the bytecode
+  if(check("MEM_ARRAYREMOVEINDEX")!=nullptr) {
+    vm.override_function_or_bytecode("MEM_ArrayRemoveIndex",[this](zenkit::DaedalusVm& vm) -> bool {
+      const int32_t index = vm.pop_int();
+      const int32_t arr   = vm.pop_int();
+      if(arr!=0) {
+        const int32_t num = mem32.readInt(ptr32_t(arr)+8);
+        if(index>=0 && index<num) {
+          mem_writeint(arr+8,num-1);
+          const uint32_t data = uint32_t(mem32.readInt(ptr32_t(arr)));
+          mem_writeint(int(data+4u*uint32_t(index)),mem_readint(int(data+4u*uint32_t(num-1))));
+          return true;
+          }
+        }
+      vm.push_int(arr);
+      vm.push_int(index);
+      return false;
+      });
+    done += " MEM_ArrayRemoveIndex";
+    }
+
+  if(!done.empty())
+    Log::i("DMA: answered natively:",done);
   }

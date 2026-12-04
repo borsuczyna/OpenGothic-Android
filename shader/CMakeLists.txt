@@ -286,6 +286,8 @@ add_shader(copy_img.comp             copy_img.comp)
 add_shader(patch.comp                patch.comp)
 
 add_shader(ssao.comp                 ssao/ssao.comp)
+# phones: 16 samples instead of 32, the AO is made at half of the resolution there (Renderer::prepareSSAO)
+add_shader(ssao_lq.comp              ssao/ssao.comp -DSSAO_LQ)
 add_shader(ssao_blur.comp            ssao/ssao_blur.comp)
 
 # GPU-driven: HiZ

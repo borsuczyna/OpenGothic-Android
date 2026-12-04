@@ -70,6 +70,12 @@ class MainWindow : public Tempest::Window {
     void keyUpEvent     (Tempest::KeyEvent&   event) override;
 
     void focusEvent     (Tempest::FocusEvent&  event) override;
+#ifdef __ANDROID__
+    // the game in the background (a setting): the surface of Android goes away and another one comes back
+    void androidWindowLost();
+    bool androidWindowCheck();
+    uint64_t androidWindowGen = 0;
+#endif
 
     void paintFocus     (Tempest::Painter& p, const Focus& fc, const Tempest::Matrix4x4& vp);
     void paintFocus     (Tempest::Painter& p, Tempest::Rect rect);
@@ -95,6 +101,7 @@ class MainWindow : public Tempest::Window {
     void onVideo(std::string_view fname);
     void onStartLoading();
     void onWorldLoaded();
+    void onSessionEnding();
     void onSessionExit();
     void onBenchmarkFinished();
     void setGameImpl(std::unique_ptr<GameSession>&& w);
@@ -198,8 +205,10 @@ class MainWindow : public Tempest::Window {
 
     Tempest::Widget*          uiKeyUp=nullptr;
     ErrorScreen               errorScreen;
+    bool                      brokenArchivesShown = false;
     std::bitset<1100>         dmaKeysDown;
     Tempest::Point            dMouse;
+    int                       dWheel = 0;   // the wheel of a frame, for the scripts (LeGo Cursor)
     PlayerControl             player;
     uint64_t                  lastTick=0;
     uint64_t                  realTickDt=0;   // the step of the real time, the camera does not speed up

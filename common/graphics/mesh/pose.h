@@ -84,6 +84,8 @@ class Pose final {
     bool               isDefence(uint64_t tickCount) const;
     bool               isJumpBack(uint64_t tickCount) const;
     bool               isJumpAnim() const;
+    /// a transition of a jump that leaves the ground (T_STAND_2_JUMP, T_RUNL_2_JUMP...), not the landing of one (T_JUMP_2_STAND)
+    bool               isJumpStartAnim() const;
     bool               isFlyAnim() const;
     bool               isStanding() const;
     bool               isPrehit(uint64_t now) const;
@@ -99,6 +101,9 @@ class Pose final {
     uint16_t           comboLength() const;
 
     float              translateY() const { return trY; }
+    /// changes with every new skeleton (mkSkeleton, load) and is unique among all the poses: who has uploaded the bones of
+    /// a stamp needs not upload them again (MeshObjects::Mesh::setPose)
+    uint64_t           skeletonStamp() const { return trStamp; }
     auto               rootNode() const -> const Tempest::Matrix4x4;
     auto               rootBone() const -> const Tempest::Matrix4x4;
     auto               bone(size_t id) const -> const Tempest::Matrix4x4&;
@@ -187,5 +192,6 @@ class Pose final {
     zenkit::AnimationSample         base      [Resources::MAX_NUM_SKELETAL_NODES] = {};
     zenkit::AnimationSample         prev      [Resources::MAX_NUM_SKELETAL_NODES] = {};
     Tempest::Matrix4x4              tr        [Resources::MAX_NUM_SKELETAL_NODES] = {};
+    uint64_t                        trStamp = 0;
     Tempest::Matrix4x4              pos;
   };

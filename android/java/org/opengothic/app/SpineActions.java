@@ -126,6 +126,9 @@ final class SpineActions {
                     s.title + " wymaga " + s.library + " i nie działa w OpenGothic. Usunięto.");
         else if (s.error != null)
             text = s.title + ": " + s.error;
+        else if (s.done && s.check && s.uses != null && !s.uses.isEmpty())
+            text = Texts.t(s.title + ": the scripts use " + s.uses + ": OpenGothic emulates them only in part, the mod may not work to the end. If something breaks, send the log.",
+                    s.title + ": skrypty używają " + SpineStore.libraryPl(s.uses) + ": OpenGothic obsługuje je tylko częściowo, mod może nie działać do końca. Jeśli coś się zepsuje, wyślij log.");
         else if (s.done && s.check)
             text = Texts.t(s.title + ": no Ikarus or LeGo in the scripts. It can be downloaded.",
                     s.title + ": brak Ikarusa i LeGo w skryptach. Można pobierać.");
@@ -170,9 +173,7 @@ final class SpineActions {
         try {
             // the files of the mod go to the folder of the game until the game is over
             SpineActivation.activate(store.root, rootOf(a, external, game), mod);
-            try (OutputStream out = new FileOutputStream(new File(external, "game.txt"))) {
-                out.write((GameRoots.gameTxt(a, GAME_FOLDERS[game]) + "\n" + mod.ini + "\n").getBytes(StandardCharsets.UTF_8));
-            }
+            GameRoots.writeGameTxt(external, GameRoots.gameTxt(a, GAME_FOLDERS[game]), mod.ini, WorkDir.choose(a));
         } catch (IOException e) {
             SpineActivation.restore(store.root);
             new AlertDialog.Builder(a).setMessage(e.getMessage()).setPositiveButton("OK", null).show();

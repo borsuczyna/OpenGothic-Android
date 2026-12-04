@@ -275,10 +275,22 @@ final class SefarisInstaller {
                 throw new IOException(Texts.t(
                         "This archive holds only an installer for Windows (.exe). It cannot be opened on the phone: run it on a computer and choose the folder it made.",
                         "To archiwum zawiera tylko instalator dla Windows (.exe). Nie otworzy się na telefonie: uruchom go na komputerze i wskaż folder, który utworzył."));
+            if (mod.ini.isEmpty() && stats.installers > 0 && !hasGameFiles(mod.files))
+                throw new IOException(Texts.t(
+                        "This archive holds an installer for Windows (.exe with its .bin files). It cannot be opened on the phone: run it on a computer and choose the folder it made.",
+                        "To archiwum zawiera instalator dla Windows (.exe z plikami .bin). Nie otworzy się na telefonie: uruchom go na komputerze i wskaż folder, który utworzył."));
+            if (mod.ini.isEmpty()) {
+                // a patch of the game (volumes of Data, files of _work): it starts over the game with an ini written for it
+                mod.ini = SpineStore.patchIni(dir, mod);
+            }
+            if (mod.ini.isEmpty() && hasGameFiles(mod.files))
+                throw new IOException(Texts.t(
+                        "This archive holds only volumes .mod without an ini file: it is an add-on of another mod (a dubbing, the scripts). Install the mod itself first.",
+                        "To archiwum ma tylko archiwa .mod bez pliku ini: to dodatek do innego moda (dubbing, skrypty). Zainstaluj najpierw sam mod."));
             if (mod.ini.isEmpty())
                 throw new IOException(Texts.t(
-                        "There is no ini file in System/ of this mod. It is a patch for the game that needs Union, OpenGothic cannot start it.",
-                        "Ten mod nie ma pliku ini w System/. To łatka do gry wymagająca Union, OpenGothic jej nie uruchomi."));
+                        "This mod has neither an ini file in System/ nor files of the game (Data/*.vdf, *.mod, _work/): there is nothing to start.",
+                        "Ten mod nie ma ani pliku ini w System/, ani plików gry (Data/*.vdf, *.mod, _work/): nie ma czego uruchomić."));
             for (String f : mod.files)
                 mod.size += new File(dir, f).length();
             store.write(mod);
@@ -293,6 +305,16 @@ final class SefarisInstaller {
             SpineStore.delete(dir);
             throw e;
         }
+    }
+
+    /** The mod has files that the game loads: the volumes of Data, the files of _work. */
+    private static boolean hasGameFiles(List<String> files) {
+        for (String f : files) {
+            String low = f.toLowerCase(Locale.ROOT);
+            if ((low.startsWith("data/") && (low.endsWith(".vdf") || low.endsWith(".mod"))) || low.startsWith("_work/data/"))
+                return true;
+        }
+        return false;
     }
 
     private static String noSpace() {
@@ -454,6 +476,12 @@ final class SefarisInstaller {
      */
     private static void locateRoot(File dir) throws IOException {
         File root = findRoot(dir);
+        if (root == null) {
+            // a mod packed flat (WastelandMod2_PL: Wasteland.ini, Wasteland.mod, Readme.txt in one folder): it is put in the order of
+            // the game, the ini to System/ and the volumes to Data/ModVDF/, and found again
+            arrangeFlat(dir);
+            root = findRoot(dir);
+        }
         if (root == null || root.equals(dir))
             return;
         File moved = new File(dir.getParentFile(), dir.getName() + ".root");
@@ -463,6 +491,44 @@ final class SefarisInstaller {
         SpineStore.delete(dir);
         if (!moved.renameTo(dir))
             throw new IOException("Cannot move the folder of the mod");
+    }
+
+    /** The nearest folder with an ini of a mod and a volume (.mod, .vdf) next to it, a few levels down at most. */
+    private static void arrangeFlat(File dir) throws IOException {
+        List<File> level = new ArrayList<>();
+        level.add(dir);
+        for (int depth = 0; depth < 5 && !level.isEmpty(); ++depth) {
+            List<File> next = new ArrayList<>();
+            for (File d : level) {
+                File[] kids = d.listFiles();
+                if (kids == null)
+                    continue;
+                java.util.Arrays.sort(kids);
+                List<File> inis = new ArrayList<>(), volumes = new ArrayList<>();
+                for (File k : kids) {
+                    String low = k.getName().toLowerCase(Locale.ROOT);
+                    if (k.isDirectory() && !k.getName().startsWith("."))
+                        next.add(k);
+                    else if (k.isFile() && low.endsWith(".ini") && !low.equals("gothic.ini") && !low.equals("gothicgame.ini"))
+                        inis.add(k);
+                    else if (k.isFile() && (low.endsWith(".mod") || low.endsWith(".vdf")))
+                        volumes.add(k);
+                }
+                if (inis.isEmpty() || volumes.isEmpty())
+                    continue;
+                File system = new File(d, "System"), data = new File(new File(d, "Data"), "ModVDF");
+                if ((!system.isDirectory() && !system.mkdirs()) || (!data.isDirectory() && !data.mkdirs()))
+                    throw new IOException("Cannot create the folders of the mod");
+                for (File f : inis)
+                    if (!f.renameTo(new File(system, f.getName())))
+                        throw new IOException("Cannot move " + f.getName());
+                for (File f : volumes)
+                    if (!f.renameTo(new File(data, f.getName())))
+                        throw new IOException("Cannot move " + f.getName());
+                return;
+            }
+            level = next;
+        }
     }
 
     /** The nearest folder (a few levels down at most) that has System with an ini file in it. */

@@ -188,19 +188,24 @@ void ModMenu::mobileTouch(float x, float y, int phase) {
   if(!active)
     return;
   if(phase==0) {
-    backend.mouseMove(x,y);
-    touchY = y;
+    backend.mouseMove(x,y);   // the window under the finger is the one that scrolls
+    touchY    = y;
+    startY    = y;
+    scrolling = false;
     return;
     }
   if(phase!=1)
     return;
 
-  // a finger that only trembles is a tap
-  const float dy = y-touchY;
-  if(std::abs(dy)<float(h())*0.01f)
+  // a finger that only trembles is a tap, then the content follows it by pixels
+  if(!scrolling) {
+    if(std::abs(y-startY)<float(h())*0.025f)
+      return;
+    scrolling = true;
+    touchY    = y;
     return;
-  backend.mouseMove(x,y);
-  backend.scrollByPixels(dy);
+    }
+  backend.scrollByPixels(y-touchY);
   touchY = y;
   update();
   }

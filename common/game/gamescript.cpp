@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 #include "game/compatibility/directmemory.h"
+#include "game/compatibility/gaplog.h"
 #include "game/definitions/spelldefinitions.h"
 #include "game/serialize.h"
 #include "utils/string_frm.h"
@@ -96,7 +97,9 @@ GameScript::GameScript(GameSession &owner)
     throw std::runtime_error("Cannot find script symbol SELF, OTHER, ITEM, VICTIM, or HERO! Cannot proceed!");
 
   vmLang = Gothic::inst().settingsGetI("GAME", "language");
+  Compatibility::GapLog::inst().setVm(&vm);
   vm.register_exception_handler([](zenkit::DaedalusVm& v, const zenkit::DaedalusScriptError& exc, const zenkit::DaedalusInstruction& instr) {
+    Compatibility::GapLog::inst().note(Compatibility::GapLog::Kind::ScriptError, 0, exc.what());
     const auto ret = zenkit::lenient_vm_exception_handler(v,exc,instr);
     // where the script was: the first times that every error happens, so a log is not drowned
     static std::unordered_map<std::string,int> seen;
@@ -159,6 +162,11 @@ int GameScript::dmaChangeAttribute(Npc& npc, int attribute, int change) {
 void GameScript::dmaKey(int key) {
   if(dma!=nullptr)
     dma->eventKey(key);
+  }
+
+void GameScript::dmaMouse(int& dx, int& dy, int& wheel, bool left, bool mid, bool right) {
+  if(dma!=nullptr)
+    dma->eventMouse(dx,dy,wheel,left,mid,right);
   }
 
 void GameScript::dmaKeyState(int key, bool down) {
@@ -274,6 +282,18 @@ bool GameScript::dmaCutsceneMenuBlocked() const {
   return dma!=nullptr && dma->cutsceneMenuBlocked();
   }
 
+bool GameScript::dmaConsoleCommand(std::string_view cmd, std::string& answer) {
+  return dma!=nullptr && dma->consoleCommand(cmd,answer);
+  }
+
+bool GameScript::dmaFocusNameColor(uint32_t& argb) {
+  return dma!=nullptr && dma->focusNameColor(argb);
+  }
+
+bool GameScript::dmaPlayerStatusShown() const {
+  return dma==nullptr || dma->playerStatusShown();
+  }
+
 bool GameScript::dmaCutsceneStatusHidden() const {
   return dma!=nullptr && dma->cutsceneStatusHidden();
   }
@@ -329,9 +349,19 @@ void GameScript::dmaCsCamera(bool trigger) {
     dma->eventCsCamera(trigger);
   }
 
+void GameScript::dmaEarthquake(bool trigger) {
+  if(dma!=nullptr)
+    dma->eventEarthquake(trigger);
+  }
+
 void GameScript::dmaStatusScreen(bool show) {
   if(dma!=nullptr)
     dma->eventStatusScreen(show);
+  }
+
+void GameScript::dmaApplySettings() {
+  if(dma!=nullptr)
+    dma->eventApplySettings();
   }
 
 auto GameScript::dmaTakeMenuTexts() -> std::vector<std::pair<std::string,std::string>> {
@@ -386,6 +416,8 @@ void GameScript::dmaFallDamage(Npc& npc) {
 
 GameScript::~GameScript() {
   Gothic::inst().onSettingsChanged.ubind(this,&GameScript::initSettings);
+  Compatibility::GapLog::inst().flush();
+  Compatibility::GapLog::inst().setVm(nullptr);
   }
 
 void GameScript::initCommon() {
@@ -1098,8 +1130,16 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
   // The ground under the point: a way-point stays a bit over the floor, so the ray of a shifted point, started 100 over the way-point,
   // can land on the top of a cupboard or of a table (Hilda in the farm house stood on the cupboard and could not go to her bed).
   float ground0 = pos0.y;
-  if(auto g = dyn.ray(pos0+Vec3(0,100,0), pos0+Vec3(0,-1000,0)); g.hasCol)
+  if(auto g = dyn.ray(pos0+Vec3(0,100,0), pos0+Vec3(0,-1000,0)); g.hasCol) {
     ground0 = g.v.y;
+    // the point is under the top of a table (Aske on the ship, the point of his bow-making is under the workbench): the ray from 100 over
+    // the point lands on the top over it, the level of the point is the floor under the point itself
+    if(g.v.y>pos0.y+5.f) {
+      auto f = dyn.ray(pos0+Vec3(0,20,0), pos0+Vec3(0,-1000,0));
+      if(f.hasCol && f.v.y<=pos0.y+20.f && pos0.y-f.v.y<150.f)
+        ground0 = f.v.y;
+      }
+    }
 
   // the first pass stays on the level of the point, the second one takes any ground
   for(int pass = 0; pass<2; ++pass) {
@@ -1119,6 +1159,9 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
           continue; // two npc at the same way-point: the shifted one ended up inside of a pillar (Oric, OC hall)
         npc.setPosition(p);
         if(!npc.hasCollision()) {
+          if(pass>0)
+            Log::i("[",npc.displayName(),"] has no free place at the level of its point (",int(pos0.x)," ",int(pos0.y)," ",int(pos0.z),
+                   ", ground ",int(ground0),"), it stands at ",int(p.x)," ",int(p.y)," ",int(p.z));
           npc.updateTransform();
           return;
           }
@@ -1324,7 +1367,31 @@ void GameScript::exec(const GameScript::DlgChoice &dlg, Npc& player, Npc& npc) {
         ++i;
       }
     }
-  vm.call_function(vm.find_symbol_by_index(dlg.scriptFn));
+  auto* fn = vm.find_symbol_by_index(dlg.scriptFn);
+  if(fn==nullptr || fn->type()!=zenkit::DaedalusDataType::FUNCTION) {
+    vm.call_function(fn);   // throws with the reason
+    return;
+    }
+  // The engine calls the function of a choice without arguments. CoM adds choices whose function has a parameter
+  // (RESERVED_FUNC_INT_PAR_INT1_56(int), the trophies of Markus): the original parser pops its empty stack and the
+  // parameter is 0, ZenKit would refuse the call ("not enough arguments") and the dialog would break.
+  auto params = vm.find_parameters_for_function(fn);
+  if(params.empty()) {
+    vm.call_function(fn);
+    return;
+    }
+  for(auto& p:params) {
+    switch(p.type()) {
+      case zenkit::DaedalusDataType::FLOAT:    vm.push_float(0.f);       break;
+      case zenkit::DaedalusDataType::STRING:   vm.push_string("");       break;
+      case zenkit::DaedalusDataType::INSTANCE: vm.push_instance(nullptr); break;
+      default:                                 vm.push_int(0);           break;
+      }
+    }
+  Log::d("the choice ",fn->name()," has ",params.size()," parameter(s): it is called with 0 as the original engine does");
+  vm.unsafe_call(fn);
+  if(fn->has_return())
+    (void)vm.pop_int();   // the value of a choice is not used
   }
 
 void GameScript::printCannotUseError(Npc& npc, int32_t atr, int32_t nValue) {
@@ -1886,10 +1953,11 @@ bool GameScript::searchScheme(std::string_view sc, std::string_view listName) {
 zenkit::DaedalusVm GameScript::createVm(Gothic& gothic) {
   auto lang   = gothic.settingsGetI("GAME", "language");
   auto script = gothic.loadScript(gothic.defaultGameDatFile(), ScriptLang(lang));
-  auto exef   = zenkit::DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS;
-  if(DirectMemory::isRequired(script)) {
-    exef |= zenkit::DaedalusVmExecutionFlag::IGNORE_CONST_SPECIFIER;
-    }
+  // The engine of Gothic does not stop a script that writes into a const: the mods that are compiled with other compilers do it
+  // (Golden Gate 2: "illegal mutable access of const symbol _" 1366 times in one game, each one ended the function of the script).
+  // Before only for Ikarus (DirectMemory::isRequired); the scripts of the games never write into a const, nothing changes for them.
+  const uint8_t exef = zenkit::DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS |
+                       zenkit::DaedalusVmExecutionFlag::IGNORE_CONST_SPECIFIER;
   return zenkit::DaedalusVm(std::move(script), exef);
   }
 
@@ -3975,8 +4043,10 @@ int GameScript::hlp_random(int bound) {
   return int32_t(randGen() % mod);
   }
 
-bool GameScript::hlp_isvalidnpc(std::shared_ptr<zenkit::INpc> npcRef) {
-  auto self = findNpc(npcRef);
+// Any instance can be asked (the original engine checks the class of the object): Ikarus gives a pointer that is not a
+// character as an instance of the memory (ClearSlowdownSpell: Hlp_IsValidNpc(_^(Npc_FindByID(id)))), that is not a character
+bool GameScript::hlp_isvalidnpc(std::shared_ptr<zenkit::DaedalusInstance> npcRef) {
+  auto self = findNpc(std::dynamic_pointer_cast<zenkit::INpc>(npcRef));
   return self != nullptr;
   }
 
@@ -3990,8 +4060,8 @@ bool GameScript::hlp_isitem(std::shared_ptr<zenkit::IItem> itemRef, int instance
     }
   }
 
-bool GameScript::hlp_isvaliditem(std::shared_ptr<zenkit::IItem> itemRef) {
-  auto item = findItem(itemRef.get());
+bool GameScript::hlp_isvaliditem(std::shared_ptr<zenkit::DaedalusInstance> itemRef) {
+  auto item = findItem(dynamic_cast<zenkit::IItem*>(itemRef.get()));
   return item!=nullptr;
   }
 

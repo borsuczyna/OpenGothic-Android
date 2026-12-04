@@ -33,7 +33,13 @@
 #include "utils/gthfont.h"
 
 #include "gothic.h"
+#include "commandline.h"
 #include "utils/string_frm.h"
+
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <functional>
 
 #include <dmusic.h>
 #include <cstdlib>
@@ -129,22 +135,241 @@ void Resources::mountWork(const std::filesystem::path& path) {
   inst->gothicAssets.mount_host(path, "/_work", zenkit::VfsOverwriteBehavior::NONE);
   }
 
+/// CoM: a download of Steam can bring the volumes of two languages (KM_ScriptsPL.mod and the Russian ones): all of them were loaded
+/// and the newer one won, the game started in Russian after Polish had been chosen. One language is kept: the one of
+/// opengothic-language.txt in the folder of the game (the launcher writes the choice there), else Polish, English, the first one.
+/// The voices stay in the chosen language when it has them, else in another one (the Polish voice pack under English texts).
+void Resources::keepOneLanguage(std::vector<Archive>& archives) {
+  static const std::pair<const char*,const char*> names[] = {
+    {"polish","PL"}, {"english","EN"}, {"german","DE"}, {"russian","RU"}, {"czech","CZ"}, {"czech","CS"},
+    {"french","FR"}, {"spanish","ES"}, {"italian","IT"}, {"ukrainian","UA"}, {"hungarian","HU"},
+    };
+  struct Vol {
+    size_t      at = 0;
+    std::string rest, code;
+    bool        speech = false;
+    };
+  auto upperName = [](const Archive& a) {
+    auto name = TextCodec::toUtf8(a.name);
+    if(auto s = name.find_last_of("/\\"); s!=std::string::npos)
+      name = name.substr(s+1);
+    for(auto& c:name)
+      c = char(std::toupper(static_cast<unsigned char>(c)));
+    return name;
+    };
+
+  std::vector<Vol> cand;
+  for(size_t i=0; i<archives.size(); ++i) {
+    auto name = upperName(archives[i]);
+    if(name.rfind("KM_",0)!=0 || name.size()<10 || name.substr(name.size()-4)!=".MOD")
+      continue;
+    const auto stem = name.substr(0,name.size()-4);
+    const auto code = stem.substr(stem.size()-2);
+    bool known = false;
+    for(auto& n:names)
+      known |= (code==n.second);
+    if(!known)
+      continue;
+    Vol v;
+    v.at     = i;
+    v.rest   = stem.substr(0,stem.size()-2);
+    v.code   = code;
+    v.speech = v.rest.find("SPEECH")!=std::string::npos;
+    cand.push_back(std::move(v));
+    }
+
+  // a volume of a language: of the speech, the scripts, the texts, or one whose name is there in another language too
+  // (KM_Meshes.mod and KM_Textures.mod end with "ES" and are not Spanish)
+  std::vector<Vol> vols;
+  for(auto& v:cand) {
+    bool lang = v.speech || v.rest.find("SCRIPT")!=std::string::npos || v.rest.find("LOCALIZ")!=std::string::npos;
+    for(auto& o:cand)
+      lang |= (&o!=&v && o.rest==v.rest && o.code!=v.code);
+    if(lang)
+      vols.push_back(v);
+    }
+
+  std::set<std::string> codes, speechCodes;
+  for(auto& v:vols) {
+    codes.insert(v.code);
+    if(v.speech)
+      speechCodes.insert(v.code);
+    }
+  if(codes.size()<2)
+    return;
+
+  std::string chosen;
+  {
+  std::ifstream fin(std::filesystem::path(std::u16string(CommandLine::inst().rootPath())+u"opengothic-language.txt"));
+  std::getline(fin,chosen);
+  while(!chosen.empty() && (chosen.back()=='\r' || chosen.back()==' '))
+    chosen.pop_back();
+  }
+  std::string keep;
+  for(auto& n:names)
+    if(chosen==n.first && codes.count(n.second)) {
+      keep = n.second;
+      break;
+      }
+  if(keep.empty())
+    keep = codes.count("PL") ? "PL" : (codes.count("EN") ? "EN" : *codes.begin());
+  std::string keepSpeech = keep;
+  if(!speechCodes.empty() && !speechCodes.count(keep))
+    keepSpeech = speechCodes.count("PL") ? "PL" : *speechCodes.begin();
+
+  std::vector<bool> drop(archives.size(),false);
+  std::string dropped;
+  for(auto& v:vols) {
+    const bool stays = v.speech ? (v.code==keepSpeech) : (v.code==keep);
+    if(stays)
+      continue;
+    drop[v.at] = true;
+    dropped += (dropped.empty() ? "" : ", ") + upperName(archives[v.at]);
+    }
+  std::string present;
+  for(auto& c:codes)
+    present += (present.empty() ? "" : " ") + c;
+  Log::i("the volumes of the mod are in the languages ",present,": ",keep," is kept (",chosen.empty() ? std::string("no choice") : "chosen "+chosen,
+         ", the voices ",keepSpeech,"), not loaded: ",dropped);
+
+  std::vector<Archive> ret;
+  for(size_t i=0; i<archives.size(); ++i)
+    if(!drop[i])
+      ret.push_back(std::move(archives[i]));
+  archives = std::move(ret);
+  }
+
+std::vector<std::string> Resources::brokenArchives() {
+  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  return inst->broken;
+  }
+
+Resources::UnionParts Resources::unionParts() {
+  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  return inst->unionFound;
+  }
+
+static std::string upperAscii(std::string s) {
+  for(auto& c:s)
+    if(c>='a' && c<='z')
+      c = char(c-'a'+'A');
+  return s;
+  }
+
+/// one file of System/Autorun (of a volume or of the folder) by its kind: a plugin, a script of zParserExtender, a patch
+static void classifyAutorun(Resources::UnionParts& u, const std::string& rel, const std::string& where) {
+  const std::string up   = upperAscii(rel);
+  const auto        dot  = up.find_last_of('.');
+  const auto        ext  = dot==std::string::npos ? std::string() : up.substr(dot);
+  const auto        sl   = up.find_last_of('/');
+  const std::string base = up.substr(sl==std::string::npos ? 0 : sl+1, dot==std::string::npos ? std::string::npos : dot-(sl==std::string::npos ? 0 : sl+1));
+  if(ext==".DLL") {
+    // the libraries that the plugins load (bass of zBassMusic, UnionAPI) are not plugins of their own
+    if(base.rfind("BASS",0)==0 || base=="UNIONAPI")
+      return;
+    u.plugins.push_back(base + " (" + where + ")");
+    }
+  else if(ext==".D")
+    u.scripts.push_back(up + " (" + where + ")");
+  else if(ext==".PATCH")
+    u.patches.push_back(base + " (" + where + ")");
+  }
+
+void Resources::collectUnion(const std::string& where) {
+  // the archives are mounted one after another without overwriting: what is new under System/Autorun and Ninja/ came
+  // with this one (the same file in a later archive is not counted again)
+  std::function<void(const zenkit::VfsNode&, const std::string&)> walk;
+  walk = [&](const zenkit::VfsNode& n, const std::string& rel) {
+    for(auto& c:n.children()) {
+      const std::string path = rel.empty() ? c.name() : rel + "/" + c.name();
+      if(c.type()==zenkit::VfsNodeType::DIRECTORY) {
+        walk(c,path);
+        continue;
+        }
+      if(unionSeen.insert(upperAscii("AUTORUN/"+path)).second)
+        classifyAutorun(unionFound,path,where);
+      }
+    };
+  if(auto* autorun = gothicAssets.resolve("SYSTEM/AUTORUN"))
+    walk(*autorun,"");
+  if(auto* ninja = gothicAssets.resolve("NINJA")) {
+    for(auto& c:ninja->children())
+      if(c.type()==zenkit::VfsNodeType::DIRECTORY && unionSeen.insert(upperAscii("NINJA/"+c.name())).second)
+        unionFound.ninja.push_back(upperAscii(c.name()) + " (" + where + ")");
+    }
+  }
+
+void Resources::collectUnionHost() {
+  // the files of the folder of the game: System/Autorun of a mod (zGoldenGate2.dll, zBowRelaxFix.patch of Golden Gate 2),
+  // the .patch in System/ (Union.patch)
+  std::error_code ec;
+  const auto autorun = Gothic::nestedPath({u"System",u"Autorun"},Dir::FT_Dir);
+  if(!autorun.empty()) {
+    const std::filesystem::path root(autorun);
+    for(auto it = std::filesystem::recursive_directory_iterator(root,ec); !ec && it!=std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+      if(!it->is_regular_file(ec))
+        continue;
+      const auto rel = std::filesystem::relative(it->path(),root,ec).generic_u8string();
+      const std::string path(rel.begin(),rel.end());
+      if(unionSeen.insert(upperAscii("AUTORUN/"+path)).second)
+        classifyAutorun(unionFound,path,"System/Autorun");
+      }
+    }
+  ec.clear();
+  const auto system = Gothic::nestedPath({u"System"},Dir::FT_Dir);
+  if(!system.empty()) {
+    for(auto& e:std::filesystem::directory_iterator(std::filesystem::path(system),ec)) {
+      if(!e.is_regular_file(ec))
+        continue;
+      const auto name = e.path().filename().generic_u8string();
+      const std::string file(name.begin(),name.end());
+      if(upperAscii(file).size()>6 && upperAscii(file).ends_with(".PATCH"))
+        classifyAutorun(unionFound,file,"System");
+      }
+    }
+  }
+
+static void logUnionList(const char* what, const std::vector<std::string>& list) {
+  if(list.empty())
+    return;
+  std::string text;
+  for(size_t i=0; i<list.size() && i<40; ++i)
+    text += (i==0 ? "" : ", ") + list[i];
+  if(list.size()>40)
+    text += ", ...";
+  Log::i(what," (",list.size(),"): ",text);
+  }
+
 void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFilter) {
   std::vector<Archive> archives;
+  inst->broken.clear();
+  inst->unionFound = UnionParts();
+  inst->unionSeen.clear();
   inst->detectVdf(archives,Gothic::nestedPath({u"Data"},Dir::FT_Dir));
+  keepOneLanguage(archives);
 
   // Remove all mod files, that are not listed in modvdfs
   if(modFilter) {
     // NOTE: apparently in CoM there is no mods list declaration. In such case - assume all modes
+    // the names of the ini are compared without the case, as Windows does (Odyssee_PL.ini: "VDF=ODYSSEE.MOD" for
+    // Odyssee.mod), and as the whole name of the file (ODYSSEE.MOD is not XODYSSEE.MOD)
+    auto lower = [](char16_t c) { return (c>=u'A' && c<=u'Z') ? char16_t(c-u'A'+u'a') : (c==u'\\' ? u'/' : c); };
+    auto listed = [&](const Archive& a, std::u16string_view file_name) {
+      const std::u16string_view full_path = a.name;
+      if(file_name.empty() || file_name.size()>full_path.size())
+        return false;
+      const size_t at = full_path.size()-file_name.size();
+      if(at>0 && full_path[at-1]!=u'/' && full_path[at-1]!=u'\\')
+        return false;
+      for(size_t i=0; i<file_name.size(); ++i)
+        if(lower(full_path[at+i])!=lower(file_name[i]))
+          return false;
+      return true;
+      };
     archives.erase(std::remove_if(archives.begin(), archives.end(),
-                  [&modvdfs](const Archive& a){
+                  [&](const Archive& a){
                     return a.isMod && modvdfs.end() == std::find_if(modvdfs.begin(), modvdfs.end(),
-                          [&a](const std::u16string& modname) {
-                            const std::u16string_view& full_path = a.name;
-                            const std::u16string_view& file_name = modname;
-                            return (0 == full_path.compare(full_path.length() - file_name.length(),
-                                                           file_name.length(), file_name));
-                            });
+                          [&](const std::u16string& modname) { return listed(a,modname); });
                     }), archives.end());
     }
 
@@ -156,6 +381,21 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
            std::make_tuple(bIsMod,b.time,int(b.ord));
     });
 
+  {
+  // the archives in the order of their priority, for the logs of the phones: a download that brought two languages of a mod
+  // (KM_ScriptsPL.mod and KM_ScriptsRU.mod of CoM), a file that is missing or empty
+  std::string list;
+  for(auto& i:archives) {
+    auto name = TextCodec::toUtf8(i.name);
+    if(auto s = name.find_last_of("/\\"); s!=std::string::npos)
+      name = name.substr(s+1);
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(i.name,ec);
+    list += (list.empty() ? "" : ", ") + name + " " + std::to_string(ec ? 0 : size/(1024*1024)) + " MB";
+    }
+  Log::i("archives (",archives.size(),", the first one wins): ",list);
+  }
+
   for(auto& i:archives) {
     try {
 #ifdef __IOS__
@@ -166,14 +406,37 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
       // Archives are already sorted by mod priority and descending timestamp.
       // Keep that order: a newer vanilla VDF must not overwrite a mod's file.
       inst->gothicAssets.mount_disk(i.name, zenkit::VfsOverwriteBehavior::NONE);
+      auto name = TextCodec::toUtf8(i.name);
+      if(auto s = name.find_last_of("/\\"); s!=std::string::npos)
+        name = name.substr(s+1);
+      inst->collectUnion(name);
       }
     catch(const zenkit::VfsBrokenDiskError& err) {
       Log::e("unable to load archive: \"", TextCodec::toUtf8(i.name), "\", reason: ", err.what());
+      // a packed volume of Union (zNoFriendlyFire.vdf) is a known limit, not a damaged file
+      if(std::string_view(err.what()).find("compressed")==std::string_view::npos)
+        inst->broken.push_back(TextCodec::toUtf8(i.name));
       }
     catch(const std::exception& err) {
       Log::e("unable to load archive: \"", TextCodec::toUtf8(i.name), "\", reason: ", err.what());
+      inst->broken.push_back(TextCodec::toUtf8(i.name));
       }
     }
+
+  inst->collectUnionHost();
+  {
+  // the parts of Union and Ninja that the mod brings: OpenGothic does not run them (yet), the log of a player tells what
+  // the mod may miss and which plugins are worth doing (docs: the plan of the support of Union)
+  auto& u = inst->unionFound;
+  if(u.empty()) {
+    Log::i("Union: no plugins, scripts of zParserExtender, patches or Ninja");
+    } else {
+    logUnionList("Union: plugins of Windows, not run by OpenGothic",u.plugins);
+    logUnionList("Union: scripts of zParserExtender (System/Autorun), not run yet",u.scripts);
+    logUnionList("Union: patches of the engine (.patch), not applied",u.patches);
+    logUnionList("Ninja: script patches, not run",u.ninja);
+    }
+  }
 
   //for(auto& i:inst->gothicAssets.getKnownFiles())
   //  Log::i(i);
@@ -186,6 +449,7 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
 void Resources::unloadAll() {
   device().waitIdle();
 
+  std::lock_guard musicGuard(inst->musicSync);
   std::lock_guard<std::recursive_mutex> g(inst->sync);
   inst->gothicAssets = zenkit::Vfs();
   inst->texCache.clear();
@@ -278,6 +542,13 @@ const Sampler& Resources::shadowSampler() {
 void Resources::detectVdf(std::vector<Archive>& ret, const std::u16string &root) {
   Dir::scan(root,[this,&root,&ret](const std::u16string& vdf, Dir::FileType t){
     if(t==Dir::FT_File) {
+      // only the volumes, as the original: the DLLs and pictures of Data/$Templates$ of CoM were tried as archives, each one an error
+      auto ext = vdf.size()>=4 ? vdf.substr(vdf.size()-4) : std::u16string();
+      for(auto& c:ext)
+        if(c>=u'A' && c<=u'Z')
+          c = char16_t(c-u'A'+u'a');
+      if(ext!=u".vdf" && ext!=u".mod")
+        return;
       auto file = root + vdf;
       Archive ar;
       ar.name  = root+vdf;
@@ -519,8 +790,11 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
     FileExt::exchangeExt(name,"MMS","MMB");
 
     const auto* entry = Resources::vdfsIndex().find(name);
-    if(entry == nullptr)
-      throw std::runtime_error("failed to open resource: " + name);
+    if(entry == nullptr) {
+      // a missing head is a character without a head in Gothic, not a game that cannot be loaded (the exception ended the
+      // loading of the new game of Nostalgic Edition); implLoadMesh logs it as any missing mesh
+      return nullptr;
+      }
 
     zenkit::MorphMesh zmm;
     auto reader = entry->open_read();
@@ -548,7 +822,19 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
       mdhName = name;
     FileExt::assignExt(mdhName,"MDH");
 
-    if(const auto* entryMdh = Resources::vdfsIndex().find(mdhName)) {
+    const auto* entryMdh = Resources::vdfsIndex().find(mdhName);
+    if(entryMdh==nullptr) {
+      // the hierarchy of a model is named after the model, its mesh after the mesh (CoM: HumanS_Hay.mds is KM_STRAW.MDM with
+      // HUMANS_HAY.MDH, the hay that a character hides in)
+      auto byModel = std::string(name);
+      FileExt::assignExt(byModel,"MDH");
+      if(const auto* e = Resources::vdfsIndex().find(byModel)) {
+        entryMdh = e;
+        mdhName  = byModel;
+        }
+      }
+
+    if(entryMdh!=nullptr) {
       // Find a MDH hirarchy file and separate mesh
       zenkit::ModelHierarchy mdh;
       auto reader = entryMdh->open_read();
@@ -622,6 +908,19 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
 
   if(FileExt::hasExt(name,"TGA")) {
     Log::e("decals should be loaded by Resources::implDecalMesh instead");
+    }
+
+  // The original finds the class of a visual by its extension anywhere in the name (zCVisual::LoadVisual: zSTRING::Search
+  // of ".3DS") and the mesh by the name without its extension (zCProgMeshProto: zPATH::GetFilename + ".MRM"), so a typo
+  // after the extension still shows the mesh (CoM worlds: "KM_VOB_FLOWERS_08.3DSM", "NW_NATURE_WATERGRASS_02_100P.3DSS",
+  // the crates QA304_CHEST_* with "NW_HARBOUR_CRATE_01.3DS ")
+  if(!FileExt::hasExt(name,"3DS")) {
+    std::string up = name;
+    for(auto& c:up)
+      c = char(std::toupper(static_cast<unsigned char>(c)));
+    const size_t dot = name.rfind('.');
+    if(dot!=std::string::npos && dot>0 && up.find(".3DS")!=std::string::npos)
+      return implLoadMeshMain(name.substr(0,dot)+".3DS");
     }
 
   return nullptr;
@@ -749,10 +1048,18 @@ std::unique_ptr<Animation> Resources::implLoadAnimation(std::string name) {
   if(name.size()<4)
     return nullptr;
 
+  const std::string source = name;
   if(Gothic::inst().version().game==2)
     FileExt::exchangeExt(name,"MDS","MSB");
 
   const auto* entry = Resources::vdfsIndex().find(name);
+  if(entry == nullptr && source!=name) {
+    // no compiled MSB: the engine of Gothic II compiles the MDS of the mod at the start (Golden Gate 2: CHESTBIG_XARDAS.MDS is in
+    // GoldenGate2.mod, its MSB is not), ZenKit reads the source too
+    entry = Resources::vdfsIndex().find(source);
+    if(entry != nullptr)
+      name = source;
+    }
   if(entry == nullptr)
     return nullptr;
 
@@ -1031,12 +1338,12 @@ Tempest::Sound Resources::loadSoundBuffer(std::string_view name) {
   }
 
 Dx8::PatternList Resources::loadDxMusic(std::string_view name) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard guard(inst->musicSync);
   return inst->implLoadDxMusic(name);
   }
 
 DmSegment* Resources::loadMusicSegment(char const* name) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard guard(inst->musicSync);
   return inst->implLoadMusicSegment(name);
   }
 
@@ -1051,7 +1358,7 @@ const Resources::VobTree* Resources::loadVobBundle(std::string_view name) {
   }
 
 void Resources::resetRecycled(uint8_t fId) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycledId = fId;
   inst->recycled[fId].ssbo.clear();
   inst->recycled[fId].img.clear();
@@ -1064,42 +1371,42 @@ void Resources::resetRecycled(uint8_t fId) {
 void Resources::recycle(Tempest::DescriptorArray &&arr) {
   if(arr.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].arr.emplace_back(std::move(arr));
   }
 
 void Resources::recycle(Tempest::StorageBuffer&& ssbo) {
   if(ssbo.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].ssbo.emplace_back(std::move(ssbo));
   }
 
 void Resources::recycle(Tempest::StorageImage&& img) {
   if(img.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].img.emplace_back(std::move(img));
   }
 
 void Resources::recycle(Tempest::Attachment&& img) {
   if(img.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].att.emplace_back(std::move(img));
   }
 
 void Resources::recycle(Tempest::ZBuffer&& img) {
   if(img.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].zb.emplace_back(std::move(img));
   }
 
 void Resources::recycle(Tempest::AccelerationStructure&& rtas) {
   if(rtas.isEmpty())
     return;
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard g(inst->recycledSync);
   inst->recycled[inst->recycledId].rtas.emplace_back(std::move(rtas));
   }
 

@@ -9,6 +9,12 @@
 #include <filesystem>
 #endif
 
+#ifdef __WINDOWS__
+#include <windows.h>
+#include <shellapi.h>
+#include <cwchar>
+#endif
+
 #include <algorithm>
 #include <cctype>
 
@@ -90,6 +96,29 @@ static std::string detectModIni(const std::u16string& root) {
   }
 #endif
 
+static std::u16string u16Argv(const char** argv, int i) {
+#ifdef __WINDOWS__
+  // argv is in the system code page, the wide command line is not
+  int     wargc = 0;
+  LPWSTR* wargv = nullptr;
+  try {
+    wargv = CommandLineToArgvW(GetCommandLineW(),&wargc);
+    std::u16string ret;
+    if(wargv!=nullptr && i<wargc)
+      ret = std::u16string(reinterpret_cast<const char16_t*>(wargv[i]));
+    LocalFree(wargv);
+    return ret;
+    }
+  catch(...) {
+    if(wargv!=nullptr)
+      LocalFree(wargv);
+    throw;
+    }
+#else
+  return TextCodec::toUtf16(argv[i]);
+#endif
+  }
+
 CommandLine::CommandLine(int argc, const char** argv) {
   instance = this;
   if(argc<1)
@@ -110,7 +139,7 @@ CommandLine::CommandLine(int argc, const char** argv) {
     else if(arg=="-g") {
       ++i;
       if(i<argc)
-        gpath.assign(argv[i],argv[i]+std::strlen(argv[i]));
+        gpath = u16Argv(argv,i);
       }
     else if(arg=="-showerrors") {
       showErrors = true;
@@ -375,11 +404,16 @@ std::u16string CommandLine::nestedPath(const std::initializer_list<const char16_
 bool CommandLine::validateGothicPath() const {
   if(gpath.empty())
     return false;
-  if(!FileUtil::exists(gscript))
+  // Data holds the volumes of the game: without it there is no game. The scripts are read from the volumes first
+  // (Gothic::loadScript), _work/Data/Scripts/_compiled is only the fallback of the old installations: an installation copied
+  // in a ZIP loses its empty folders (CoM from a ZIP of a player, Android: a grey screen, "Invalid gothic path")
+  if(!FileUtil::exists(nestedPath({u"Data"},Dir::FT_Dir))) {
+    Log::e("Invalid gothic path: no Data folder");
     return false;
-  if(!FileUtil::exists(nestedPath({u"Data"},Dir::FT_Dir)))
-    return false;
+    }
   if(!FileUtil::exists(nestedPath({u"_work",u"Data"},Dir::FT_Dir)))
-    return false;
+    Log::i("the game has no _work/Data folder (the files of the volumes are used)");
+  else if(!FileUtil::exists(gscript))
+    Log::i("the game has no _work/Data/Scripts/_compiled folder (the scripts of the volumes are used)");
   return true;
   }

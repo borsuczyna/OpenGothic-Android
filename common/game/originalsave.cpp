@@ -29,6 +29,26 @@
 
 using namespace Tempest;
 
+/// The symbol of a name of the save is an instance of the class (C_ITEM, C_NPC). A save of the original game made with other scripts
+/// (another version, a patch, a mod of Union) names what is something else here: "Cannot init FLOATOINT: not an instance" stopped
+/// the whole import. Such a name is left out, the log tells which.
+static zenkit::DaedalusSymbol* instanceOf(zenkit::DaedalusVm& vm, std::string_view name, std::string_view cls) {
+  auto* sym = vm.find_symbol_by_name(name);
+  if(sym==nullptr)
+    return nullptr;
+  auto* c = sym;
+  for(int depth=0; c!=nullptr && depth<8 && c->type()!=zenkit::DaedalusDataType::CLASS; ++depth)
+    c = vm.find_symbol_by_index(c->parent());
+  if(sym->type()!=zenkit::DaedalusDataType::INSTANCE || c==nullptr || c->type()!=zenkit::DaedalusDataType::CLASS ||
+     (!cls.empty() && c->name()!=cls)) {
+    static std::set<std::string> told;
+    if(told.insert(std::string(name)).second)
+      Log::e("Original save: '",name,"' is not an instance of ",cls," in these scripts, it is left out");
+    return nullptr;
+    }
+  return sym;
+  }
+
 namespace {
 
 std::string lower(std::string s) {
@@ -100,7 +120,7 @@ void applyNpc(World& world, Npc& npc, const zenkit::VNpc& s) {
   // inventory
   std::map<size_t,size_t> counts;
   auto count = [&](std::string_view name, size_t n) {
-    if(auto* sym = vm.find_symbol_by_name(name))
+    if(auto* sym = instanceOf(vm,name,"C_ITEM"))
       counts[sym->index()] += n;
     };
   for(auto& pack:s.packed) {
@@ -132,7 +152,7 @@ void applyNpc(World& world, Npc& npc, const zenkit::VNpc& s) {
     npc.addItem(i.first,i.second);
 
   auto equip = [&](std::string_view name) {
-    auto* sym = vm.find_symbol_by_name(name);
+    auto* sym = instanceOf(vm,name,"C_ITEM");
     if(sym==nullptr)
       return;
     if(npc.itemCount(sym->index())==0)
@@ -165,7 +185,7 @@ void applyNpc(World& world, Npc& npc, const zenkit::VNpc& s) {
     const int key = s.item_short_keys[i];
     if(s.items[i]==nullptr || key<0 || key>=8)
       continue;
-    if(auto* sym = vm.find_symbol_by_name(s.items[i]->instance))
+    if(auto* sym = instanceOf(vm,s.items[i]->instance,"C_ITEM"))
       npc.useItem(sym->index(),uint8_t(3+key),true);
     }
 
@@ -319,7 +339,7 @@ void applyObjects(World& world, const zenkit::World& zw, ObjCounters& cnt) {
       auto& inv = best->inventory();
       inv.clear(world.script(),*best,true);
       for(auto& it:c.s_items)
-        if(it!=nullptr)
+        if(it!=nullptr && instanceOf(world.script().getVm(),it->instance,"C_ITEM")!=nullptr)
           inv.addItem(it->instance,size_t(std::max(1,it->s_amount)),world);
       ++cnt.containers;
       } else {
@@ -335,9 +355,10 @@ void applyObjects(World& world, const zenkit::World& zw, ObjCounters& cnt) {
     present.push_back(it);
   for(auto* src:items) {
     ++cnt.items;
-    const size_t cls = world.script().findSymbolIndex(src->instance);
-    if(cls==size_t(-1))
+    auto* isym = instanceOf(world.script().getVm(),src->instance,"C_ITEM");
+    if(isym==nullptr)
       continue;
+    const size_t cls = isym->index();
     const Tempest::Vec3 at(src->position.x,src->position.y,src->position.z);
     Item* best = nullptr;
     float dist = maxDist*maxDist;
@@ -457,7 +478,7 @@ const zenkit::VNpc* applyWorld(World& world, const Records& records, Counters& c
       heroSrc = r.get();
       continue;
       }
-    auto* sym = dvm.find_symbol_by_name(r->npc_instance);
+    auto* sym = instanceOf(dvm,r->npc_instance,"C_NPC");
     if(sym==nullptr) {
       ++cnt.unknown;
       continue;

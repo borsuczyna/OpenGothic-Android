@@ -16,6 +16,8 @@
 #include "game/inventory.h"
 #include "world/objects/npc.h"
 #include "world/world.h"
+
+#include <cctype>
 #include "gothic.h"
 
 using namespace Tempest;
@@ -259,6 +261,55 @@ void DirectMemory::memoryCallback(Compatibility::MobSlot& m, uint32_t index, std
   }
 
 /// The player looks at a character, an item or a mob: oCNpc.focus_vob is the pointer
+/// The name in the focus is printed (oCGame::UpdatePlayerStatus+0xA39): LeGo FocusNames sets the font color of the screen by
+/// the attitude of the character, OpenGothic prints the name in that color
+/// A command of the console that OpenGothic does not know (oCGame::ConsoleEvalFunc+0x3D58): LeGo ConsoleCommands looks for a
+/// command of the mod (CC_Register) that the text starts with, runs its function and writes its answer into the zSTRING of
+/// the answer (EAX). The engine passes the command in upper case, as the commands are registered.
+bool DirectMemory::consoleCommand(std::string_view cmd, std::string& answer) {
+  if(!hasHook(HookAdr::ConsoleEval))
+    return false;
+  const ptr32_t query  = mem32.alloc(sizeof(zString),"console command");
+  const ptr32_t result = mem32.alloc(sizeof(zString),"console answer");
+  bool ret = false;
+  if(query!=0 && result!=0) {
+    std::string upper(cmd);
+    for(auto& c:upper)
+      c = char(std::toupper(uint8_t(c)));
+    if(auto* q = mem32.deref<zString>(query); q!=nullptr && memAssignString(*q,upper)) {
+      HookRegs r;
+      r.eax = result;
+      r.args.resize(266);           // [esp+4] .. [esp+1064]
+      r.args[265] = int32_t(query); // [esp+1064]: the command (MEMINT_SwitchG1G2(684,1060)+4)
+      fireHook(HookAdr::ConsoleEval,r);
+      if(auto* a = mem32.deref<zString>(result)) {
+        memFromString(answer,*a);
+        ret = !answer.empty();
+        mem32.free(a->ptr);
+        }
+      }
+    if(auto* q = mem32.deref<zString>(query))
+      mem32.free(q->ptr);
+    }
+  mem32.free(query);
+  mem32.free(result);
+  return ret;
+  }
+
+bool DirectMemory::focusNameColor(uint32_t& argb) {
+  if(!hasHook(HookAdr::FocusName))
+    return false;
+  auto* screen = mem32.deref<zCView>(screenView);
+  if(screen==nullptr)
+    return false;
+  screen->FONTCOLOR = int32_t(0xFFFFFFFF);
+  HookRegs r;
+  r.ecx = screenView;
+  fireHook(HookAdr::FocusName,r);
+  argb = uint32_t(screen->FONTCOLOR);
+  return true;
+  }
+
 void DirectMemory::eventFocus(Npc& player, const Focus& focus) {
   int32_t ptr = 0;
   if(focus.npc!=nullptr)
@@ -359,6 +410,27 @@ void DirectMemory::eventMobCanOpen(Interactive& mob) {
   }
 
 /// A key is down or up: MEM_KeyPressed and MEM_KeyState of Ikarus read it
+/// The engine reads the mouse once a frame; the hook there (LeGo _Cursor_GetVal) moves the cursor of LeGo with it, sends its
+/// clicks to the buttons and, while the cursor is shown with Cursor_NoEngine, empties the state: the camera does not turn.
+void DirectMemory::eventMouse(int& dx, int& dy, int& wheel, bool left, bool mid, bool right) {
+  if(!hasHook(HookAdr::MouseState))
+    return;
+  mouseState.relX     = dx;
+  mouseState.relY     = dy;
+  mouseState.wheel    = wheel;
+  mouseState.keyLeft  = left  ? 0x80 : 0;
+  mouseState.keyMid   = mid   ? 0x80 : 0;
+  mouseState.keyRight = right ? 0x80 : 0;
+  // the sensitivity of the options of the game, as the engine has it for the mouse
+  const float speed = Gothic::settingsGetF("GAME","mouseSensitivity");
+  mouseSpeed[0] = mouseSpeed[1] = speed>0 ? speed : 0.5f;
+  HookRegs r;
+  fireHook(HookAdr::MouseState,r);
+  dx    = mouseState.relX;
+  dy    = mouseState.relY;
+  wheel = mouseState.wheel;
+  }
+
 void DirectMemory::eventKeyState(int key, bool down) {
   if(key>0 && size_t(key)<sizeof(keyEvents)) {
     if(down && keyEvents[key]==0)
@@ -414,6 +486,17 @@ void DirectMemory::eventStatusScreen(bool show) {
   fireHook(adr,r);
   }
 
+/// The main menu is closed in the game: the original calls CGameManager::ApplySomeSettings, the hooks of its beginning and
+/// of its end read the options of the mod again (CoM: APPLYGOTHIC1MODESETTINGS, SIGHTSCALING, LODSETTING, AMBIENTVOBS)
+void DirectMemory::eventApplySettings() {
+  for(const uint32_t adr:{HookAdr::ApplySomeSettings,HookAdr::ApplySomeSettingsEnd}) {
+    if(!hasHook(adr))
+      continue;
+    HookRegs r;
+    fireHook(adr,r);
+    }
+  }
+
 auto DirectMemory::takeMenuTexts() -> std::vector<std::pair<std::string,std::string>> {
   auto ret = std::move(menuTexts);
   menuTexts.clear();
@@ -429,6 +512,21 @@ void DirectMemory::eventCsCamera(bool trigger) {
     csCamera = mem32.alloc(512,"zCCSCamera");
   HookRegs r;
   r.eax = csCamera;
+  fireHook(adr,r);
+  }
+
+/// An earthquake vob starts or stops (zCEarthquake::OnTrigger and OnUntrigger). The scripts of Spine vibrate the gamepad
+/// there (Spine_Earthquake_Trigger); the vob and the vobs of the event are not read by them and stay empty.
+void DirectMemory::eventEarthquake(bool trigger) {
+  const uint32_t adr = trigger ? HookAdr::EarthquakeTrigger : HookAdr::EarthquakeUntrigger;
+  if(!hasHook(adr))
+    return;
+  if(earthquake==0)
+    earthquake = mem32.alloc(0x134,"zCEarthquake");
+  HookRegs r;
+  r.ecx = earthquake;
+  r.args.push_back(0);
+  r.args.push_back(0);
   fireHook(adr,r);
   }
 
@@ -847,7 +945,15 @@ void DirectMemory::setupQuiverFunctions() {
     auto f = vm.find_symbol_by_name(name);
     if(f==nullptr || f->type()!=zenkit::DaedalusDataType::FUNCTION)
       return;
-    vm.override_function(name,hook);
+    try {
+      vm.override_function(name,hook);
+      }
+    catch(const std::exception& e) {
+      // the function of the same name is another one in this mod (Xeres' Return, Odyssee: oCNpc_RemoveFromSlot of their Ikarus
+      // returns nothing, the one of CoM an int): the hook is for CoM, the function of the mod stays; the exception ended the
+      // start of a new game ("loading error: external OCNPC_REMOVEFROMSLOT has illegal return type")
+      Log::i("DMA: ",name," is not the function of CoM here, it is left to the scripts (",e.what(),")");
+      }
     };
 
   auto npcOf = [](const std::shared_ptr<zenkit::INpc>& ref) -> Npc* {
@@ -1055,6 +1161,12 @@ void DirectMemory::tickQuivers() {
 auto DirectMemory::triaRedirect(Npc* npc) -> Npc* {
   if(triaCurrent==nullptr || npc==nullptr || npc!=triaOriginal)
     return npc;
+  // after TRIA_Finish the self of the script is the original speaker again (LeGo swaps it back with _TRIA_Finish before the queued
+  // commands run): "Idę z Fabio" in Q102 ends with TRIA_Next(Jorn), and AI_Function(self, Q102_ChangeRoutine), AI_StopProcessInfos(self)
+  // and AI_Function(self, the unlock of the cameras) went to the queue of Jorn and were lost, the camera of the trialog stayed on and the
+  // player could not move
+  if(triaFinishing)
+    return npc;
   auto* running = vm.find_symbol_by_name("TRIA_RUNNING");
   if(running==nullptr || running->get_int()==0)
     return npc;
@@ -1071,7 +1183,15 @@ void DirectMemory::setupTrialogFunctions() {
     auto f = vm.find_symbol_by_name(name);
     if(f==nullptr || f->type()!=zenkit::DaedalusDataType::FUNCTION)
       return;
-    vm.override_function(name,hook);
+    try {
+      vm.override_function(name,hook);
+      }
+    catch(const std::exception& e) {
+      // the function of the same name is another one in this mod (Xeres' Return, Odyssee: oCNpc_RemoveFromSlot of their Ikarus
+      // returns nothing, the one of CoM an int): the hook is for CoM, the function of the mod stays; the exception ended the
+      // start of a new game ("loading error: external OCNPC_REMOVEFROMSLOT has illegal return type")
+      Log::i("DMA: ",name," is not the function of CoM here, it is left to the scripts (",e.what(),")");
+      }
     };
   if(vm.find_symbol_by_name("TRIA_NEXT")==nullptr)
     return;

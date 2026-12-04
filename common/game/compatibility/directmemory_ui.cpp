@@ -239,9 +239,14 @@ void DirectMemory::setupUiFunctions() {
       renderedViews.push_back(ptr);
     });
 
-  cpu.register_thiscall(ZCVIEW__SETFONTCOLOR,[this](ptr32_t ptr, int color) {
-    if(auto* view = mem32.deref<zCView>(ptr))
-      view->FONTCOLOR = color;
+  // zCView::SetFontColor(zCOLOR const&): the argument is the address of the color (CALL_PtrParam, _@(color))
+  cpu.register_thiscall(ZCVIEW__SETFONTCOLOR,[this](ptr32_t ptr, ptr32_t pcolor) {
+    auto* view  = mem32.deref<zCView>(ptr);
+    auto* color = mem32.deref<const int32_t>(pcolor);
+    if(view!=nullptr && color!=nullptr)
+      view->FONTCOLOR = *color;
+    else if(logBudget("setfontcolor",4))
+      Log::e("DMA: zCView::SetFontColor: no view at ",ptr," or no color at ",pcolor);
     });
 
   cpu.register_stdcall(ZCTEXTURE__LOAD,[this](std::string img, int /*flags*/) -> ptr32_t {

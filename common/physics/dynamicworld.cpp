@@ -46,6 +46,7 @@ static DynamicWorld::RayLandResult toResult(btCollisionWorld::ClosestRayResultCa
   ret.v      = CollisionWorld::toCentimeters(cb.m_hitPointWorld);
   ret.mat    = matId;
   ret.sector = sector;
+  ret.object = (colCat==DynamicWorld::C_Object);
   if(cb.m_collisionObject->getUserIndex2()==DynamicWorld::P_Editor) {
     ret.uptr = cb.m_collisionObject->getUserPointer();
     }
@@ -1400,12 +1401,17 @@ void DynamicWorld::Item::setObjMatrix(const Tempest::Matrix4x4 &m) {
   }
 
 void DynamicWorld::Item::setItem(::Item* it) {
+  if(obj==nullptr)
+    return;
   assert(obj->getUserIndex()==DynamicWorld::C_Item);
   obj->setUserPointer(it);
   obj->setUserIndex2(P_Item);
   }
 
 void DynamicWorld::Item::setInteractive(Interactive* it) {
+  // a part of the mesh of a mobsi without a collision shape (empty or degenerate): the crash at the load of a world (si_addr 0x118)
+  if(obj==nullptr)
+    return;
   assert(obj->getUserIndex()==DynamicWorld::C_Object);
   obj->setUserPointer(it);
   obj->setUserIndex2(P_Interactive);

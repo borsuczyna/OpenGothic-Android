@@ -9,17 +9,25 @@
 #include "skeleton.h"
 #include "animmath.h"
 
+#include <atomic>
 #include <cmath>
 #include <algorithm>
 #include <stdexcept>
 
 using namespace Tempest;
 
+// the stamps of the skeletons (Pose::skeletonStamp): the skeletons are made in the workers at the same time
+static std::atomic<uint64_t> nextSkeletonStamp{1};
+static uint64_t newSkeletonStamp() { return nextSkeletonStamp.fetch_add(1,std::memory_order_relaxed); }
+
 Pose::Pose() {
   lay.reserve(4);
   }
 
 uint64_t Pose::modelTime(uint64_t worldTime) const {
+  // nearly every model has its time as the world (no time.slw): asked many times a frame for every character
+  if(modelClock.empty())
+    return worldTime;
   auto it = std::upper_bound(modelClock.begin(),modelClock.end(),worldTime,
                             [](uint64_t time, const ClockSegment& s) { return time<s.world; });
   if(it==modelClock.begin())
@@ -39,6 +47,8 @@ uint64_t Pose::worldDuration(uint64_t duration) const {
   }
 
 void Pose::setTimeScale(float scale, uint64_t worldTime) {
+  if(scale==1.f && modelClock.empty())
+    return;   // the normal time, as every frame for every character
   if(!std::isfinite(scale) || scale<=0.f || scale>1000.f)
     return;
   const float previous = modelClock.empty() ? 1.f : modelClock.back().scale;
@@ -194,6 +204,7 @@ void Pose::load(Serialize &fin, const AnimationSolver& solver) {
     prev[i]       = prevLd[i];
     tr[i]         = trLd[i];
     }
+  trStamp = newSkeletonStamp();
   }
 
 void Pose::setFlags(Pose::Flags f) {
@@ -584,6 +595,7 @@ void Pose::mkSkeleton(const Tempest::Matrix4x4& mt) {
   if(skeleton->ordered)
     implMkSkeleton(m); else
     implMkSkeleton(m,size_t(-1));
+  trStamp = newSkeletonStamp();
   }
 
 void Pose::implMkSkeleton(const Matrix4x4 &mt) {
@@ -807,6 +819,20 @@ bool Pose::isJumpBack(uint64_t tickCount) const {
 bool Pose::isJumpAnim() const {
   for(auto& i:lay) {
     if(i.bs!=BS_JUMP || i.seq->animCls!=Animation::Transition)
+      continue;
+    return true;
+    }
+  return false;
+  }
+
+bool Pose::isJumpStartAnim() const {
+  for(auto& i:lay) {
+    if(i.bs!=BS_JUMP || i.seq->animCls!=Animation::Transition)
+      continue;
+    // "T_JUMP_2_STAND", "T_JUMPUP_2_STAND": the part before "_2_" is a jump, the animation lands
+    const std::string_view name = i.seq->name;
+    const size_t           to   = name.find("_2_");
+    if(to!=std::string_view::npos && name.substr(0,to).find("JUMP")!=std::string_view::npos)
       continue;
     return true;
     }

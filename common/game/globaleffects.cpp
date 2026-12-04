@@ -130,10 +130,17 @@ void GlobalEffects::morph(Tempest::Matrix4x4& proj) {
 void GlobalEffects::shake(Vec3& origin) {
   for(auto& pi:quakeEff) {
     auto& i = *pi;
+    if(i.local) {
+      auto pl = owner.player();
+      if(pl==nullptr || (pl->position()-i.pos).length()>i.radius)
+        continue;
+      }
 
     uint64_t time = owner.tickCount()-i.timeStart;
-    if(i.tLast+uint64_t(10) >= time)
+    if(i.tLast+uint64_t(10) >= time) {
+      origin = i.last; // a new offset every 10 ms, the frames between keep it (it was 0: the camera jumped back)
       continue;
+      }
     i.tLast = time;
 
     Vec3 off;
@@ -183,6 +190,21 @@ GlobalFx GlobalEffects::startEffect(std::string_view what, uint64_t len, const s
   eff.timeStart = owner.tickCount();
   eff.timeLen   = len==0 ? uint64_t(-1) : len;
   return ret;
+  }
+
+GlobalFx GlobalEffects::startQuake(const Vec3& pos, float radius, uint64_t len, const Vec3& amplitude) {
+  Quake q;
+  q.local     = true;
+  q.pos       = pos;
+  q.radius    = radius;
+  q.off       = amplitude;
+  // the curve of the strength: one wave over the whole earthquake, 5 seconds when it lasts until it is untriggered
+  q.timeLoop  = len==0 ? 5000 : len;
+  q.timeStart = owner.tickCount();
+  q.timeLen   = len==0 ? uint64_t(-1) : len;
+  q.timeUntil = len==0 ? uint64_t(-1) : owner.tickCount()+len;
+  quakeEff.emplace_back(std::make_shared<Quake>(q));
+  return GlobalFx(quakeEff.back());
   }
 
 void GlobalEffects::stopEffect(const VisualFx& vfx) {

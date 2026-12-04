@@ -23,7 +23,12 @@ MoveTrigger::MoveTrigger(Vob* parent, World& world, const zenkit::VMover& mover,
   sfxMoving       = mover.sfx_transitioning;
   visualName      = mover.visual->name;
 
-  if(mover.cd_dynamic || mover.cd_static) {
+  // a particle effect or a decal has no mesh to collide with (CoM: the movers EXPLOSION01/02 with FIRE_MEDIUM.pfx)
+  const auto visType = mover.visual!=nullptr ? mover.visual->type : zenkit::VisualType::UNKNOWN;
+  meshVisual = visType==zenkit::VisualType::MESH || visType==zenkit::VisualType::MULTI_RESOLUTION_MESH ||
+               visType==zenkit::VisualType::MODEL || visType==zenkit::VisualType::MORPH_MESH;
+  pfxVisual  = visType==zenkit::VisualType::PARTICLE_EFFECT;
+  if(meshVisual && (mover.cd_dynamic || mover.cd_static)) {
     if(auto mesh = Resources::loadMesh(mover.visual->name))
       physic = PhysicMesh(*mesh,*world.physic(),true);
     }
@@ -134,13 +139,14 @@ void MoveTrigger::setVobVisual(bool show, bool collideDynamic) {
   hidden = !show;
   if(hidden) {
     view = MeshObjects::Mesh();
+    pfx.setActive(false);
     } else {
     invalidateView();
     }
   if(!collideDynamic) {
     physic = PhysicMesh();
     } else
-  if(physic.isEmpty()) {
+  if(physic.isEmpty() && meshVisual) {
     if(auto mesh = Resources::loadMesh(visualName)) {
       physic = PhysicMesh(*mesh,*world.physic(),true);
       physic.setObjMatrix(transform());
@@ -151,6 +157,16 @@ void MoveTrigger::setVobVisual(bool show, bool collideDynamic) {
 void MoveTrigger::invalidateView() {
   if(hidden)
     return;
+  if(pfxVisual) {
+    // the original draws the particle effect of a mover where the mover is (zCMover with a zCParticleFX visual)
+    if(pfx.isEmpty()) {
+      pfx = PfxEmitter(world,visualName);
+      pfx.setLooped(true);
+      }
+    pfx.setObjMatrix(transform());
+    pfx.setActive(true);
+    return;
+    }
   if(isDynamic() && !view.isEmpty())
     return;
 
@@ -163,6 +179,7 @@ void MoveTrigger::invalidateView() {
 void MoveTrigger::moveEvent() {
   AbstractTrigger::moveEvent();
   view  .setObjMatrix(transform());
+  pfx   .setObjMatrix(transform());
   physic.setObjMatrix(transform());
   }
 
@@ -263,10 +280,7 @@ void MoveTrigger::preProcessTrigger(State prev) {
   }
 
 void MoveTrigger::postProcessTrigger() {
-  if(!target.empty()) {
-    TriggerEvent e(target,vobName,TriggerEvent::T_Trigger);
-    world.triggerEvent(e);
-    }
+  AbstractTrigger::onTrigger(TriggerEvent());
   if(state==Open)
     emitSound(sfxOpenEnd);
   if(state==Close)

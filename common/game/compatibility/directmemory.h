@@ -4,6 +4,7 @@
 
 #include "game/gamescript.h"
 
+#include <array>
 #include <map>
 #include <functional>
 #include <unordered_map>
@@ -61,9 +62,15 @@ class DirectMemory {
     int         eventChangeAttribute(Npc& npc, int attribute, int change);
     void        eventKey(int key);
     void        eventKeyState(int key, bool down);
+    /// the mouse of a frame: the hook of LeGo Cursor reads it (and may take it from the engine: Cursor_NoEngine)
+    void        eventMouse(int& dx, int& dy, int& wheel, bool left, bool mid, bool right);
     void        eventZoneMusic(std::string_view name);
     void        eventFallDamage(Npc& npc);
     void        eventFocus(Npc& player, const Focus& focus);
+    /// the color of the name in the focus that a hook of the mod sets (LeGo FocusNames), false without such a hook
+    bool        focusNameColor(uint32_t& argb);
+    /// a command of the console that OpenGothic does not know: the commands of the mod (LeGo CC_Register) answer it
+    bool        consoleCommand(std::string_view cmd, std::string& answer);
     void        eventSpellFocus(Npc& caster, int spellId);
     bool        eventSpellTarget(Interactive& mob, TargetType type);
     void        syncFocusMage(zenkit::IFocus& focus);
@@ -90,6 +97,8 @@ class DirectMemory {
     bool        inCamera();
     bool        cutsceneMenuBlocked();
     bool        cutsceneStatusHidden();
+    /// oCGame.showPlayerStatus: the scripts set it to 0 to hide the status of the player (the bars, the focus)
+    bool        playerStatusShown() const { return memGame.SHOWPLAYERSTATUS!=0; }
     void        eventDialogMessage(std::string& name, uint32_t& color, bool& bottom, bool playerLine);
     /// who OTHER was in the last command that AI_Function ran (for the developer tests)
     const std::string& lastCallOther() const { return lastCallOtherName; }
@@ -100,7 +109,9 @@ class DirectMemory {
     bool        inFinalBoards();
     bool        takeInventoryClose();
     void        eventStatusScreen(bool show);
+    void        eventApplySettings();
     void        eventCsCamera(bool trigger);
+    void        eventEarthquake(bool trigger);
     auto        takeMenuTexts() -> std::vector<std::pair<std::string,std::string>>;
     void        eventDamageBegin(Npc& victim, Npc& attacker, bool isSpell, int spellId, bool ranged, GameScript::DmaDamage& d);
     void        eventDamageEnd(Npc& victim, GameScript::DmaDamage& d);
@@ -151,6 +162,7 @@ class DirectMemory {
     ptr32_t     gameman_Ptr     = 0;
     ptr32_t     zFactory_Ptr    = 0;
     ptr32_t     fontMan_Ptr     = 0;
+    ptr32_t     zRenderer_Ptr   = 0;
     ptr32_t     focusList[6]    = {};
 
     ptr32_t     scriptVariables = 0;
@@ -260,6 +272,10 @@ class DirectMemory {
     bool                             dropCancelled = false;
     ptr32_t                          focusMagic = 0;
     uint8_t                          keyEvents[1100] = {};   // MEM_KeyPressed reads it (the table of the keys of the engine)
+    struct MouseState {
+      int32_t relX = 0, relY = 0, wheel = 0, keyLeft = 0, keyMid = 0, keyRight = 0;
+      }                              mouseState;             // the state of the mouse at 0x8D165C (class _Cursor of LeGo)
+    float                            mouseSpeed[2] = {0.5f,0.5f}; // the sensitivity of the mouse, x and y (0x89A148, CURSOR_SX/SY of LeGo)
     uint8_t                          keyToggles[1100] = {};
     int                              lastSpellFocus = -1;
     auto        mobPointer(Interactive& mob) -> ptr32_t;
@@ -270,6 +286,7 @@ class DirectMemory {
     void        tickVobStates();
     void        setupEngineCalls();
     void        syncHandleObject(uint8_t* raw, zenkit::DaedalusInstance& inst, bool write);
+    void        observeHandleAccess(ptr32_t region, ptr32_t address, uint32_t size, bool write);
 
     // views, textures and fonts of LeGo
     struct FontInfo {
@@ -306,6 +323,9 @@ class DirectMemory {
     int         mem_insttoptr(int index);
     auto        _takeref(zenkit::DaedalusVm& vm) -> zenkit::DaedalusNakedCall;
     int         mem_readint       (int address);
+    /// the index of the value among count ints at data, from the index from; -1 when it is not there
+    int         arrayFind         (int32_t data, int32_t from, int32_t count, int32_t value);
+    void        memError          (const std::string& text);
     void        mem_writeint      (int address, int val);
     void        mem_copybytes     (int src, int dst, int size);
     std::string mem_readstring    (int address);
@@ -352,6 +372,11 @@ class DirectMemory {
     // winapi
     void        setupWinapiFunctions();
     void        setupUtilityFunctions();
+    /// the hot functions of LeGo answered here (the hash tables of PermMem), each one only when its bytecode is the known one
+    void        setupNativeLeGo(const std::array<uint32_t,256>& crcTable);
+    /// the opcodes of a function of the scripts and the names of the functions it calls ("pushv movi bl:_^ ..."), to see that
+    /// a function that is answered natively is the one of LeGo and not a version that a mod has changed
+    std::string bytecodeShape(const zenkit::DaedalusSymbol& fn);
     void        setupHookEngine();
     void        setupzCParserFunctions();
     void        setupInitFileFunctions();
@@ -364,6 +389,8 @@ class DirectMemory {
     void        tickInfos();
     //
     void        setupNpcFunctions();
+    void        setupClassDefs();
+    bool        putVobInSlot(Npc& npc, std::string_view slot, ptr32_t vob);
     void        setupWorldFunctions();
 
     // vobs of the world that scripts find by name: the movers are mirrored as zCMover, see Compatibility::zCMover
@@ -407,7 +434,15 @@ class DirectMemory {
     uint64_t    npcListTimer = 0;
     bool        hooksReported = false;
     bool        resolutionFired = false;
+    // oCNpc.divetime and oCNpc.divectr of the hero as the layer wrote them on the instance last: another value there was written
+    // by the scripts (syncDiveBreath)
+    std::weak_ptr<zenkit::INpc> diveHero;
+    int32_t     diveTimeBits = 0;
+    int32_t     diveCtrBits  = 0;
+    void        syncDiveBreath(Npc& pl);
     ptr32_t     csCamera = 0;
+    ptr32_t     screenView = 0;   // the global zCView* screen of the engine (0xAB6468)
+    ptr32_t     earthquake = 0;
     void        refreshNpcList();
     void        setupInstanceAliases();
     auto        searchVobsByName(std::string_view name) -> std::vector<ptr32_t>;

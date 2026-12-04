@@ -96,6 +96,7 @@ JSValue nearby(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     put(ctx,o,"instance",  game::instanceName(*world,it.clsId()));
     put(ctx,o,"instanceId",double(it.clsId()));
     put(ctx,o,"name",      std::string(it.displayName()));
+    put(ctx,o,"description",std::string(it.description()));
     put(ctx,o,"count",     double(it.count()));
     put(ctx,o,"x",         double(p.x));
     put(ctx,o,"y",         double(p.y));
@@ -133,7 +134,7 @@ JSValue pickup(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   bool animate = true;
   if(argc>1)
     animate = JS_ToBool(ctx,argv[1])>0;
-  return JS_NewBool(ctx,pl->takeItem(*it,animate)!=nullptr);
+  return JS_NewBool(ctx,pl->takeItem(*it,animate));
   }
 
 /// items.corpses(radius, unconscious=false): the dead characters around the player (and the unconscious ones, if asked)

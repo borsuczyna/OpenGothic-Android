@@ -192,6 +192,8 @@ final class SpineApi {
             ret.server = o.optString("FallbackFileserver", "");
             if (ret.server.isEmpty())
                 ret.server = o.optString("Fileserver", "");
+            // the main server has some files that the fallback has not (SpineMirror)
+            SpineMirror.servers(o.optString("Fileserver", ""), ret.server);
         } catch (JSONException e) {
             throw new IOException("The files of the mod cannot be read");
         }

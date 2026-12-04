@@ -55,12 +55,21 @@ float calcShadow(in SceneDesc scene,
   vec4 lay1   = shadowSample(shadowMap1,shPos1.xy, m1);
   lay1.x = max(max(lay1.x,lay1.y), max(lay1.z,lay1.w));
 
+  // The edges of the cascades were cut: the shadow ended on a straight line that moved with the camera (the far cascade turns
+  // with it), on the walls of the houses some tens of meters away. The far cascade fades to the light at its edge, the near one is
+  // blended into the far one at its own (another size of the texel, another bias).
+  const float edge0 = max(abs(shPos0.x),abs(shPos0.y));
+  const float edge1 = max(abs(shPos1.x),abs(shPos1.y));
+
   float ret = 1.0;
-  if(abs(shPos0.x)<0.99 && abs(shPos0.y)<0.99 && lay1.x<minMax[1]) {
+  if(edge0<0.99 && lay1.x<minMax[1]) {
     ret = calcShadowMs4(shadowMap0,shPos0);
+    if(edge0>0.9 && edge1<1.0)
+      ret = mix(ret, calcShadowMs4(shadowMap1,shPos1), smoothstep(0.9, 0.99, edge0));
     } else
-  if(abs(shPos1.x)<1.0 && abs(shPos1.y)<1.0) {
+  if(edge1<1.0) {
     ret = calcShadowMs4(shadowMap1,shPos1);
+    ret = mix(ret, 1.0, smoothstep(0.85, 1.0, edge1));
     }
   return ret;
   }

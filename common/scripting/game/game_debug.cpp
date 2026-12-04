@@ -13,6 +13,8 @@
 #include "utils/gamelog.h"
 #include "world/objects/npc.h"
 #include "world/objects/interactive.h"
+#include "world/focus.h"
+#include "world/triggers/earthquake.h"
 #include "world/triggers/movetrigger.h"
 #include "world/waypoint.h"
 #include "world/world.h"
@@ -774,7 +776,7 @@ JSValue setInfoKnown(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
   return JS_NewBool(ctx,pl->world().script().setInfoKnown(*pl,js::str(ctx,argv[0]),JS_ToBool(ctx,argv[1])>0));
   }
 
-/// debug.triggers(filter, max) -> [[name, kind, state], ...]: kind is "mover" or "trigger", the state of a mover is of zTMoverState
+/// debug.triggers(filter, max) -> [[name, kind, state, x, y, z], ...]: kind is "mover", "earthquake" or "trigger", the state of a mover is of zTMoverState
 JSValue triggers(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   JSValue arr = JS_NewArray(ctx);
   auto*   w   = world();
@@ -792,13 +794,56 @@ JSValue triggers(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if(auto* mv = dynamic_cast<MoveTrigger*>(&t)) {
       JS_SetPropertyUint32(ctx,e,1,JS_NewString(ctx,"mover"));
       JS_SetPropertyUint32(ctx,e,2,JS_NewInt32(ctx,mv->moverState()));
+      }
+    else if(dynamic_cast<Earthquake*>(&t)!=nullptr) {
+      JS_SetPropertyUint32(ctx,e,1,JS_NewString(ctx,"earthquake"));
+      JS_SetPropertyUint32(ctx,e,2,JS_NewInt32(ctx,0));
       } else {
       JS_SetPropertyUint32(ctx,e,1,JS_NewString(ctx,"trigger"));
       JS_SetPropertyUint32(ctx,e,2,JS_NewInt32(ctx,0));
       }
+    const auto pos = t.position();
+    JS_SetPropertyUint32(ctx,e,3,JS_NewFloat64(ctx,pos.x));
+    JS_SetPropertyUint32(ctx,e,4,JS_NewFloat64(ctx,pos.y));
+    JS_SetPropertyUint32(ctx,e,5,JS_NewFloat64(ctx,pos.z));
     JS_SetPropertyUint32(ctx,arr,n++,e);
     });
   return arr;
+  }
+
+/// debug.focusColor("BAU_904_BAUER") -> "AARRGGBB": the color of the name of the character in the focus of the hero, as a hook
+/// of the mod gives it (LeGo FocusNames), "" without such a hook; the character is put in the focus for it
+JSValue focusColor(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* w  = world();
+  auto* pl = w==nullptr ? nullptr : w->player();
+  if(pl==nullptr || argc<1)
+    return JS_NewString(ctx,"");
+  const auto id  = game::findInstance(*w,js::str(ctx,argv[0]));
+  auto*      npc = id==size_t(-1) ? nullptr : w->findNpcByInstance(id);
+  if(npc==nullptr)
+    return JS_NewString(ctx,"");
+  w->script().dmaFocus(*pl,Focus(*npc));
+  uint32_t c = 0;
+  if(!w->script().dmaFocusNameColor(c))
+    return JS_NewString(ctx,"");
+  char buf[16] = {};
+  std::snprintf(buf,sizeof(buf),"%08X",c);
+  return JS_NewString(ctx,buf);
+  }
+
+/// debug.consoleCommand("LeGo") -> the answer of a command of the mod (LeGo CC_Register), "" when no command of the mod answers
+JSValue consoleCommand(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* w = world();
+  std::string answer;
+  if(w==nullptr || argc<1 || !w->script().dmaConsoleCommand(js::str(ctx,argv[0]),answer))
+    return JS_NewString(ctx,"");
+  return JS_NewString(ctx,answer.c_str());
+  }
+
+/// debug.cameraShake() -> the length of the offset of the camera by an earthquake now, in cm (0 without one)
+JSValue cameraShake(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  auto* c = Gothic::inst().camera();
+  return JS_NewFloat64(ctx,c==nullptr ? 0.0 : double(c->shakeOffset().length()));
   }
 
 /// debug.trigger(name, untrigger): sends the event to the vob, as Wld_SendTrigger and Wld_SendUntrigger of the scripts do
@@ -923,6 +968,9 @@ void game::installDebug(JSContext* ctx) {
   js::fn(ctx,dbg,"ikarus",    ikarus,0);
   js::fn(ctx,dbg,"triggers",  triggers,2);
   js::fn(ctx,dbg,"trigger",   trigger,2);
+  js::fn(ctx,dbg,"cameraShake",cameraShake,0);
+  js::fn(ctx,dbg,"focusColor",focusColor,1);
+  js::fn(ctx,dbg,"consoleCommand",consoleCommand,1);
   js::fn(ctx,dbg,"points",    points,2);
   js::fn(ctx,dbg,"containers",containers,1);
   js::fn(ctx,dbg,"parkNpc",   parkNpc,1);

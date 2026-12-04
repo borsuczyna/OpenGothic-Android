@@ -94,19 +94,25 @@ final class SefarisReport {
     static void install(String app, File external, SefarisApi.Mod m, String source, String where, SefarisInstaller.Stats stats,
                         SpineStore.Mod mod, String failure, String library, String blockedIn) {
         write(app, external, m.storeId(), m.name, m.version, m.game, m.externalId, "INSTALL", source, where, stats.skipped,
-                stats.installers, stats.hints, mod, failure, library, blockedIn);
+                stats.installers, stats.hints, mod, failure, library, blockedIn, null);
     }
 
     /** The end of the download (or of the check of the scripts) of a mod of Spine. */
     static void installSpine(String app, File external, SpineApi.Project p, boolean check, List<String> skipped, SpineStore.Mod mod,
                              String failure, String library, String blockedIn) {
+        installSpine(app, external, p, check, skipped, mod, failure, library, blockedIn, null);
+    }
+
+    /** @param uses the library that the check found and the engine emulates ("Ikarus (X.mod, symbol MEM_READINT)"), or null */
+    static void installSpine(String app, File external, SpineApi.Project p, boolean check, List<String> skipped, SpineStore.Mod mod,
+                             String failure, String library, String blockedIn, String uses) {
         int installers = 0;
         for (String s : skipped) {
             if (s.toLowerCase(Locale.ROOT).contains(".exe"))
                 ++installers;
         }
         write(app, external, p.id, p.name, SpineApi.versionOf(p), p.gameType, "", check ? "CHECK" : "INSTALL", check ? "spine (the scripts only)" : "spine",
-                "clockwork-origins.com", skipped, installers, "", mod, failure, library, blockedIn);
+                "clockwork-origins.com", skipped, installers, "", mod, failure, library, blockedIn, uses);
     }
 
     private static String gameName(int game) {
@@ -115,7 +121,7 @@ final class SefarisReport {
 
     private static void write(String app, File external, int storeId, String name, String version, int game, String externalId, String title,
                               String source, String where, List<String> skipped, int installers, String hints, SpineStore.Mod mod,
-                              String failure, String library, String blockedIn) {
+                              String failure, String library, String blockedIn, String uses) {
         List<String> r = new ArrayList<>();
         r.add("mod: " + name + " v" + version + ", " + gameName(game) + ", id " + (storeId >= SefarisApi.ID_BASE ? storeId - SefarisApi.ID_BASE : storeId)
                 + (externalId.isEmpty() ? "" : " (" + externalId + ")"));
@@ -144,6 +150,9 @@ final class SefarisReport {
             if (!outside.isEmpty())
                 r.add("INFO: files outside Data, System, _work (they go to the folder of the game as they are): "
                         + outside.subList(0, Math.min(outside.size(), 12)) + (outside.size() > 12 ? " ..." : ""));
+        } else if (uses != null) {
+            r.add("RESULT: the scripts use " + uses + ": OpenGothic emulates Ikarus and LeGo, the mod can be downloaded and played");
+            r.add("TODO: play it and send the log (Share the log: log.txt and ikarus-gaps.json), what the emulation lacks for this mod is there");
         } else if (title.equals("CHECK")) {
             r.add("RESULT: no Ikarus or LeGo in the scripts that were read");
         }
@@ -306,6 +315,13 @@ final class SefarisReport {
         }
         report.add("INFO: " + archives.size() + " archive(s) in the mod, " + Downloads.size(archiveBytes) + ": " + archives);
 
+        // the parts of Union and Ninja in the volumes and in System/ (the plugins inside a volume are not skipped at install)
+        UnionScan union = UnionScan.of(mod.dir, mod.files);
+        union.report(report);
+        if (!union.plugins.isEmpty() || !union.scripts.isEmpty())
+            warn.add(Texts.t("Union parts are not supported: " + union.plugins.size() + " plugin(s), " + union.scripts.size() + " script(s)",
+                    "cz\u0119\u015bci Union nieobs\u0142ugiwane: wtyczki " + union.plugins.size() + ", skrypty " + union.scripts.size()));
+
         // the game files that the mod replaces for the time of the play
         if (root != null) {
             List<String> replaced = new ArrayList<>();
@@ -412,7 +428,7 @@ final class SefarisReport {
         } catch (NumberFormatException e) {
             return;
         }
-        final File files = c.getFilesDir();
+        final File files = WorkDir.current(c);
         final String dir = run.getProperty("dir", "");
         final String root = run.getProperty("root", "");
         Runnable work = () -> {

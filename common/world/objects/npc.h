@@ -103,6 +103,7 @@ class Npc final {
     auto       cameraMatrix(bool isFirstPerson = false) const -> Tempest::Matrix4x4;
     float      rotation() const;
     float      rotationRad() const;
+    void       syncCompatTrafo();
     float      rotationY() const;
     float      rotationYRad() const;
     float      runAngle() const { return runAng; }
@@ -120,6 +121,8 @@ class Npc final {
 
     void       setProcessPolicy(NpcProcessPolicy t);
     auto       processPolicy() const -> NpcProcessPolicy { return aiPolicy; }
+    /// a quiet state of an animal (ZS_MM_Rtn_Roam, ZS_MM_Rtn_Rest, ...): its loop plays the random animations
+    bool       isAmbientAnimalState() const;
 
     bool       isPlayer() const;
 
@@ -205,7 +208,11 @@ class Npc final {
     float      fightDistanceToBox(const Npc& npc) const;
     std::string fightBodyInfo() const;
 
-    void       updateAnimation(uint64_t dt, bool force = false);
+    /// lod: the shortest time (ms) between two updates of the skeleton, 0 every frame (see WorldObjects::updateAnimation)
+    void       updateAnimation(uint64_t dt, bool force = false, uint64_t lod = 0);
+    /// the skeleton may be updated less often: not the player, no weapon drawn, alive and not in a fight (the bones of the
+    /// hands and of the head are read for the spells and the items)
+    bool       allowsAnimationLod() const;
     void       updateTransform();
 
     std::string_view displayName() const;
@@ -236,7 +243,7 @@ class Npc final {
     void       setAmmoItem   (MeshObjects::Mesh&& itm, std::string_view slot);
     void       clearSlotItem (std::string_view slot);
     void       setDecor      (MeshObjects::Mesh&& itm, std::string_view slot);
-    void       clearDecor    (std::string_view slot);
+    bool       clearDecor    (std::string_view slot);
     void       setPhysic     (DynamicWorld::NpcItem&& item);
     void       setFatness    (float f);
     void       setScale      (float x,float y,float z);
@@ -257,6 +264,7 @@ class Npc final {
     auto       animMoveSpeed(uint64_t dt) const -> Tempest::Vec3;
 
     bool       isJumpAnim() const;
+    bool       isJumpStartAnim() const;
     bool       isFlyAnim() const;
     /// a script drives the character with commands of the queue (the cutscenes of the mods): the player does not control him. A queue
     /// that does not move for a minute does not hold him.
@@ -270,6 +278,8 @@ class Npc final {
     bool       isInAir() const;
     bool       isJump() const;
     bool       isJumpUp() const;
+    /// the state of the movement (MoveAlgo::State), for the checks of the mods console (debug.heroMove)
+    int        moveState() const;
     bool       isStanding() const;
     bool       isSwim() const;
     bool       isInWater() const;
@@ -309,6 +319,7 @@ class Npc final {
     int32_t    learningPoints() const;
     int32_t    diveTime() const;
     int32_t    diveTimeLimit() const;
+    int32_t    diveBreathLeft() const;
     void       setDiveBreath(int32_t limit, int32_t remaining);
 
     void      setAttitude(Attitude att);
@@ -418,6 +429,7 @@ class Npc final {
     void      transformBack();
     /// A transformation spell (a beetle, ...) is on: the key Enter turns the character back
     bool      isTransformed() const;
+    bool      isTransformedBySpell() const { return transformSpl!=nullptr; }
     // The control of the player (the spell Control): the state of the script is put aside, as the player moves only an npc without a state
     void      suspendState();
     void      finishSuspendedState();
@@ -433,7 +445,9 @@ class Npc final {
     Item*     getItem    (size_t id);
     Item*     addItem    (size_t id, size_t amount);
     Item*     addItem    (std::unique_ptr<Item>&& i);
-    Item*     takeItem   (Item& i, bool animate = true);
+    bool      takeItem   (Item& i, bool animate = true);
+    bool      headBlocked(const Tempest::Vec3& at) const;
+    bool      columnBlocked(const Tempest::Vec3& at, float from, float to, bool objectsOnly) const;
     void      onWldItemRemoved(const Item& itm);
     void      delItem    (size_t id, uint32_t amount);
     void      useItem    (size_t item);
@@ -674,6 +688,7 @@ class Npc final {
 
     // visual props (cache)
     uint8_t                        durtyTranform=0;
+    uint64_t                       skeletonTick=0;   // when the skeleton was updated last (the LOD of the animation)
     Tempest::Vec3                  lastGroundNormal;
 
     DynamicWorld::NpcItem          physic;
@@ -682,10 +697,14 @@ class Npc final {
     bool                           walkStopChasmEnabled     =true;
     int32_t                        compatDiveLimit          =-1;
     int32_t                        compatDiveRemaining      =0;
+    // the breath under water that is used, in ms (0: a whole breath). As oCNpc::ProcessNpc of the original: it grows by
+    // the time under water and goes back at twice that rate out of it, so a breath does not come back at once
+    int32_t                        breathUsed               =0;
 
     struct RandomAni {
       std::string              base;                 // upper case name of the animation that the random ones belong to
       std::vector<std::string> list;                 // upper case names
+      std::vector<std::string> rejected;             // they do not lead back to the base one: not taken again from the scripts
       float                    freq    = 1.f;        // seconds
       std::string              playing;              // the random animation that runs now
       uint64_t                 nextAt  = 0;          // 0: not planned (the base animation does not play)

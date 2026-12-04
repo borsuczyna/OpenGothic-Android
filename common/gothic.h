@@ -108,6 +108,8 @@ class Gothic final {
 
     void         emitGlobalSoundWav(std::string_view wav);
     void         stopGlobalSounds();
+    /// the output of all the sound (effects and music) stops while the game waits in the background, and goes on after
+    void         setSoundOutputPaused(bool paused);
 
     static auto  invCatOrder()  -> const std::vector<ItmFlags>&;
 
@@ -190,6 +192,8 @@ class Gothic final {
     Tempest::Signal<void(const DocumentMenu::Show&)>                    onShowDocument;
     Tempest::Signal<void()>                                             onWorldLoaded;
     Tempest::Signal<void()>                                             onStartLoading;
+    /// the session is about to go away (ExitSession): the menus let go of its characters and items
+    Tempest::Signal<void()>                                             onSessionEnding;
     Tempest::Signal<void()>                                             onSessionExit;
     Tempest::Signal<void()>                                             onSettingsChanged;
 
@@ -218,6 +222,8 @@ class Gothic final {
     static std::string_view               modSettingsGetS(std::string_view sec, std::string_view name);
     static int                            settingsGetI(std::string_view sec, std::string_view name);
     static void                           settingsSetI(std::string_view sec, std::string_view name, int val);
+    /// grows with every change of the settings (settingsSet*): what is read from them every frame can be kept until it changes
+    static uint64_t                       settingsGeneration() { return settingsGen; }
     static std::string_view               settingsGetS(std::string_view sec, std::string_view name);
     static void                           settingsSetS(std::string_view sec, std::string_view name, std::string_view val);
     static float                          settingsGetF(std::string_view sec, std::string_view name);
@@ -226,6 +232,8 @@ class Gothic final {
     static void                           flushSettings();
 
   private:
+    static inline uint64_t settingsGen = 1;
+    bool                   ambientVobsHidden = false;   // [ENGINE] zAmbientVobsEnabled=0 at the last setupSettings
     std::vector<float> objectDistanceChoices;
     VersionInfo                             vinfo;
     Options                                 opts;
@@ -265,6 +273,7 @@ class Gothic final {
 
     std::mutex                              syncSnd;
     Tempest::SoundDevice                    sndDev;
+    bool                                    soundOutputPaused = false;
     std::unordered_map<std::string,SoundFx> sndFxCache;
     std::unordered_map<std::string,SoundFx> sndWavCache;
     std::vector<Tempest::SoundEffect>       sndStorage;

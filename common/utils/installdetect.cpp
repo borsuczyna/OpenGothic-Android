@@ -12,6 +12,7 @@
 #include "shlwapi.h"
 #endif
 
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include "utils/fileutil.h"
@@ -100,6 +101,35 @@ std::string InstallDetect::androidModIni() {
   if(ret=="." || ret=="..")
     ret.clear();
   return ret;
+  }
+
+std::filesystem::path InstallDetect::androidWorkPath() {
+  const auto base = Tempest::AndroidApi::externalDataPath();
+  if(!base.empty()) {
+    std::ifstream in(std::filesystem::path(base)/"game.txt");
+    std::string   line;
+    int           n = 0;
+    while(n<3 && in && std::getline(in,line))
+      ++n;
+    while(!line.empty() && (line.back()=='\r' || line.back()==' '))
+      line.pop_back();
+    if(n==3 && !line.empty() && line[0]=='/') {
+      std::error_code ec;
+      const std::filesystem::path dir(line);
+      std::filesystem::create_directories(dir,ec);
+      // the access to all the files can be taken back in the settings of the phone: the folder is used only when a file can be made there
+      const auto probe = dir/".opengothic-write-test";
+      bool ok = false;
+      if(std::FILE* f = std::fopen(probe.string().c_str(),"wb")) {
+        ok = std::fputc('1',f)!=EOF;
+        ok = std::fclose(f)==0 && ok;
+        std::filesystem::remove(probe,ec);
+        }
+      if(ok)
+        return dir;
+      }
+    }
+  return androidInternalDataPath();
   }
 
 std::filesystem::path InstallDetect::androidInternalDataPath() {

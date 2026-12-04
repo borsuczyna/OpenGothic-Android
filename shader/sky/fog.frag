@@ -134,8 +134,11 @@ vec4 fog(vec2 uv, float z) {
   return vec4(0);
 #else
   // every bit = one sample of shadowmap
-  const float occlusionScale = textureSize(depth,0).x/imageSize(occlusionLut).x;
-  const ivec2 coord          = ivec2(gl_FragCoord.xy/occlusionScale);
+  // the LUT can be smaller than the screen (half of it on phones): a scale of floats in both axes, the sizes of 3D resolution 25% and
+  // 75% are odd (2079/1040), the division of the integers gave 1 and only a quarter of the screen read the right texels
+  const ivec2 lutSize        = imageSize(occlusionLut);
+  const vec2  occlusionScale = vec2(lutSize)/vec2(textureSize(depth,0));
+  const ivec2 coord          = min(ivec2(gl_FragCoord.xy*occlusionScale), lutSize-ivec2(1));
   const uint  occlusion      = imageLoad(occlusionLut, coord).r;
   [[dont_unroll]]
   for(int i=0; i<steps; i++) {

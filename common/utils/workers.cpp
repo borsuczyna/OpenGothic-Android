@@ -96,12 +96,17 @@ Workers &Workers::inst() {
   }
 
 uint8_t Workers::maxThreads() {
-  int32_t th = int32_t(std::thread::hardware_concurrency());
-  if(th<=0)
-    th = 1;
-  if(th>MAX_THREADS)
-    return MAX_THREADS;
-  return uint8_t(th);
+  // once: hardware_concurrency() opens and parses /sys/devices/system/cpu/online on Android (bionic sysconf), and this was asked for
+  // every job of the workers, several times a frame (~1% of the main thread of a phone in fopen alone)
+  static const uint8_t count = []() {
+    int32_t th = int32_t(std::thread::hardware_concurrency());
+    if(th<=0)
+      th = 1;
+    if(th>MAX_THREADS)
+      th = MAX_THREADS;
+    return uint8_t(th);
+    }();
+  return count;
   }
 
 void Workers::threadFunc(size_t id) {
@@ -187,7 +192,14 @@ void Workers::execWork(uint32_t& minElts) {
   std::unique_lock<std::mutex> lck(sync);
   workTbd = int32_t(taskCount);
   }
-  workWait.notify_all();
+  // only the workers that get a part of the work are woken: all 16 were woken for every job (the animation of the characters, a
+  // few times a frame), the others went to sleep again at once, a syscall each (notify_all was ~6% of the main thread on a phone)
+  if(taskCount>=MAX_THREADS || wakeAll.load()) {
+    workWait.notify_all();
+    } else {
+    for(uint32_t i=0; i<taskCount; ++i)
+      workWait.notify_one();
+    }
 
   uint32_t cnt = 0;
   if(workSet==nullptr) {

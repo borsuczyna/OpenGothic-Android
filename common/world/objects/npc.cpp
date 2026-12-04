@@ -4,6 +4,7 @@
 
 #include <Tempest/Matrix4x4>
 #include <Tempest/Log>
+#include <cstring>
 #include <cctype>
 
 #include "graphics/mesh/skeleton.h"
@@ -273,6 +274,10 @@ void Npc::save(Serialize &fout, size_t id, std::string_view directory) {
     fout.setEntry("worlds/",fout.worldName(),directory,id,"/compat-breath");
     fout.write(uint8_t(1),compatDiveLimit,compatDiveRemaining);
     }
+  if(breathUsed>0) {
+    fout.setEntry("worlds/",fout.worldName(),directory,id,"/breath");
+    fout.write(uint8_t(1),breathUsed);
+    }
   if(visual.pose().hasModelClock()) {
     fout.setEntry("worlds/",fout.worldName(),directory,id,"/compat-model-clock");
     fout.write(uint8_t(1));
@@ -379,6 +384,13 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
     fin.read(version);
     if(version==1)
       fin.read(compatDiveLimit,compatDiveRemaining);
+    }
+  breathUsed = 0;
+  if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/breath")) {
+    uint8_t version = 0;
+    fin.read(version);
+    if(version==1)
+      fin.read(breathUsed);
     }
 
   randomAni.clear();
@@ -1123,7 +1135,11 @@ void Npc::setVisualBody(int32_t headTexNr, int32_t teethTexNr, int32_t bodyTexNr
   hnpc->compat_bitfield[1] = packed(vHead, 0xFFFF0000u,16,hnpc->compat_bitfield[1]);
   hnpc->compat_bitfield[2] = packed(vTeeth,0x0000FFFFu, 0,hnpc->compat_bitfield[2]);
 
-  auto  vhead = head.empty() ? MeshObjects::Mesh() : owner.addView(FileExt::addExt(head,".MMB"),vHead,vTeeth,bdColor);
+  // a head with its extension (Nostalgic Edition: "Bab_Head_Hair1.mms") is the same head for Gothic, not "Bab_Head_Hair1.mms.MMB"
+  std::string headFile = head;
+  if(!FileExt::exchangeExt(headFile,"MMS","MMB") && !FileExt::hasExt(headFile,"MMB"))
+    headFile = FileExt::addExt(headFile,".MMB");
+  auto  vhead = head.empty() ? MeshObjects::Mesh() : owner.addView(headFile,vHead,vTeeth,bdColor);
   auto  vbody = body.empty() ? MeshObjects::Mesh() : owner.addView(FileExt::addExt(body,".ASC"),vColor,0,bdColor);
   visual.setVisualBody(*this,std::move(vhead),std::move(vbody),bdColor);
   updateArmor();
@@ -1190,8 +1206,8 @@ void Npc::setDecor(MeshObjects::Mesh&& itm, std::string_view slot) {
   visual.setDecor(std::move(itm),slot);
   }
 
-void Npc::clearDecor(std::string_view slot) {
-  visual.clearDecor(slot);
+bool Npc::clearDecor(std::string_view slot) {
+  return visual.clearDecor(slot);
   }
 
 void Npc::updateWeaponSkeleton() {
@@ -1242,6 +1258,9 @@ void Npc::setRandomAni(std::string_view base, std::string_view ani) {
     randomAni.back().base = b;
     it = randomAni.end()-1;
     }
+  // the loop of a state calls it again and again (an animal every frame): an animation that was rejected stays out
+  if(std::find(it->rejected.begin(),it->rejected.end(),a)!=it->rejected.end())
+    return;
   if(std::find(it->list.begin(),it->list.end(),a)==it->list.end())
     it->list.push_back(a);
   }
@@ -1256,6 +1275,9 @@ void Npc::setRandomAniFreq(std::string_view base, float seconds) {
     randomAni.back().base = b;
     it = randomAni.end()-1;
     }
+  // the same frequency again (the loop of a state sets it at every call) does not plan the animation anew: it would never come
+  if(it->freq==seconds)
+    return;
   it->freq   = seconds;
   it->nextAt = 0;
   }
@@ -1293,6 +1315,7 @@ void Npc::tickRandomAni() {
     const auto* sq = visual.findAnim(pick);
     if(sq==nullptr || sq->next!=r.base) {
       Log::d("random animation ",pick," of ",r.base," is not played: ",sq==nullptr ? "there is no such animation" : "it does not lead back");
+      r.rejected.push_back(pick);
       r.list.erase(r.list.begin()+(&pick-r.list.data()));
       continue;
       }
@@ -1389,6 +1412,10 @@ bool Npc::isJumpAnim() const {
   return visual.pose().isJumpAnim();
   }
 
+bool Npc::isJumpStartAnim() const {
+  return visual.pose().isJumpStartAnim();
+  }
+
 bool Npc::isScriptDriven() {
   if(aiQueue.size()==0 && go2.empty()) {
     aiLockTime = 0;
@@ -1436,6 +1463,10 @@ bool Npc::isJump() const {
 
 bool Npc::isJumpUp() const {
   return mvAlgo.state()==MoveAlgo::JumpUp;
+  }
+
+int Npc::moveState() const {
+  return int(mvAlgo.state());
   }
 
 void Npc::invalidateTalentOverlays() {
@@ -1539,7 +1570,7 @@ int32_t Npc::talentValue(Talent t) const {
   }
 
 int32_t Npc::hitChance(Talent t) const {
-  if(t<=zenkit::INpc::hitchance_count)
+  if(t<zenkit::INpc::hitchance_count)
     return hnpc->hitchance[t];
   return 0;
   }
@@ -1671,7 +1702,7 @@ int32_t Npc::learningPoints() const {
 int32_t Npc::diveTime() const {
   if(compatDiveLimit>=0 && isDive())
     return int32_t(std::min<int64_t>(int64_t(compatDiveLimit)-compatDiveRemaining,INT32_MAX));
-  return mvAlgo.diveTime();
+  return isDive() ? breathUsed : 0;
   }
 
 int32_t Npc::diveTimeLimit() const {
@@ -1679,6 +1710,13 @@ int32_t Npc::diveTimeLimit() const {
     return compatDiveLimit;
   return int32_t(std::clamp<int64_t>(int64_t(owner.script().guildVal().dive_time[guild()])*1000,
                                     INT32_MIN,INT32_MAX));
+  }
+
+/// The breath under water that is left, in ms (oCNpc.divectr of Gothic): the whole limit out of the water.
+int32_t Npc::diveBreathLeft() const {
+  if(compatDiveLimit>=0)
+    return compatDiveRemaining;
+  return int32_t(std::clamp<int64_t>(int64_t(diveTimeLimit())-breathUsed,INT32_MIN,INT32_MAX));
   }
 
 void Npc::setDiveBreath(int32_t limit, int32_t remaining) {
@@ -3058,7 +3096,8 @@ void Npc::tickAnimationTags() {
   }
 
 void Npc::tick(uint64_t dt) {
-  if(auto* effects = owner.globalFx())
+  // without an effect of the time and a clock of its own the scale stays 1: nothing to look up for every character, every frame
+  if(auto* effects = owner.globalFx(); effects!=nullptr && (effects->hasTimeEffects() || visual.pose().hasModelClock()))
     visual.pose().setTimeScale(effects->modelTimeScale(*this),owner.tickCount());
   static bool dbg = false;
   static int  kId = 432;
@@ -3091,6 +3130,14 @@ void Npc::tick(uint64_t dt) {
     const int64_t left = int64_t(compatDiveRemaining) + (isDive() ? -step : 2*step);
     compatDiveRemaining = int32_t(isDive() ? std::max<int64_t>(left,INT32_MIN)
                                          : std::min<int64_t>(left,compatDiveLimit));
+    }
+  else if(isDive() || breathUsed>0) {
+    // the same as the counter above (oCNpc::ProcessNpc: divectr -= the time of the frame under water, += twice that out
+    // of it up to divetime): after a dive the breath comes back in half the time that it took
+    const int64_t step = int64_t(std::min<uint64_t>(dt,INT32_MAX));
+    if(isDive())
+      breathUsed = int32_t(std::min<int64_t>(int64_t(breathUsed)+step,INT32_MAX)); else
+      breathUsed = int32_t(std::max<int64_t>(int64_t(breathUsed)-2*step,0));
     }
   if(isDive()) {
     int32_t  v  = diveTimeLimit();
@@ -3741,7 +3788,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
     case AI_TakeItem:{
       if(act.item==nullptr)
         break;
-      if(takeItem(*act.item)==nullptr)
+      if(!takeItem(*act.item))
         queue.pushFront(std::move(act));
       break;
       }
@@ -3888,6 +3935,13 @@ bool Npc::isPlayerEnabledState(const ::AiState& st) const {
   return false;
   }
 
+bool Npc::isAmbientAnimalState() const {
+  if(!aiState.funcIni.isValid())
+    return false;
+  auto* sym = owner.script().findSymbol(aiState.funcIni.ptr);
+  return sym!=nullptr && sym->name().rfind("ZS_MM_RTN_",0)==0;
+  }
+
 void Npc::tickRoutine() {
   tickLooseWeapon();
 
@@ -3921,6 +3975,11 @@ void Npc::tickRoutine() {
   const bool fastPath = (aiPolicy==NpcProcessPolicy::AiFar2 && routines.empty()); //HACK: don't process far away Npc
   if(aiState.loopNextTime<=owner.tickCount()) {
     aiState.loopNextTime = owner.tickCount() + perceptionTimeClampt();
+    // The original calls the loop of a state every frame while the queue of the character is empty. The quiet states of the animals
+    // (ZS_MM_Rtn_Roam, _Rest, ...) play their animations of sniffing and scratching with Hlp_Random(1000)<=5 per call: once a second
+    // the rats of the ship in CoM stood still for minutes. Near the player and without a target they are called every frame, as there.
+    if(aiPolicy==NpcProcessPolicy::AiNormal && currentTarget==nullptr && isAmbientAnimalState())
+      aiState.loopNextTime = owner.tickCount();
 
     // The character that warns the player about the weapon (ZS_AssessFighter) waits for the perception of the removed weapon. The perception
     // is lost when the player puts the weapon away before the state has started, and 5 seconds later the character attacks. Here the state asks
@@ -4135,7 +4194,7 @@ void Npc::emitSoundEffect(std::string_view sound, float range, bool freeSlot) {
 
 void Npc::emitSoundGround(std::string_view sound, float range, bool freeSlot) {
   auto mat = mvAlgo.groundMaterial();
-  string_frm buf(sound,"_",MaterialGroupNames[uint8_t(mat)]);
+  string_frm buf(sound, "_", Material::materialName(mat));
   auto sfx = ::Sound(owner,::Sound::T_Regular,buf,{x,y,z},range,freeSlot);
   sfx.play();
   }
@@ -4450,17 +4509,17 @@ void Npc::notifyItemTaken(Item* it) {
     owner.script().dmaItemTaken(*this,*it);
   }
 
-Item* Npc::takeItem(Item& item, bool animate) {
+bool Npc::takeItem(Item& item, bool animate) {
   if(interactive()!=nullptr)
-    return nullptr;
+    return false;
   if(item.isTorchBurn() && (isUsingTorch() || weaponState()!=WeaponState::NoWeapon))
-    return nullptr;
+    return false;
 
   auto state = bodyStateMasked();
   // without the animation (a mod picks the item up "on the move") the player can walk or run, it does not have to stop
   const bool onTheMove = !animate && (state==BS_WALK || state==BS_RUN || state==BS_SPRINT);
   if(state!=BS_STAND && state!=BS_SNEAK && state!=BS_SWIM && state!=BS_DIVE && !onTheMove) {
-    return nullptr;
+    return false;
     }
 
   const Animation::Sequence* sq = nullptr;
@@ -4474,24 +4533,26 @@ Item* Npc::takeItem(Item& item, bool animate) {
       sq = setAnimAngGet(Npc::Anim::ItmGet,Pose::calcAniCombVert(dpos));
       }
     if(sq==nullptr)
-      return nullptr;
+      return false;
     }
 
   std::unique_ptr<Item> ptr = owner.takeItem(item);
   if(ptr!=nullptr && ptr->isTorchBurn()) {
-   if(!toggleTorch())
-     return nullptr;
-    size_t torchId = owner.script().findSymbolIndex("ItLsTorch");
-    if(torchId!=size_t(-1))
-      return nullptr;
-    ptr.reset(new Item(owner,torchId,Item::T_Inventory));
+    // the burning torch from the ground becomes the torch in the hand, nothing goes to the inventory. It is taken: the
+    // world has given it away already, AI_TakeItem must not try again with the item that is not there
+    return toggleTorch();
     }
 
-  auto it = ptr.get();
-  if(it==nullptr)
-    return nullptr;
+  if(ptr==nullptr)
+    return false;
 
-  it = addItem(std::move(ptr));
+  const size_t cls = ptr->clsId();
+  Item* it = addItem(std::move(ptr));
+  const bool taken = (it!=nullptr);
+  // the hook of the mod on the insert (CoM: the weeds next to the house of Lokvar) can take the item away again: the pointer
+  // would be of a deleted item (the crash in sendPassivePerc), it is looked up again
+  if(it!=nullptr)
+    it = invent.getItem(cls);
   if(isPlayer() && it!=nullptr)
     owner.sendPassivePerc(*this,*this,*it,PERC_ASSESSTHEFT);
 
@@ -4502,7 +4563,7 @@ Item* Npc::takeItem(Item& item, bool animate) {
     if(received!=nullptr && received->type()==zenkit::DaedalusDataType::STRING)
       Gothic::inst().onPrint(std::string(it->displayName())+received->get_string());
     }
-  return it;
+  return taken;
   }
 
 void Npc::onWldItemRemoved(const Item& itm) {
@@ -5598,7 +5659,56 @@ bool Npc::tryTranslate(const Vec3& to) {
   return tryTranslate(to,out);
   }
 
+/// Something of the world is in the column over the place, between the heights from and to: a grid of rays up (17 of them, up to
+/// the width of the body). A grate has holes: a ring of 9 rays could stand between its bars, and the player jumped up through it.
+bool Npc::columnBlocked(const Vec3& at, float from, float to, bool objectsOnly) const {
+  if(to<=from)
+    return false;
+  static const float grid[17][2] = {
+    {0,0},
+    {11,0},{8,8},{0,11},{-8,8},{-11,0},{-8,-8},{0,-11},{8,-8},
+    {22,9},{9,22},{-9,22},{-22,9},{-22,-9},{-9,-22},{9,-22},{22,-9},
+    };
+  for(auto& o:grid) {
+    const Vec3 a(at.x+o[0], from, at.z+o[1]);
+    const Vec3 b(at.x+o[0], to,   at.z+o[1]);
+    auto r = owner.physic()->ray(a,b);
+    if(r.hasCol && (r.object || !objectsOnly))
+      return true;
+    }
+  return false;
+  }
+
+/// Something of the world (a vob) is over the knees and under the top of the head of the player at the place: the body of the physics is
+/// only the upper part of the character and it is thin, it went through the bars of the grate of the hatch on the ship in CoM (the
+/// stairs lead under the grate) and the player came out on the top of it.
+bool Npc::headBlocked(const Vec3& at) const {
+  return columnBlocked(at,at.y+60.f,at.y+172.f,true);
+  }
+
 bool Npc::tryTranslate(const Vec3& to, DynamicWorld::CollisionTest& out) {
+  if(isPlayer() && !isSwim() && !isDive()) {
+    const Vec3 cur(x,y,z);
+    bool refuse = false;
+    if(to.y>y+1.f) {
+      // up (a jump, a step, the landing on something): nothing may pass from over the head down through the body, even when the
+      // head is under it already (the grate of the hatch: a jump under it took the player through it, onto its top)
+      refuse = columnBlocked(to,y+60.f,to.y+172.f,true);
+      } else {
+      // into such a place only: a player that is in it already can always go out (aside or down). Not a fall: the player in the
+      // air comes from above, onto the object, and lands on it (MoveAlgo); refused, he was thrown up again and hung in the air
+      const bool fall = to.y<y-1.f && (isInAir() || isFalling());
+      refuse = !fall && headBlocked(to) && !headBlocked(cur);
+      }
+    if(refuse) {
+      // a unit normal, as the one of the physics (DynamicWorld::hasCollision): MoveAlgo::onGravityFailed scales the speed of the
+      // fall by it, with the length of the move the player in the air was thrown up and then down at 1 km/s through the floor
+      const Vec3 back = cur-to;
+      out.normal  = back.length()>0.001f ? Vec3::normalize(back) : Vec3(0,-1,0);
+      out.preFall = false;
+      return false;
+      }
+    }
   switch(physic.tryMove(to, out)) {
     case DynamicWorld::MoveCode::MC_Fail:
       return false;
@@ -5701,6 +5811,47 @@ Npc::JumpStatus Npc::tryJump() {
     ret.noClimb = true;
     return ret;
     }
+
+  // something between the head and the ledge (the grate of the hatch on the ship in CoM: the ray from above found its top and the
+  // player was pulled through it): rays up from the chest, a few of them, a grate has holes
+  {
+    const float from = y + 100.f;
+    if(jumpY-from > 20.f) {
+      static const float off[5][2] = {{0,0},{18,0},{-18,0},{0,18},{0,-18}};
+      for(auto& o:off) {
+        const Vec3 a(pos0.x+o[0], from, pos0.z+o[1]);
+        if(owner.physic()->ray(a, Vec3(a.x, jumpY-2.f, a.z)).hasCol) {
+          ret.anim    = Anim::JumpUp;
+          ret.noClimb = true;
+          return ret;
+          }
+        }
+      // and the denser grid for the vobs: the 5 rays stood between the bars of the grate and the player climbed onto it
+      if(columnBlocked(pos0, from, jumpY-2.f, true)) {
+        ret.anim    = Anim::JumpUp;
+        ret.noClimb = true;
+        return ret;
+        }
+      // the surface of the ledge is over the player too: the ledge is not in front of him, it is a ceiling (the grate of the hatch
+      // on the ship in CoM is flat, the rays up stop under its top and saw nothing, the player climbed through it onto it). Rays
+      // down from just over the ledge, in the column of the player only (the middle, the sides and the back, not to the front,
+      // where a real ledge is under them).
+      if(isPlayer()) {
+        const Vec3 side = Vec3{-s, 0, c}*15.f;
+        const Vec3 back = Vec3{c, 0, s}*-15.f;
+        const Vec3 col[4] = {Vec3(), side, side*-1.f, back};
+        for(auto& o:col) {
+          const Vec3 a(pos0.x+o.x, jumpY+5.f, pos0.z+o.z);
+          auto r = owner.physic()->ray(a, Vec3(a.x, from, a.z));
+          if(r.hasCol && r.v.y>from) {
+            ret.anim    = Anim::JumpUp;
+            ret.noClimb = true;
+            return ret;
+            }
+          }
+        }
+      }
+  }
 
   if(!physic.testMove(pos1,pos0,info) ||
      !physic.testMove(pos2,pos1,info)) {
@@ -5822,8 +5973,11 @@ std::string Npc::debugAiQueue() const {
     ret += "-";
     }
   ret += ", queue:" + aiQueue.describe();
-  if(!go2.empty())
-    ret += ", walking";
+  if(!go2.empty()) {
+    // where to: a character that walks on the spot (on a table, to the point of a mobsi under it) shows it here
+    const auto t = go2.target();
+    ret += ", walking to " + std::to_string(int(t.x)) + " " + std::to_string(int(t.y)) + " " + std::to_string(int(t.z));
+    }
   ret += ", body " + std::to_string(int(bodyStateMasked()));
   if(isInAir())    ret += " air";
   if(isSlide())    ret += " slide";
@@ -6160,17 +6314,43 @@ Matrix4x4 Npc::mkPositionMatrix() const {
   return mt;
   }
 
+// zCVob.trafoObjToWorld of the scripts (Ikarus, the map of CoM): the place and the rotation about Y, the same as the memory of
+// the handle of a character (DirectMemory::syncHandleObject)
+void Npc::syncCompatTrafo() {
+  if(hnpc==nullptr)
+    return;
+  const float a = rotationRad();
+  const float c = std::cos(a), s = std::sin(a);
+  const float m[16] = { c, 0, s, x,
+                        0, 1, 0, y,
+                       -s, 0, c, z,
+                        0, 0, 0, 1 };
+  static_assert(sizeof(m)==sizeof(hnpc->compat_trafo));
+  std::memcpy(hnpc->compat_trafo,m,sizeof(m));
+  }
+
 void Npc::updateTransform() {
   updateAnimation(0, true);
   }
 
-void Npc::updateAnimation(uint64_t dt, bool force) {
-  if(auto* effects = owner.globalFx())
+bool Npc::allowsAnimationLod() const {
+  if(isPlayer() || isDead() || weaponState()!=WeaponState::NoWeapon)
+    return false;
+  if(currentTarget!=nullptr || isAttack())
+    return false;
+  return true;
+  }
+
+void Npc::updateAnimation(uint64_t dt, bool force, uint64_t lod) {
+  // without an effect of the time and a clock of its own the scale stays 1: nothing to look up for every character, every frame
+  if(auto* effects = owner.globalFx(); effects!=nullptr && (effects->hasTimeEffects() || visual.pose().hasModelClock()))
     visual.pose().setTimeScale(effects->modelTimeScale(*this),owner.tickCount());
   const auto camera = Gothic::inst().camera();
   if(isPlayer() && camera!=nullptr && camera->isFree())
     dt = 0;
 
+  // a character that moves has its skeleton made at once (the bones are kept in the coordinates of the world)
+  const bool moved = durtyTranform!=0;
   if(durtyTranform) {
     const auto ground = groundNormal();
     if(lastGroundNormal!=ground) {
@@ -6191,9 +6371,14 @@ void Npc::updateAnimation(uint64_t dt, bool force) {
 
     visual.setObjMatrix(pos,false);
     durtyTranform = 0;
+    syncCompatTrafo();
     }
 
-  bool syncAtt = visual.updateAnimation(this,nullptr,owner,dt,force);
+  const uint64_t now      = owner.tickCount();
+  const bool     skeleton = force || moved || lod==0 || now<skeletonTick || now-skeletonTick>=lod;
+  bool syncAtt = visual.updateAnimation(this,nullptr,owner,dt,force,skeleton);
+  if(skeleton)
+    skeletonTick = now;
   if(syncAtt)
     visual.syncAttaches();
   }

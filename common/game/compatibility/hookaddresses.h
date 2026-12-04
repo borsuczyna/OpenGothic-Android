@@ -22,6 +22,10 @@ namespace HookAdr {
   constexpr uint32_t SpriteRender           = 0x64DF20;
   constexpr uint32_t GameRender             = 0x6C8800; // LeGo Render item/view previews
   constexpr uint32_t BarUpdateResolution    = 0x6C30F0;
+  constexpr uint32_t MouseState             = 0x4D40FB; // the engine reads the mouse (SetAcquireJoystick+0x39B): the state is at 0x8D165C, LeGo Cursor
+  constexpr uint32_t ConsoleEval            = 0x6CFDF8; // oCGame::ConsoleEvalFunc, a command the engine does not know: [esp+1064] = zSTRING* of the command, eax = zSTRING* of the answer
+  constexpr uint32_t FocusName              = 0x6C3B79; // oCGame::UpdatePlayerStatus, before the name in the focus is printed: ecx = screen, LeGo sets its font color
+  constexpr uint32_t UpdatePlayerStatus     = 0x6C3140; // oCGame::UpdatePlayerStatus, every frame: ecx = oCGame*, the bars of LeGo follow showPlayerStatus
 
   // CoM
   constexpr uint32_t InventoryInsert        = 0x70C8A8; // oCNpcInventory::Insert: ecx = oCNpcInventory*, esi = oCItem*
@@ -49,4 +53,12 @@ namespace HookAdr {
   constexpr uint32_t DropUnconscious        = 0x735FAB; // oCNpc::DropUnconscious: esi = oCNpc*, CoM keeps the weapons of the hero in some scenes
   constexpr uint32_t StatusScreenShow       = 0x47ED60;
   constexpr uint32_t StatusScreenClose      = 0x47EB50;
+  // CGameManager::ApplySomeSettings: the engine reads the options again after its main menu (CGameManager::Menu and
+  // PostMenu). CoM reads there its own options of the menu (the inventory of G1, the sight, the LOD, the ambient vobs)
+  constexpr uint32_t ApplySomeSettings      = 0x4276B0; // the beginning
+  constexpr uint32_t ApplySomeSettingsEnd   = 0x42926A; // the end
+
+  // Spine (its scripts in many mods): the vibration of the gamepad in an earthquake
+  constexpr uint32_t EarthquakeTrigger      = 0x613F90; // zCEarthquake::OnTrigger: ecx = zCEarthquake*, [esp+4] other, [esp+8] instigator
+  constexpr uint32_t EarthquakeUntrigger    = 0x613FE0; // zCEarthquake::OnUntrigger
   }

@@ -37,6 +37,8 @@ class Workers final {
       }
 
     static uint8_t maxThreads();
+    /// development (perf-skip.txt "workers-notifyall"): every worker is woken for every job, as before
+    static void    setWakeAll(bool all) { wakeAll.store(all); }
 
   private:
     enum { MAX_THREADS=16 };
@@ -80,6 +82,7 @@ class Workers final {
       execWork(minWorkSize<void,F>());
       }
 
+    static inline std::atomic_bool    wakeAll{false};
     static const size_t               taskPerThread;
     static const size_t               taskPerStep;
     bool                              running=true;

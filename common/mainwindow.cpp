@@ -9,6 +9,9 @@
 #include <Tempest/Layout>
 #include <Tempest/Application>
 #include <Tempest/Log>
+#ifdef __ANDROID__
+#include <Tempest/AndroidApi>
+#endif
 
 #include "ui/dialogmenu.h"
 #include "ui/menuroot.h"
@@ -78,6 +81,7 @@ MainWindow::MainWindow(Device& device)
 
   Gothic::inst().onStartLoading.bind(this,&MainWindow::onStartLoading);
   Gothic::inst().onWorldLoaded .bind(this,&MainWindow::onWorldLoaded);
+  Gothic::inst().onSessionEnding.bind(this,&MainWindow::onSessionEnding);
   Gothic::inst().onSessionExit .bind(this,&MainWindow::onSessionExit);
 
   Gothic::inst().onVideo       .bind(this,&MainWindow::onVideo);
@@ -125,10 +129,19 @@ MainWindow::MainWindow(Device& device)
 #ifdef OPENGOTHIC_TOUCH_UI
   setupMobileControls();
 #endif
+#ifdef __ANDROID__
+  androidWindowGen = AndroidApi::nativeWindowGeneration();
+  AndroidApi::setWindowLostHandler([](void* self) {
+    reinterpret_cast<MainWindow*>(self)->androidWindowLost();
+    }, this);
+#endif
   Scripting::game::setup();
   }
 
 MainWindow::~MainWindow() {
+#ifdef __ANDROID__
+  AndroidApi::setWindowLostHandler(nullptr,nullptr);
+#endif
 #ifdef OPENGOTHIC_TOUCH_UI
   androidControls.unbind();
 #endif
@@ -261,7 +274,8 @@ void MainWindow::paintEvent(PaintEvent& event) {
       if(auto* pl = Gothic::inst().player())
         world->script().dmaFocus(*pl,focus);
       // CoM hides the status of the player in a camera of a cutscene (OCGAME__UPDATEPLAYERSTATUS_REPLACECHECKINGGLOBALCUTSCENE)
-      const bool inCamera = world->script().dmaCutsceneStatusHidden();
+      // a mod of Ikarus can hide the status of the player itself (MEM_Game.showPlayerStatus = 0)
+      const bool inCamera = world->script().dmaCutsceneStatusHidden() || !world->script().dmaPlayerStatusShown();
       if(!inCamera) {
         paintFocus(p,focus,vp);
         CombatFx::inst().paint(p,vp,w(),h(),Gothic::interfaceScale(this));
@@ -349,6 +363,37 @@ void MainWindow::paintEvent(PaintEvent& event) {
     wx->dbgClusters(p, Vec2(float(w()), float(h())));
     }
   }
+
+#ifdef __ANDROID__
+void MainWindow::androidWindowLost() {
+  // Android takes the surface when the game goes to the background: the swapchain leaves it now (else, after the return, the
+  // frames went to the dead surface: a black screen). The port of New Balance, fixes 73 and 74.
+  for(auto& i:fence)
+    i.wait();
+  device.waitIdle();
+  swapchain.reset();   // no native window: the swapchain and its surface are destroyed, nothing new is made
+  androidWindowGen = AndroidApi::nativeWindowGeneration();
+  }
+
+bool MainWindow::androidWindowCheck() {
+  // after the background the window has the same size, so no resize event comes: the swapchain is made here on the new
+  // surface. false: nothing to draw on
+  const auto gen = AndroidApi::nativeWindowGeneration();
+  if(gen!=androidWindowGen || swapchain.imageCount()==0) {
+    for(auto& i:fence)
+      i.wait();
+    device.waitIdle();
+    swapchain.reset();
+    androidWindowGen = gen;
+    if(swapchain.imageCount()==0)
+      return false;
+    Log::i("android: the swapchain is made anew (",swapchain.w(),"x",swapchain.h(),")");
+    if(auto camera = Gothic::inst().camera())
+      camera->setViewport(swapchain.w(),swapchain.h());
+    }
+  return true;
+  }
+#endif
 
 void MainWindow::resizeEvent(SizeEvent&) {
   for(auto& i:fence)
@@ -441,6 +486,12 @@ void MainWindow::processMouse(MouseEvent& event, bool enable) {
 
 void MainWindow::tickMouse(uint64_t dt) {
   auto camera = Gothic::inst().camera();
+  if(auto* world = Gothic::inst().world()) {
+    // the scripts read the mouse first (LeGo Cursor); what they leave of it turns the camera
+    int wheel = dWheel;
+    world->script().dmaMouse(dMouse.x,dMouse.y,wheel,mouseP[Event::ButtonLeft],mouseP[Event::ButtonMid],mouseP[Event::ButtonRight]);
+    }
+  dWheel = 0;
   if(dialogs.hasContent() || Gothic::inst().isPause() || camera==nullptr || camera->isCutscene()) {
     dMouse = Point();
     return;
@@ -495,6 +546,7 @@ void MainWindow::onSettings() {
   }
 
 void MainWindow::mouseWheelEvent(MouseEvent &event) {
+  dWheel += event.delta;
   if(auto camera = Gothic::inst().camera())
     camera->changeZoom(event.delta);
   }
@@ -722,6 +774,13 @@ void MainWindow::focusEvent(FocusEvent &event) {
     dMouse = Point();
     }
 #endif
+#ifdef __ANDROID__
+  // the game in the background waits for the player: the sound (effects and music) must not go on meanwhile
+  if(!event.in && AndroidInput::preferences().background!=0)
+    Gothic::inst().setSoundOutputPaused(true);
+  if(event.in)
+    Gothic::inst().setSoundOutputPaused(false);
+#endif
   if(!event.in) {
     clearInput();
     return;
@@ -761,7 +820,15 @@ void MainWindow::paintFocus(Painter& p, const Focus& focus, const Matrix4x4& vp)
     iy = tsize.h;
   if(iy>h())
     iy = h();
-  fnt.drawText(p,ix,iy,focus.displayName());
+  uint32_t nameColor = 0;
+  if(world->script().dmaFocusNameColor(nameColor)) {
+    // LeGo FocusNames: the color of the name by the attitude to the hero
+    const auto cl = Tempest::Color(float((nameColor>>16)&0xFF)/255.f,float((nameColor>>8)&0xFF)/255.f,
+                                   float(nameColor&0xFF)/255.f,float((nameColor>>24)&0xFF)/255.f);
+    fnt.tinted(cl).drawText(p,ix,iy,focus.displayName());
+    } else {
+    fnt.drawText(p,ix,iy,focus.displayName());
+    }
 
   if(focus.npc!=nullptr && !focus.npc->isDead() &&
      !(focus.npc->handle().aivar[15]!=0 && world->script().dmaHidesPartyFocus())) {   // CoM: no bar for the companions
@@ -1203,6 +1270,21 @@ void MainWindow::onMarvinKey() {
   }
 
 uint64_t MainWindow::tick() {
+  if(!brokenArchivesShown) {
+    // the archives of the game that cannot be read: without them the game starts with a black world or not at all, the player
+    // is told what to do instead of a game that "does not work"
+    brokenArchivesShown = true;
+    auto broken = Resources::brokenArchives();
+    if(!broken.empty()) {
+      std::string text = std::to_string(broken.size()) + " archives of the game cannot be read, the files are damaged or not whole "
+                         "(an interrupted download or copy). Remove the game and download or copy it again.\n";
+      for(size_t i=0; i<broken.size() && i<12; ++i)
+        text += "\n" + broken[i];
+      if(broken.size()>12)
+        text += "\n...";
+      errorScreen.report("Damaged files of the game",text);
+      }
+    }
   if(CommandLine::inst().doShowErrors())
     errorScreen.poll();
   if(errorScreen.isActive())
@@ -1518,10 +1600,14 @@ void MainWindow::loadGame(std::string_view slot) {
   }
 
 void MainWindow::saveGame(std::string_view slot, std::string_view name) {
-  if(dialogs.isActive())
+  if(dialogs.isActive()) {
+    Log::i("The game is not saved to ",slot,": a dialog is open");
     return;
-  if(auto w = Gothic::inst().world(); w!=nullptr && w->currentCs()!=nullptr)
+    }
+  if(auto w = Gothic::inst().world(); w!=nullptr && w->currentCs()!=nullptr) {
+    Log::i("The game is not saved to ",slot,": a cutscene runs");
     return;
+    }
   if(auto w = Gothic::inst().world(); w!=nullptr && w->script().dmaSaveDisabled()) {
     // CoM does not let the player save in its scenes
     Log::i("The scripts of the mod do not allow saving now (ENABLESAVEGAME)");
@@ -1624,6 +1710,14 @@ void MainWindow::onWorldLoaded() {
   player.clearFocus();
   }
 
+void MainWindow::onSessionEnding() {
+  // called before the session goes away (GameSession::tick): no pointers to its characters and items stay in the menus
+  player   .clearInput();
+  player   .clearFocus();
+  inventory.onWorldChanged();
+  dialogs  .onWorldChanged();
+  }
+
 void MainWindow::onSessionExit() {
   rootMenu.setMainMenu();
   }
@@ -1687,6 +1781,10 @@ void MainWindow::render(){
   const char* phase = "start";
   static int oomFrames = 0;
   try {
+#ifdef __ANDROID__
+    if(!androidWindowCheck())
+      return;
+#endif
     static uint64_t time=Application::tickCount();
 
     static bool once=true;
@@ -1790,6 +1888,8 @@ void MainWindow::render(){
     auto frameTime = maxFpsInv;
     if(!Gothic::inst().isInGame() && !video.isActive())
       frameTime = std::max<uint64_t>(frameTime,16);
+    else if(renderPerfSkip("fpscap"))
+      frameTime = 0;   // development: the frame time below the limit is measured (perf-skip.txt, Renderer)
     if(t-time<frameTime) {
       uint32_t delay = uint32_t(frameTime-(t-time));
       Application::sleep(delay);

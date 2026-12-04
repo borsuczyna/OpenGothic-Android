@@ -14,6 +14,14 @@
 #include "safegpu.h"
 #include "utils/androidinput.h"
 #include "utils/string_frm.h"
+#include "utils/workers.h"
+
+#include <Tempest/Application>
+#include <Tempest/TextCodec>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <set>
 
 using namespace Tempest;
 
@@ -39,6 +47,63 @@ static float linearstep(float edge0, float edge1, float x) {
   float t = std::min(std::max((x - edge0) / (edge1 - edge0), 0.f), 1.f);
   return t;
   };
+
+namespace Tempest {
+// development: the time of the GPU between the debug markers (lib/Tempest, the Vulkan command buffer)
+void        gpuTimingEnable(bool on);
+std::string gpuTimingReport();
+}
+
+namespace {
+/// Development: the passes named in perf-skip.txt of the folder of the game are left out, so the cost of one pass is measured over
+/// adb on a phone (the frame with it and without it, in the same heat of the phone). Read once a second; without the file nothing.
+/// Names: hiz shadowmap sunshadow sun ambient lights sky ssao water translucent reflections wet fog aa
+struct PerfSkip {
+  std::set<std::string> names;
+  uint64_t              next = 0;
+
+  void update() {
+    const uint64_t t = Tempest::Application::tickCount();
+    if(t<next)
+      return;
+    next = t+1000;
+    names.clear();
+    std::ifstream in(Tempest::TextCodec::toUtf8(Gothic::nestedPath({u"perf-skip.txt"},Tempest::Dir::FT_File)));
+    std::string w;
+    while(in >> w)
+      names.insert(w);
+    Workers::setWakeAll(names.count("workers-notifyall")>0);
+    // "gputime": the ms of the GPU of every pass, the average of the last second, in gpu-time.txt next to perf-skip.txt
+    const bool timing = names.count("gputime")>0;
+    if(timing && timingOn) {
+      std::ofstream out(Tempest::TextCodec::toUtf8(Gothic::nestedPath({u"gpu-time.txt"},Tempest::Dir::FT_File)));
+      out << Tempest::gpuTimingReport();
+      }
+    if(timing!=timingOn)
+      Tempest::gpuTimingEnable(timing);
+    timingOn = timing;
+    }
+  bool timingOn = false;
+  bool operator()(const char* name) const { return !names.empty() && names.count(name)>0; }
+  /// a number after a prefix: "shadowpx4" -> 4
+  int value(const char* prefix, int def) const {
+    const size_t n = std::strlen(prefix);
+    for(auto& w:names)
+      if(w.size()>n && w.compare(0,n,prefix)==0)
+        return std::atoi(w.c_str()+n);
+    return def;
+    }
+  };
+PerfSkip perfSkip;
+}
+
+bool renderPerfSkip(const char* name) {
+  return perfSkip(name);
+  }
+
+int renderPerfValue(const char* prefix, int def) {
+  return perfSkip.value(prefix,def);
+  }
 
 static Size tileCount(Size sz, int s) {
   sz.w = (sz.w+s-1)/s;
@@ -102,8 +167,18 @@ Renderer::Renderer() {
   sky.cloudsLut     = device.image2d   (sky.lutRGBAFormat,  2,  1);
   sky.transLut      = device.attachment(sky.lutRGBFormat, 256, 64);
   sky.multiScatLut  = device.attachment(sky.lutRGBFormat,  32, 32);
-  sky.viewLut       = device.attachment(Tempest::TextureFormat::RGBA32F, 128, 64);
-  sky.viewCldLut    = device.attachment(Tempest::TextureFormat::RGBA32F, 512, 256);
+#if defined(__ANDROID__)
+  // The view of the sky and of the clouds are drawn every frame and sampled with a bilinear filter: on a phone RGBA16F halves the
+  // bytes that are written and read, and it can always be filtered (the linear filter of RGBA32F is optional in Vulkan and some
+  // Mali GPUs lack it: Tempest falls back to the nearest texel, the sky gets steps). The range of 16-bit floats holds the sky.
+  const auto skyViewFormat = device.properties().hasAttachFormat(Tempest::TextureFormat::RGBA16F) &&
+                             device.properties().hasSamplerFormat(Tempest::TextureFormat::RGBA16F)
+                             ? Tempest::TextureFormat::RGBA16F : Tempest::TextureFormat::RGBA32F;
+#else
+  const auto skyViewFormat = Tempest::TextureFormat::RGBA32F;
+#endif
+  sky.viewLut       = device.attachment(skyViewFormat, 128, 64);
+  sky.viewCldLut    = device.attachment(skyViewFormat, 512, 256);
   sky.irradianceLut = device.image2d(TextureFormat::RGBA32F, 3,2);
 
   setupSettings();
@@ -544,6 +619,15 @@ void Renderer::prepareSky(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldVi
     cmd.setPipeline(shaders.skyMultiScattering);
     cmd.draw(nullptr, 0, 3);
     }
+#ifdef __ANDROID__
+  else {
+    // phones: the views of the sky and of the clouds every second frame (they follow the sun, the height of the camera and the
+    // clouds, all of them slow); the other frame uses the last ones, the images are kept
+    static uint64_t skyFrame = 0;
+    if(((++skyFrame)&1)!=0 && !perfSkip("sky-full"))
+      return;
+    }
+#endif
 
   auto sz = Vec2(float(sky.viewLut.w()), float(sky.viewLut.h()));
   cmd.setFramebuffer({{sky.viewLut, Tempest::Discard, Tempest::Preserve}});
@@ -669,7 +753,22 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
   if(requiresLightsTree())
     prepareLightsBvh(cmd, wview);
 
-  updateCamera(wview, camera);
+  // Phones: the far cascade of the sun shadow is drawn every second frame (~9 ms of a frame of ~31 ms on a POCO F7 in Khorinis: the
+  // static objects and the characters of a wide area); the other frame samples the last map with the last matrices
+  {
+    const auto  sunDir  = wview.mainLight().dir();
+    const bool  canHold = farShadowHold && !shadowMap[1].isEmpty() && farShadowDrawn &&
+                          (sunDir-farShadowSun).quadLength()<1e-3f;   // the sun moves a little with the time of the game
+    holdFarShadow = canHold && (++frameNo%2)==1;
+    const auto  keep    = shadowMatrix[1];
+    updateCamera(wview, camera);
+    if(holdFarShadow) {
+      shadowMatrix[1] = keep;
+      } else {
+      farShadowSun    = sunDir;
+      farShadowDrawn  = !shadowMap[1].isEmpty();
+      }
+  }
 
   static bool updFr = true;
   if(updFr){
@@ -687,7 +786,7 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
     }
 
   prepareUniforms(wview);
-  wview.preFrameUpdate(camera, tickCount, fId);
+  wview.preFrameUpdate(camera, tickCount, fId, holdFarShadow);
   wview.prepareGlobals(cmd,fId);
 
   if(settings.pathTraceEnabled) {
@@ -698,10 +797,11 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
     return;
     }
 
+  perfSkip.update();
   wview.visibilityPass(cmd, 0);
   prepareSky(cmd, wview);
 
-  if(!SafeGpu::noHiZ()) {
+  if(!SafeGpu::noHiZ() && !perfSkip("hiz") && !perfSkip("nohiz")) {
     drawHiZ (cmd, wview);
     buildHiZ(cmd);
     }
@@ -709,7 +809,8 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
   wview.visibilityPass(cmd, 1);
   drawGBuffer(cmd, fId, wview);
 
-  drawShadowMap(cmd, fId, wview);
+  if(!perfSkip("shadowmap"))
+    drawShadowMap(cmd, fId, wview);
   prepareEpipolar(cmd, wview);
 
   drawVsm(cmd, wview);
@@ -721,27 +822,41 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
 
   prepareIrradiance(cmd, wview);
   prepareExposure(cmd, wview);
-  prepareSSAO(cmd, wview);
-  prepareFog (cmd, wview);
+  if(!perfSkip("ssao"))
+    prepareSSAO(cmd, wview);
+  if(!perfSkip("fogluts"))
+    prepareFog (cmd, wview);
   prepareGi  (cmd, wview);
   prepareSurfels(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
-  drawShadowResolve(cmd, wview);
-  drawAmbient(cmd, wview);
-  drawLights(cmd, wview);
-  drawSky(cmd, wview);
+  {
+    auto* sunPso = shadow.directLightPso;
+    if(perfSkip("sunshadow"))
+      shadow.directLightPso = &shaders.directLight;
+    if(!perfSkip("sun"))
+      drawShadowResolve(cmd, wview);
+    shadow.directLightPso = sunPso;
+  }
+  if(!perfSkip("ambient"))
+    drawAmbient(cmd, wview);
+  if(!perfSkip("lights"))
+    drawLights(cmd, wview);
+  if(!perfSkip("sky"))
+    drawSky(cmd, wview);
   drawLightTreeDbg(sceneLinear, cmd, wview);
 
   stashSceneAux(cmd);
 
-  drawGWater(cmd, wview);
+  if(!perfSkip("water"))
+    drawGWater(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Preserve, Tempest::Preserve});
   cmd.setDebugMarker("Sun&Moon");
   drawSunMoon(cmd, wview);
   cmd.setDebugMarker("Translucent");
-  wview.drawTranslucent(cmd, fId);
+  if(!perfSkip("translucent"))
+    wview.drawTranslucent(cmd, fId);
 
   //drawHashDbg(sceneLinear, cmd, wview);
   drawProbesDbg(cmd, wview);
@@ -755,18 +870,21 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
   drawLightsHud(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
-  drawReflections(cmd, wview);
-  drawWetGround(cmd, wview, fId);
+  if(!perfSkip("reflections"))
+    drawReflections(cmd, wview);
+  if(!perfSkip("wet"))
+    drawWetGround(cmd, wview, fId);
   drawGizmo(cmd, wview);
   if(camera.isInWater()) {
     cmd.setDebugMarker("Underwater");
     drawUnderwater(cmd, wview);
     } else {
     cmd.setDebugMarker("Fog");
-    drawFog(cmd, wview);
+    if(!perfSkip("fog"))
+      drawFog(cmd, wview);
     }
 
-  if(settings.aaEnabled) {
+  if(settings.aaEnabled && !perfSkip("aa")) {
     cmd.setDebugMarker("CMAA2 & Tonemapping");
     drawCMAA2(result, cmd, wview);
     } else {
@@ -1872,6 +1990,10 @@ void Renderer::drawShadowMap(Encoder<CommandBuffer>& cmd, uint8_t fId, WorldView
   for(uint8_t i=0; i<Resources::ShadowLayers; ++i) {
     if(shadowMap[i].isEmpty())
       continue;
+    if(perfSkip(i==0 ? "shadow0" : "shadow1"))
+      continue;
+    if(i==1 && holdFarShadow && !perfSkip("shadowhold-off"))
+      continue;   // the map of the last frame is sampled (Renderer::draw)
     cmd.setDebugMarker(string_frm("ShadowMap #",i));
     cmd.setFramebuffer({}, {shadowMap[i], 0.f, Tempest::Preserve});
     if(view.mainLight().dir().y > Camera::minShadowY)
@@ -2013,11 +2135,15 @@ void Renderer::prepareSSAO(Encoder<CommandBuffer>& cmd, WorldView& wview) {
   push.projInv.inverse();
 
   auto& device = Resources::device();
-  if(ssao.ssaoBuf.size()!=zbuffer.size()) {
+  // Phones: the AO at half of the resolution with 16 samples (ssao_lq). At full resolution with 32 samples it took ~16 ms of a frame
+  // of ~44 ms on a POCO F7 (Adreno 825, 2772x1280, Khorinis in the rain: 22.7 -> 36.4 FPS without it). The ambient light reads it
+  // with a bilinear sampler, the blur is aware of the depth.
+  const Size aoSize = ssaoHalfRes ? Size((zbuffer.w()+1)/2, (zbuffer.h()+1)/2) : zbuffer.size();
+  if(ssao.ssaoBuf.size()!=aoSize) {
     Resources::recycle(std::move(ssao.ssaoBuf));
     Resources::recycle(std::move(ssao.ssaoBlur));
-    ssao.ssaoBuf  = device.image2d(ssao.aoFormat, zbuffer.size());
-    ssao.ssaoBlur = device.image2d(ssao.aoFormat, zbuffer.size());
+    ssao.ssaoBuf  = device.image2d(ssao.aoFormat, aoSize);
+    ssao.ssaoBlur = device.image2d(ssao.aoFormat, aoSize);
     }
 
   cmd.setFramebuffer({});
@@ -2029,7 +2155,7 @@ void Renderer::prepareSSAO(Encoder<CommandBuffer>& cmd, WorldView& wview) {
   cmd.setBinding(3, gbufNormal,  Sampler::nearest(ClampMode::ClampToEdge));
   cmd.setBinding(4, zbuffer,     Sampler::nearest(ClampMode::ClampToEdge));
   cmd.setPushData(&push, sizeof(push));
-  cmd.setPipeline(shaders.ssao);
+  cmd.setPipeline(ssaoHalfRes ? shaders.ssaoLq : shaders.ssao);
   cmd.dispatchThreads(ssao.ssaoBuf.size());
 
   cmd.setBinding(0, ssao.ssaoBlur);
@@ -2076,8 +2202,18 @@ void Renderer::prepareFog(Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview
     case VolumetricLQ:
       break;
     case VolumetricHQ: {
-      auto& occlusionLut = usesImage2d(sky.occlusionLut, TextureFormat::R32U, zbuffer.size());
-      if(settings.vsmEnabled && !settings.rtsmEnabled && !settings.pathTraceEnabled) {
+      if(perfSkip("fogocclusion"))
+        break;
+      const bool epipolarOcclusion = settings.vsmEnabled && !settings.rtsmEnabled && !settings.pathTraceEnabled;
+      // Phones: the shadows in the fog (32 samples of the shadow map a pixel) at half of the resolution, ~5.5 of ~30 ms of a frame
+      // on an Adreno 825 at full resolution. The fog reads the LUT scaled (fog.frag, occlusionScale); the fog is soft anyway.
+      Size occlusionSize = zbuffer.size();
+#ifdef __ANDROID__
+      if(!epipolarOcclusion && !perfSkip("fogocclusion-full"))
+        occlusionSize = Size((zbuffer.w()+1)/2, (zbuffer.h()+1)/2);
+#endif
+      auto& occlusionLut = usesImage2d(sky.occlusionLut, TextureFormat::R32U, occlusionSize);
+      if(epipolarOcclusion) {
         cmd.setFramebuffer({});
         cmd.setBinding(0, occlusionLut);
         cmd.setBinding(1, epipolar.epTrace);
@@ -2786,12 +2922,12 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
   cmd.setBinding(2, gbufNormal,  Sampler::nearest());
   if(settings.giMethod==GiMethod::IrrC && settings.zCloudShadowScale) {
     cmd.setBinding(3, surf.irrImage, Sampler::nearest(ClampMode::ClampToEdge));
-    cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge)); //TODO: remove once splatting is working
+    cmd.setBinding(4, ssao.ssaoBlur, ssaoSampler()); //TODO: remove once splatting is working
     cmd.setBinding(5, surf.surfels);
     cmd.setPipeline(shaders.ambientLightSurf);
     }
   else if(settings.giMethod==GiMethod::Probes && settings.zCloudShadowScale) {
-    cmd.setBinding(3, ssao.ssaoBlur, Sampler::nearest());
+    cmd.setBinding(3, ssao.ssaoBlur, ssaoHalfRes ? Sampler::bilinear() : Sampler::nearest());
     cmd.setBinding(4, zbuffer,       Sampler::nearest());
     cmd.setBinding(5, gi.hashTable);
     cmd.setBinding(6, gi.probes);
@@ -2800,7 +2936,7 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     }
   else if(settings.zCloudShadowScale) {
     cmd.setBinding(3, sky.irradianceLut);
-    cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(4, ssao.ssaoBlur, ssaoSampler());
     cmd.setPipeline(shaders.ambientLightSsao);
     }
   else {

@@ -123,13 +123,24 @@ elseif(UNIX)
   target_link_libraries(${PROJECT_NAME} -lpthread -ldl)
 endif()
 
+# zip (before ZenKit: the packed volumes of Union are blocks of zlib that ZenKit reads with this miniz)
+include_directories(lib/miniz)
+add_definitions(-DMINIZ_NO_STDIO)
+
 # ZenKit
 set(BUILD_SQUISH_WITH_SSE2     OFF CACHE INTERNAL "")
 set(ZK_ENABLE_ASAN             OFF CACHE INTERNAL "")
 set(ZK_ENABLE_DEPRECATION      OFF CACHE INTERNAL "")
+# the volumes of Union (Data/Plugins/zMarkItems.vdf, Union.vdf...): ZenKit takes miniz from cmake/miniz, not from the internet
+set(ZK_ENABLE_ZIPPED_VDF       ON  CACHE INTERNAL "")
+set(FETCHCONTENT_SOURCE_DIR_MINIZ "${CMAKE_CURRENT_SOURCE_DIR}/cmake/miniz" CACHE INTERNAL "")
 
 include(cmake/zenkitpatch.cmake)
 add_subdirectory(lib/ZenKit)
+if(NOT MSVC)
+  # the writer of the packed volumes keeps the result of mz_compress only for an assert: unused in a release build (-Werror)
+  target_compile_options(zenkit PRIVATE -Wno-error=unused-variable)
+endif()
 target_link_libraries(${PROJECT_NAME} zenkit)
 
 # dmusic
@@ -162,10 +173,7 @@ if(TARGET minivorbis)
   target_compile_definitions(${PROJECT_NAME} PRIVATE OPENGOTHIC_RECORDED_MUSIC)
 endif()
 
-# zip
-include_directories(lib/miniz)
-add_definitions(-DMINIZ_NO_STDIO)
-add_library(miniz STATIC EXCLUDE_FROM_ALL "lib/miniz/miniz.h" "lib/miniz/miniz.c")
+# zip (the target is made by ZenKit from cmake/miniz)
 target_link_libraries(${PROJECT_NAME} miniz)
 
 # JavaScript for the mods
@@ -267,8 +275,8 @@ if(ANDROID)
   add_android_apk(OpenGothic-apk
     PACKAGE_NAME org.opengothic.mobile
     # The version that the launcher compares with the release of the repository (UpdateCheck.java); the code grows with every release
-    VERSION_CODE 96
-    VERSION_NAME "0.9.6"
+    VERSION_CODE 97
+    VERSION_NAME "0.9.7"
     CODE Gothic2Notr
     MANIFEST android/AndroidManifest.xml
     JAVA_DIRS android/java
@@ -288,7 +296,40 @@ if(ANDROID)
       "com.squareup.okhttp3:okhttp:5.3.2"
       "com.squareup.okio:okio:3.16.0"
       # RAR and 7z archives of the mods from Sefaris (android/java/org/opengothic/app/SefarisArchive.java)
-      "me.zhanghai.android.libarchive:library:1.1.6")
+      "me.zhanghai.android.libarchive:library:1.1.6"
+      # RAR 4 (RAR 1.5 to 4.x): the decoder of libarchive breaks some of them (WastelandMod2_PL.rar), junrar is a port of UnRAR
+      "com.github.junrar:junrar:8.1.2")
+
+  # Gothic II New Balance: the engine of the mod (the submodule nb/, the fork of OpenGothic by the author of the port of NB) changes
+  # the engine in many places, so it is built as a project of its own, with its own Tempest and ZenKit, and goes into the APK as
+  # libGothic2NotrNB.so next to libGothic2Notr.so (android/java/.../NbGameActivity.java, a process of its own). Without the submodule
+  # (git submodule update --init --recursive nb) the APK has no New Balance and the launcher no card for it.
+  if(NOT TEMPEST_ANDROID_GRADLE_BUILD AND TARGET OpenGothic-apk AND EXISTS "${CMAKE_SOURCE_DIR}/nb/lib/Tempest/Engine/CMakeLists.txt")
+    include(ExternalProject)
+    set(NB_JNI "${CMAKE_BINARY_DIR}/nb-jni")
+    ExternalProject_Add(nb-engine
+      SOURCE_DIR "${CMAKE_SOURCE_DIR}/nb"
+      BINARY_DIR "${CMAKE_BINARY_DIR}/nb"
+      CMAKE_GENERATOR "${CMAKE_GENERATOR}"
+      CMAKE_ARGS
+        "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+        "-DANDROID_ABI=${ANDROID_ABI}"
+        "-DANDROID_PLATFORM=${ANDROID_PLATFORM}"
+        "-DANDROID_STL=c++_static"
+        "-DCMAKE_BUILD_TYPE=Release"
+        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+        "-DGLSLANGVALIDATOR=${GLSLANGVALIDATOR}"
+        # only the library: the APK is ours (add_android_apk of the project of NB stops at the options of the link)
+        "-DTEMPEST_ANDROID_GRADLE_BUILD=ON"
+      BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target Gothic2Notr
+      INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy <BINARY_DIR>/opengothic/libGothic2Notr.so "${NB_JNI}/${ANDROID_ABI}/libGothic2NotrNB.so"
+      BUILD_ALWAYS ON
+      USES_TERMINAL_BUILD ON)
+    add_dependencies(OpenGothic-apk nb-engine)
+    # the library is packed by Gradle like a prebuilt one (configure_file of add_android_apk writes build.gradle anew at every configure)
+    file(APPEND "${CMAKE_BINARY_DIR}/OpenGothic-apk/build.gradle"
+      "\n// Gothic II New Balance (CMakeLists.txt, nb-engine)\nandroid.sourceSets.main.jniLibs.srcDirs += ['${NB_JNI}']\n")
+  endif()
 endif()
 
 # installation

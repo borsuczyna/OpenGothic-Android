@@ -26,7 +26,7 @@ class ImGuiBackend final {
     void mouseMove  (float x, float y);
     void mouseButton(int button, bool down);
     void mouseWheel (float x, float y);
-    /// the finger is a mouse that scrolls
+    /// the finger is a mouse that scrolls: the content follows it by pixels, applied in the next frame
     void scrollByPixels(float dy);
     void key (Tempest::Event::KeyType key, bool down);
     void text(uint32_t unicode);
@@ -41,4 +41,5 @@ class ImGuiBackend final {
     ImGuiContext*          ctx   = nullptr;
     Tempest::Sprite        font;
     float                  scale = 0;
+    float                  pendingScroll = 0;
   };

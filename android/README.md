@@ -1,14 +1,14 @@
 # Android
 
-An ARM64 APK using Tempest's Android backend. Requires Android 7 (API 24) and Vulkan 1.1. Android window destruction closes the application, including when backgrounding or locking destroys its surface, so save the game before switching applications.
+An ARM64 APK using Tempest's Android backend. Requires Android 7 (API 24) and Vulkan 1.1. By default Android window destruction closes the application, including when backgrounding or locking destroys its surface, so save the game before switching applications. With **Game in the background** (settings, System, off by default) the game stays: drawing stops until a new window and swapchain come, and the sound output is paused (`AndroidApi::setKeepInBackground`, `SoundDevice::pauseOutput`).
 
-The application has a launcher (`android/java`) that imports the game files and starts the native `GameActivity`. Controls are drawn and handled by the engine, see `common/utils/androidinput.cpp`.
+The application has a launcher (`android/java`) that imports the game files and starts the native `GameActivity` (or `NbGameActivity` for New Balance, see below; both extend `EngineActivity`). Controls are drawn and handled by the engine, see `common/utils/androidinput.cpp`.
 
 ## Build
 
 Install JDK 17, Gradle 8.9, CMake 3.22.1 or newer, Ninja and the Android SDK with SDK 35, build-tools 35.0.0, NDK 27.0.12077973 and SDK CMake 3.22.1. Set `JAVA_HOME`, `ANDROID_HOME` and `VULKAN_SDK`. Put Gradle, Ninja and the host Vulkan SDK's `glslangValidator` on `PATH`. Vulkan headers come from the host SDK; Android links the NDK's Vulkan loader.
 
-Clone this fork with `git clone --recursive https://github.com/borsuczyna/OpenGothic-Android.git` and enter `OpenGothic-Android`, or run `git submodule update --init --recursive` in an existing checkout. Replace `/path/to/ndk` below with the NDK installation directory. The same commands work in PowerShell and a Linux shell.
+Clone this fork with `git clone --recursive https://github.com/borsuczyna/OpenGothic-Android.git` and enter `OpenGothic-Android`, or run `git submodule update --init --recursive` in an existing checkout. The submodule `nb/` is the engine of New Balance: the APK target builds it too (an `ExternalProject` in `CMakeLists.txt`, output `build/android/nb-jni`), so the first build takes longer; without the submodule the APK has no New Balance. Replace `/path/to/ndk` below with the NDK installation directory. The same commands work in PowerShell and a Linux shell.
 
 ```sh
 cmake -S . -B build/android -G Ninja -DCMAKE_TOOLCHAIN_FILE=/path/to/ndk/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
@@ -21,13 +21,19 @@ APK: `build/android/OpenGothic-apk/build/outputs/apk/release/OpenGothic-apk-rele
 
 ## Launcher
 
-The first screen is the login to Steam (`SteamLoginActivity`) when nobody is signed in; "Continue without an account" goes to the library and the games are imported from a ZIP then. The library (`LauncherActivity`) has a card for Gothic, Gothic II and The Chronicles of Myrtana: **Play** when the game is installed, **Download** when the account owns it, **Import** otherwise. The games live next to each other (`Gothic1`, `Gothic2`, `Myrtana` in the files of the application), the one that is played is written to `game.txt` for the engine. The covers are in `android/launcher-assets/covers` (assets of the APK).
+The first screen is the login to Steam (`SteamLoginActivity`) when nobody is signed in; "Continue without an account" goes to the library and the games are imported from a ZIP then. The library (`LauncherActivity`) has a card for Gothic, Gothic II, The Chronicles of Myrtana and Gothic II: New Balance: **Play** when the game is installed, **Download** when the account owns it, **Import** otherwise. The games live next to each other (`Gothic1`, `Gothic2`, `Myrtana` in the files of the application), the one that is played is written to `game.txt` for the engine. The covers are in `android/launcher-assets/covers` (assets of the APK).
 
-**Spine** in the header opens the database of Gothic mods of [Spine](https://github.com/ClockworkOrigins/Spine): browse, download into `Gothic1`/`Gothic2`, play. Mods that need Ikarus or LeGo are refused while they download. See [docs/SPINE.md](../docs/SPINE.md). **Sefaris** next to it opens the catalog of [sefaris.eu](https://sefaris.eu) (mostly Polish mods): a mod is installed from a file on Google Drive, a ZIP file or an unpacked folder and played like a Spine mod, see [docs/SEFARIS.md](../docs/SEFARIS.md). The screens are landscape in both directions (userLandscape): with the auto-rotate of the phone switched on they turn by 180 degrees with the phone, so a pad that is clamped to the phone the other way up can be used; when the rotation is locked the screen stays.
+**Spine** in the header opens the database of Gothic mods of [Spine](https://github.com/ClockworkOrigins/Spine): browse, download into `Gothic1`/`Gothic2`, play. Mods that use Ikarus or LeGo get a yellow "Ikarus/LeGo: partial" warning, as the support is incomplete. See [docs/SPINE.md](../docs/SPINE.md). **Sefaris** next to it opens the catalog of [sefaris.eu](https://sefaris.eu) (mostly Polish mods): a mod is installed from a file on Google Drive, a ZIP file or an unpacked folder and played like a Spine mod, see [docs/SEFARIS.md](../docs/SEFARIS.md). The screens are landscape in both directions (userLandscape): with the auto-rotate of the phone switched on they turn by 180 degrees with the phone, so a pad that is clamped to the phone the other way up can be used; when the rotation is locked the screen stays.
 
 The launcher asks GitHub for the release of the repository at the start (`UpdateCheck.java`): when the version in the name of the release is higher than the `VERSION_NAME` of the application (`add_android_apk` in `CMakeLists.txt`), "Update available" shows in the header and opens the page of the release. Raise the version there with every release.
 
 The update installs itself (`AppUpdate.java`): the launcher offers it once for every version (the chip stays for later), downloads the first `.apk` of the release straight into a session of the system installer and commits it. Android always asks the player to confirm the installation, and asks once to allow the launcher to install packages ("install unknown apps"). Attach the APK to the release; it has to be **signed with the same key** as the installed one, or the system refuses it with the reason.
+
+## New Balance
+
+Gothic II: New Balance is played with the engine of the author of its port ([matixds99/OpenGothic-Android](https://github.com/matixds99/OpenGothic-Android), branch `touch-ui`), the submodule `nb/`. It is built as `libGothic2NotrNB.so` and started by `NbGameActivity` in its own process (`:nb`), so the two engines never share a process; the other games keep this engine. The port's history of changes is `nb/CHANGELOG.md`. To update it, move the submodule to a newer commit of that branch.
+
+The card is shown when the library is in the APK (`NbEngine.packaged`). The folder is a Gothic II installation with the volumes of the mod (`Data/AB_*.vdf`), chosen with **A folder on the phone** or imported from a ZIP. Before every start `NbEngine.prepare` writes `System/GothicII.ini` from the template `android/launcher-assets/nb/GothicII.ini` with the `AB_*.vdf` volumes that the folder has (template order first); an ini that is not the one of the mod is kept as `GothicII.ini.bak`, and a folder without `Data/AB_Scripts.vdf` gets a message instead of a start. `game.txt` gets the absolute path of the folder, which is also the work folder of this engine: its saves and logs are there. **Import a save from the PC** in the menu of the card copies a `savegameN` folder to `Saves/import`.
 
 ## Steam
 
@@ -41,7 +47,7 @@ Use legally owned installations of Gothic, Gothic II: Night of the Raven and The
 
 Make a ZIP of the installation: `Data`, `_work` and `System` have to be at the root of the archive, or in a single folder in it. Choose **Import game files** in the launcher; the files are copied to the app-specific storage, no storage permissions are needed.
 
-Or play from a folder that already is on the phone, without copying it: **Import** (or the menu of the card) > **A folder on the phone**. The launcher asks once for the access to all the files (Android 11 and newer: *All files access* in the settings; older versions: the storage permission), lists the folders and takes the one that has `Data`, `_work` and `System`. The game is played from there (the full path is the first line of `game.txt`, the engine falls back to the folders of the launcher when it is gone), the saves stay in the files of the application as before, and the folder is never changed or deleted by the launcher: the menu of the card only has **Stop using this folder**.
+Or play from a folder that already is on the phone, without copying it: **Import** (or the menu of the card) > **A folder on the phone**. The launcher asks once for the access to all the files (Android 11 and newer: *All files access* in the settings; older versions: the storage permission), lists the folders and takes the one that has `Data`, `_work` and `System`. The game is played from there (the full path is the first line of `game.txt`, the engine falls back to the folders of the launcher when it is gone), the saves stay in the work folder (below), and the folder is never changed or deleted by the launcher: the menu of the card only has **Stop using this folder**.
 
 Alternatively, copy the installation root with adb. `Data`, `_work` and `System` must be directly inside `Gothic2`.
 
@@ -52,9 +58,9 @@ adb push "/path/to/Gothic II/." /sdcard/Android/data/org.opengothic.mobile/files
 adb logcat -s app AndroidRuntime DEBUG
 ```
 
-Logs, saves and writable settings use the app's internal files directory. Uninstalling removes both directories. Ray tracing and mesh shading are disabled for this Android build.
+Logs, saves and writable settings use the work folder: `Documents/OpenGothic` when the app has the access to all files (Android 11 and newer; the storage permission on older ones), otherwise the app's internal files directory. The launcher asks for the access once; the first time `WorkDir` copies the files of the internal directory to `Documents/OpenGothic` (they stay as a copy) and from then on writes the folder as the third line of `game.txt`, which the engine uses as its working directory (`InstallDetect::androidWorkPath`, which falls back to the internal directory when the folder cannot be written). Uninstalling removes the app's directories, not `Documents/OpenGothic`. Ray tracing and mesh shading are disabled for this Android build.
 
-With a debug APK, read the file log using `adb shell run-as org.opengothic.mobile cat files/log.txt`.
+Read the file log with `adb shell cat /sdcard/Documents/OpenGothic/log.txt`, or, without the access to all files and with a debug APK, `adb shell run-as org.opengothic.mobile cat files/log.txt`.
 
 ## Touch controls
 
@@ -62,7 +68,7 @@ With a debug APK, read the file log using `adb shell run-as org.opengothic.mobil
 - Actions that are not possible at the moment (attack without a weapon, spells without mana, sneaking before it is learned, ...) are hidden or dimmed.
 - Menus are scrolled with swipes. A selection is confirmed only with an explicit button, never by a gesture.
 - Inventory has item categories, direct selection and use/drop/transfer buttons.
-- The gear in the main menu opens mobile settings: button size, 3D resolution, shadows, SSAO, FPS limit, joystick deadzone and camera sensitivity. They are stored in the `[MOBILE]` section of the ini file; the Android defaults are 50% resolution, 256 shadow map, no SSAO and 30 FPS. Existing saved preferences are preserved. 3D resolution cycles through 25%, 50%, 75% and 100%; 25% uses one sixteenth of the native pixel count while the interface stays at full resolution. Shadow quality cycles through off, 128, 256, 512, 1024 and 2048.
+- The gear in the main menu opens the mobile settings page: two columns of groups (Graphics, Interface, Controls, System) with the value on the right and switches for on/off options (`buildSettings` in `common/ui/mobilecontrolsmodel.cpp`, drawn in `common/utils/androidinput.cpp`): button size, 3D resolution, shadows, SSAO, FPS limit, joystick deadzone, camera sensitivity, Game in the background and more. They are stored in the `[MOBILE]` section of the ini file; the Android defaults are 50% resolution, 256 shadow map, no SSAO and 30 FPS. Existing saved preferences are preserved. 3D resolution cycles through 25%, 50%, 75% and 100%; 25% uses one sixteenth of the native pixel count while the interface stays at full resolution. Shadow quality cycles through off, 128, 256, 512, 1024 and 2048.
 
 Android retains the renderer's frustum and HiZ occlusion culling. It also skips static object details smaller than two internal render pixels and shadow casters smaller than one shadow texel. Terrain, skinned characters, morph animations and water are exempt from the extra size culling. Vegetation outside the camera and both active shadow views skips CPU wind matrix updates and uploads; it resumes at the current animation time on reentry. Fog LUTs use half the width and height (one quarter of the scattering rays and storage), keeping the depth samples and distance unchanged. The lower fog resolution and extra size culling are Android-specific.
 

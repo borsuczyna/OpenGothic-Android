@@ -74,6 +74,7 @@ A script that works for longer than 400 ms in one call (or 4 s at the start) is 
 | `player:damage` | the health of the player fell | `{damage, health, maxHealth}` |
 | `player:death` | the player died | - |
 | `key:down`, `key:up` | the keyboard | `{key}`, like `"A"`, `"F1"`, `"Space"`, `"Return"`, `"Up"` |
+| `dialog:line` | a line of a dialogue starts | `{text, speaker, voice, player, recorded}`: the text (UTF-8), the name of the speaker, the voice number of the character, whether the player speaks, whether the line has a recording |
 
 ### Timers
 `setTimeout(fn, ms, ...args)`, `setInterval(fn, ms, ...args)`, `clearTimeout(id)`, `clearInterval(id)`. Promises and `async` functions work.
@@ -144,6 +145,9 @@ For testing the game and the mods (`mods/devtools` is made of it). The log: `deb
 `mods/coop` and `mods/devtools` are a part of the program (`cmake/embedmods.cmake` puts the files of the folders that it is told about into the program): they are found on every platform, also on a phone, where there is no folder to put them in. A mod of the same id in the folder of the mods or in a zip file replaces it, so a newer version can be tried without building the program.
 
 `devtools` is the tab *Debug* of the menu of the mods: the log of the game with a filter (words, `-word` to leave out), the functions and the variables of the scripts with a button that calls them, teleports to the way points, the time, triggers and movers, characters and items that appear, health, and the report for Ikarus.
+
+### `tts`
+The speech synthesizer of the phone (does nothing outside Android). `tts.start()` starts it (it is not started with the game), `tts.isReady()`, `tts.speak(text, {voice, female, speed})` → `true` when the text is being read (`voice`: the same number gives the same pitch, `speed` in percent, 50 to 200; a reading in progress is cut), `tts.stop()`, `tts.speaking()`. A mod that calls `tts.speak` while it handles `dialog:line` takes the line: its recording is muted and the subtitle stays until the reading ends. The dialogue reader mod (`TTSDialogues.zip`, installed like any other mod) is made of it.
 
 ### `quests`
 The journal. `quests.create(id, title, section)` (section 0 mission, 1 note), `quests.addEntry(id, text)`, `quests.setStatus(id, status)` with `quests.status.RUNNING | SUCCESS | FAILED | OBSOLETE`.

@@ -1,5 +1,6 @@
 #include "camera.h"
 
+#include "utils/androidinput.h"
 #include <Tempest/Application>
 #include <Tempest/Log>
 
@@ -397,6 +398,21 @@ Matrix4x4 Camera::viewShadowLwc(const Tempest::Vec3& lightDir, size_t layer) con
   return mkViewShadow(inter.target-origin,rotation,vp,lightDir,layer);
   }
 
+// development: perf-skip.txt of the folder of the game (Renderer)
+int renderPerfValue(const char* prefix, int def);
+
+float Camera::farShadowWidth() {
+  // the width of the far cascade of the sun shadow: 51 m. Phones: the quality of the shadows also sets their range, the size of
+  // the map costs almost nothing, the geometry of the wider area does (POCO F7, Khorinis: 51 m 2.2 ms, 80 m 3.1 ms, 100 m 3.4 ms).
+  // "farcascadem<N>" in perf-skip.txt sets it in meters (a test of the cost)
+  int meters = 51;
+#ifdef __ANDROID__
+  const int quality = AndroidInput::preferences().shadows;
+  meters = quality>=2048 ? 100 : quality>=1024 ? 80 : quality>=512 ? 64 : 51;
+#endif
+  return float(renderPerfValue("farcascadem",meters))*100.f;
+  }
+
 Matrix4x4 Camera::mkViewShadow(const Vec3& cameraPos, float rotation, const Tempest::Matrix4x4& viewProj, const Vec3& lightDir, size_t layer) const {
   Vec3  ldir     = lightDir;
   float eps      = 0.005f;
@@ -408,25 +424,30 @@ Matrix4x4 Camera::mkViewShadow(const Vec3& cameraPos, float rotation, const Temp
     ldir.z *= k;
     }
 
-  Vec3 center = cameraPos;
-  auto vp = viewProj;
-  vp.project(center);
-
-  vp.inverse();
-  Vec3 l = {-1,center.y,center.z}, r = {1,center.y,center.z};
-  vp.project(l);
-  vp.project(r);
-
-  float smWidth    = 0;
-  float smDepth    = 5120*5;
+  float smWidth = 0;
+  float smDepth = 5120*5;
   switch(layer) {
-    case 0:
-      smWidth    = (r-l).length();
-      smWidth    = std::max(smWidth,1024.f); // ~4 pixels per santimeter
-      smDepth    = 5120;
+    case 0: {
+      smWidth = 1024.f;
+      smDepth = 5120;
+      Vec4 center = {cameraPos.x, cameraPos.y, cameraPos.z, 1.f};
+      viewProj.project(center);
+      // avoid division by zero in free-camera
+      if(std::abs(center.w) > 0.001f) {
+        auto vp = viewProj;
+        vp.inverse();
+        const float y = center.y / center.w;
+        const float z = center.z / center.w;
+        Vec3 l = {-1, y, z}, r = {1, y, z};
+        vp.project(l);
+        vp.project(r);
+        smWidth = std::max((r - l).length(), smWidth);
+        }
+      // smWidth = 0;
       break;
+      }
     case 1:
-      smWidth    = 5120;
+      smWidth    = farShadowWidth();
       smDepth    = 5120*5;
       break;
     };

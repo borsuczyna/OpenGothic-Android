@@ -8,6 +8,7 @@
 #include <Tempest/Application>
 #include <Tempest/Event>
 #include <Tempest/Painter>
+#include <Tempest/Utf8Iterator>
 #include <Tempest/SystemApi>
 #include <Tempest/Window>
 #ifdef __ANDROID__
@@ -23,6 +24,7 @@
 #include "scripting/modhost.h"
 
 #include "touchassets.h"
+#include "ui/mobiletexts.h"
 
 using namespace Tempest;
 using Mobile::Key;
@@ -51,7 +53,7 @@ const char* const IconFiles[AndroidInput::IconCount] = {
 
 const char* const SettingNames[Mobile::SettingCount] = {
   "buttons", "resolution", "shadows", "effects", "fps", "deadzone", "sensitivity", "vibration", "gui",
-  "speed", "hudnumbers", "hudxp", "strafe", "autolock", "reflections", "padstyle", "rain", "wetground"
+  "speed", "hudnumbers", "hudxp", "strafe", "autolock", "reflections", "padstyle", "rain", "wetground", "background"
   };
 
 // Gives access to the dispatch functions of SystemApi
@@ -192,32 +194,40 @@ int nextValue(int setting, int value) {
       return value>=3 ? 0 : value+1;
     case Mobile::SettingWetGround:
       return value>=2 ? 0 : value+1;
+    case Mobile::SettingBackground:
+      return value ? 0 : 1;
     }
   return value;
   }
 
-std::string settingText(int setting, const std::string& label) {
+std::string settingText(int setting, const std::string& label, int lang) {
   const int value = Gothic::settingsGetI(Section,SettingNames[setting]);
+  // "the name: the value", both in the language of the settings
+  auto both = [lang](const char* name, const char* val) {
+    return std::string(Mobile::text(lang,name))+": "+Mobile::text(lang,val);
+    };
   if(setting==Mobile::SettingEffects)
-    return value ? "SSAO effects: ON" : "SSAO effects: OFF";
+    return both("SSAO effects",value ? "ON" : "OFF");
   if(setting==Mobile::SettingVibration)
-    return value ? "Vibration: ON" : "Vibration: OFF";
+    return both("Vibration",value ? "ON" : "OFF");
   if(setting==Mobile::SettingHudNumbers)
-    return value ? "HP/Mana numbers: ON" : "HP/Mana numbers: OFF";
+    return both("HP/Mana numbers",value ? "ON" : "OFF");
   if(setting==Mobile::SettingHudXp)
-    return value ? "XP counter: ON" : "XP counter: OFF";
+    return both("XP counter",value ? "ON" : "OFF");
   if(setting==Mobile::SettingStrafe)
-    return value ? "Step buttons: ON" : "Step buttons: OFF";
+    return both("Step buttons",value ? "ON" : "OFF");
   if(setting==Mobile::SettingPadStyle)
-    return value ? "Gamepad movement: Touch style" : "Gamepad movement: Diagonal";
+    return both("Gamepad movement",value ? "Touch style" : "Diagonal");
   if(setting==Mobile::SettingReflections)
-    return value ? "Water reflections: ON" : "Water reflections: sky only";
+    return both("Water reflections",value ? "ON" : "sky only");
   if(setting==Mobile::SettingRain)
-    return value<=0 ? "Rain: OFF" : value==1 ? "Rain: light" : value==2 ? "Rain: normal" : "Rain: heavy";
+    return both("Rain",value<=0 ? "OFF" : value==1 ? "light" : value==2 ? "normal" : "heavy");
   if(setting==Mobile::SettingWetGround)
-    return value<=0 ? "Wet ground: OFF" : value==1 ? "Wet ground: darker only" : "Wet ground: reflections";
+    return both("Wet ground",value<=0 ? "OFF" : value==1 ? "darker only" : "reflections");
   if(setting==Mobile::SettingAutoLock)
-    return value ? "Auto lock on weapon draw: ON" : "Auto lock on weapon draw: OFF";
+    return both("Auto lock on weapon draw",value ? "ON" : "OFF");
+  if(setting==Mobile::SettingBackground)
+    return both("Game in the background",value ? "ON" : "OFF");
   if(setting==Mobile::SettingSpeed)
     return label+"   "+std::to_string(value/100)+"."+std::to_string(value%100/10)+"x";
 
@@ -246,6 +256,72 @@ void stroke(Painter& p, float x0, float y0, float x1, float y1, float thickness,
   p.drawTriangle(x1+nx,y1+ny,0.f,0.f, x0-nx,y0-ny,0.f,0.f, x1-nx,y1-ny,0.f,0.f);
   }
 
+/// the width of a text in the font, its letters (UTF-8) and not its bytes
+int textWidth(Font& font, const std::string& label) {
+  int pen = 0;
+  Utf8Iterator it(label);
+  while(it.hasData())
+    pen += font.letterGeometry(it.next()).advance.x;
+  return pen;
+  }
+
+void disc(Painter& p, float cx, float cy, float radius, const Color& color) {
+  p.setBrush(Brush(color));
+  for(int i=0; i<24; ++i) {
+    const float t0 = float(i)*float(M_PI)/12.f, t1 = float(i+1)*float(M_PI)/12.f+0.02f;
+    p.drawTriangle(cx,cy,0.f,0.f, cx+std::cos(t0)*radius,cy+std::sin(t0)*radius,0.f,0.f, cx+std::cos(t1)*radius,cy+std::sin(t1)*radius,0.f,0.f);
+    }
+  }
+
+/// A switch: a rounded bar and a knob that sits on the right when it is on
+void toggleSwitch(Painter& p, float x, float y, float w, float h, bool on, float alpha) {
+  const Color bar = on ? Color(0.80f,0.58f,0.20f,0.95f*alpha) : Color(0.20f,0.18f,0.16f,0.95f*alpha);
+  const float rad = h/2;
+  disc(p,x+rad,y+rad,rad,bar);
+  disc(p,x+w-rad,y+rad,rad,bar);
+  fill(p,{x+rad,y,w-2*rad,h},bar);
+  const float kr = rad-std::max(2.f,h*0.14f);
+  disc(p,on ? x+w-rad : x+rad,y+rad,kr,on ? Color(1.f,0.93f,0.72f,alpha) : Color(0.55f,0.52f,0.47f,alpha));
+  }
+
+/// A row of the settings: the name on the left, the value on the right, or a switch for the ones that are on or off
+struct SettingView {
+  std::string name, value;
+  int         toggle = -1;   // -1 no switch, 0 off, 1 on
+  };
+
+SettingView settingView(int setting, const std::string& label, int lang) {
+  SettingView v;
+  const std::string text = settingText(setting,label,lang);
+  size_t at  = text.find(": ");
+  size_t len = 2;
+  if(at==std::string::npos) {
+    at  = text.rfind("   ");
+    len = 3;
+    }
+  if(at==std::string::npos) {
+    v.name = text;
+    } else {
+    v.name  = text.substr(0,at);
+    v.value = text.substr(at+len);
+    }
+  switch(setting) {
+    case Mobile::SettingEffects:
+    case Mobile::SettingVibration:
+    case Mobile::SettingHudNumbers:
+    case Mobile::SettingHudXp:
+    case Mobile::SettingStrafe:
+    case Mobile::SettingAutoLock:
+    case Mobile::SettingBackground:
+      v.toggle = Gothic::settingsGetI(Section,SettingNames[setting])!=0 ? 1 : 0;
+      break;
+    }
+  return v;
+  }
+
+/// align: -1 on the left edge of the rectangle, 1 on the right edge, 0 in the middle
+void drawAligned(Painter& p, Font& font, const Mobile::Rect& r, const std::string& label, const Color& color, int align, float pad);
+
 /// Dark button with a light border
 void frame(Painter& p, const Mobile::Rect& r, float border, bool active, bool enabled=true) {
   const float a = enabled ? 1.f : 0.45f;
@@ -264,8 +340,11 @@ void drawCentered(Painter& p, Font& font, const Mobile::Rect& r, const std::stri
                   const Color& color = Color(1.f,1.f,1.f)) {
   int pen = 0, left = 0, right = 0, top = 0, bottom = 0;
   bool any = false;
-  for(unsigned char ch:label) {
-    const auto g = font.letterGeometry(char32_t(ch));
+  // the letters of UTF-8 (Polish, Cyrillic of the settings), not its bytes
+  Utf8Iterator it(label);
+  while(it.hasData()) {
+    const char32_t ch = it.next();
+    const auto g = font.letterGeometry(ch);
     if(!g.size.isEmpty()) {
       const int l = pen+g.dpos.x;
       const int t = -g.dpos.y;
@@ -288,9 +367,29 @@ void drawCentered(Painter& p, Font& font, const Mobile::Rect& r, const std::stri
   p.drawText(int(r.x+(r.w-float(right-left))/2)-left,int(r.y+(r.h-float(top-bottom))/2)+top,label);
   }
 
+void drawAligned(Painter& p, Font& font, const Mobile::Rect& r, const std::string& label, const Color& color, int align, float pad) {
+  const float w = float(textWidth(font,label));
+  Mobile::Rect t = r;
+  t.w = w;
+  t.x = align<0 ? r.x+pad : align>0 ? r.x+r.w-pad-w : r.x+(r.w-w)/2;
+  drawCentered(p,font,t,label,color);
+  }
+
 }
 
 AndroidInput::Preferences AndroidInput::preferences() {
+  // read several times in every frame (the controls, the scale of the interface): ~30 lookups of the ini by the name each
+  // time, 5% of the time of a frame. Kept until the settings change.
+  static Preferences cached;
+  static uint64_t    cachedGen = 0;
+  if(cachedGen==Gothic::settingsGeneration())
+    return cached;
+  cached    = readPreferences();
+  cachedGen = Gothic::settingsGeneration();
+  return cached;
+  }
+
+AndroidInput::Preferences AndroidInput::readPreferences() {
   Preferences ret;
   if(Gothic::settingsGetI(Section,"version")==0)
     return ret;
@@ -323,6 +422,8 @@ AndroidInput::Preferences AndroidInput::preferences() {
     ret.rain = std::clamp(Gothic::settingsGetI(Section,SettingNames[Mobile::SettingRain]),0,3);
   if(Gothic::settingsGetI(Section,"version")>=11)
     ret.wetGround = std::clamp(Gothic::settingsGetI(Section,SettingNames[Mobile::SettingWetGround]),0,2);
+  if(Gothic::settingsGetI(Section,"version")>=12)
+    ret.background = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingBackground])!=0 ? 1 : 0;
   return ret;
   }
 
@@ -347,10 +448,11 @@ void AndroidInput::Controller::bind() {
     Gothic::settingsSetI(Section,SettingNames[Mobile::SettingPadStyle],   def.padStyle);
     Gothic::settingsSetI(Section,SettingNames[Mobile::SettingRain],       def.rain);
     Gothic::settingsSetI(Section,SettingNames[Mobile::SettingWetGround],  def.wetGround);
-    Gothic::settingsSetI(Section,"version",11);
+    Gothic::settingsSetI(Section,SettingNames[Mobile::SettingBackground], def.background);
+    Gothic::settingsSetI(Section,"version",12);
     Gothic::flushSettings();
     } else
-  if(Gothic::settingsGetI(Section,"version")<11) {
+  if(Gothic::settingsGetI(Section,"version")<12) {
     // settings saved before the vibration, the scale of the interface, the fast forward, the side steps and the auto lock were added
     const Preferences def;
     const int version = Gothic::settingsGetI(Section,"version");
@@ -382,7 +484,10 @@ void AndroidInput::Controller::bind() {
     // the wet ground after the rain: the reflections are on
     if(version<11)
       Gothic::settingsSetI(Section,SettingNames[Mobile::SettingWetGround],def.wetGround);
-    Gothic::settingsSetI(Section,"version",11);
+    // the game ends when the player leaves it, as before, until he switches the background on
+    if(version<12)
+      Gothic::settingsSetI(Section,SettingNames[Mobile::SettingBackground],def.background);
+    Gothic::settingsSetI(Section,"version",12);
     Gothic::flushSettings();
     }
   loadHudPlaces();
@@ -573,6 +678,11 @@ void AndroidInput::Controller::applyPreferences() {
   pad.style(pref.padStyle!=0 ? Mobile::Gamepad::Style::Touch : Mobile::Gamepad::Style::Diagonal);
   // the game is vanilla: the fast forward is on the HUD and in the settings only when a mod has asked for it
   controls.features(Scripting::ModHost::inst().fastForwardWanted(),pref.strafe!=0);
+  controls.setLanguage(Gothic::settingsGetI(Section,"uiLanguage"));
+#ifdef __ANDROID__
+  // off: the window going away (home, another application) ends the game, it is not left running and heating the phone
+  AndroidApi::setKeepInBackground(pref.background!=0);
+#endif
   }
 
 void AndroidInput::Controller::loadHudPlaces() {
@@ -698,8 +808,16 @@ void AndroidInput::Controller::onSpecial(int id) {
       }
     return;
     }
-  if(id==Mobile::Special::HudReset)
+  if(id==Mobile::Special::HudReset || id==Mobile::Special::Heading)
     return;
+  if(id==Mobile::Special::Language) {
+    // the next language (EN, PL, RU): first in the settings, applyPreferences() takes it from there at every frame
+    const int next = (std::clamp(Gothic::settingsGetI(Section,"uiLanguage"),0,Mobile::LanguageCount-1)+1)%Mobile::LanguageCount;
+    Gothic::settingsSetI(Section,"uiLanguage",next);
+    Gothic::flushSettings();
+    controls.setLanguage(next);
+    return;
+    }
 
   const int setting = id-Mobile::Special::FirstSetting;
   if(0<=setting && setting<Mobile::SettingCount) {
@@ -863,6 +981,59 @@ void AndroidInput::Controller::paintButton(Painter& p, Font& font, size_t index)
       return;
       }
 
+    // the page of the settings: titled groups, rows with the name on the left and the value or a switch on the right
+    if(controls.settingsVisible()) {
+      const int  st    = b.special-Mobile::Special::FirstSetting;
+      const bool isSet = 0<=st && st<Mobile::SettingCount;
+      if(isSet || b.special==Mobile::Special::EditHud || b.special==Mobile::Special::Heading) {
+        const Color gold(1.0f,0.82f,0.45f);
+        if(b.special==Mobile::Special::Heading) {
+          // the backdrop of the whole page is drawn with the first title: it covers the menu of the game behind it
+          const auto& all = controls.buttons();
+          size_t first = all.size();
+          for(size_t i=0; i<all.size() && first==all.size(); ++i)
+            if(all[i].special==Mobile::Special::Heading)
+              first = i;
+          if(first==index) {
+            const Mobile::Rect panel = {0.f,0.f,controls.screenWidth(),controls.screenHeight()};
+            fill(p,panel,Color(0.012f,0.010f,0.009f,0.94f));
+            const float fr = 10.f*s, fw = std::max(1.f,1.5f*s);
+            const Color line(0.70f,0.52f,0.22f,0.6f);
+            fill(p,{fr,fr,panel.w-2*fr,fw},line);
+            fill(p,{fr,panel.h-fr-fw,panel.w-2*fr,fw},line);
+            fill(p,{fr,fr,fw,panel.h-2*fr},line);
+            fill(p,{panel.w-fr-fw,fr,fw,panel.h-2*fr},line);
+            }
+          setFontSize(p,font,std::min(16.f*s,r.h*0.62f));
+          drawAligned(p,font,r,b.label,Color(0.96f,0.76f,0.34f),-1,4.f*s);
+          const float th = std::max(1.f,1.5f*s);
+          fill(p,{r.x,r.y+r.h-th,r.w,th},Color(0.75f,0.55f,0.24f,0.45f));
+          fill(p,{r.x,r.y+r.h-th,std::min(r.w,56.f*s),th},Color(1.0f,0.80f,0.36f,0.95f));
+          return;
+          }
+        const SettingView view = isSet ? settingView(st,b.label,controls.language()) : SettingView{b.label,"",-1};
+        const float       pad  = 14.f*s;
+        fill(p,r,active ? Color(0.32f,0.21f,0.07f,0.93f) : Color(0.05f,0.044f,0.037f,0.82f));
+        const float th = std::max(1.f,s);
+        fill(p,{r.x,r.y+r.h-th,r.w,th},Color(0.55f,0.42f,0.20f,0.30f));
+        fill(p,{r.x,r.y,std::max(2.f,3.f*s),r.h},view.toggle==1 || !isSet ? Color(0.90f,0.66f,0.24f,0.95f) : Color(0.45f,0.34f,0.17f,0.75f));
+        setFontSize(p,font,std::min(18.f*s,r.h*0.6f));
+        if(!isSet) {
+          drawCentered(p,font,r,view.name,gold);
+          return;
+          }
+        drawAligned(p,font,r,view.name,Color(0.93f,0.89f,0.79f),-1,pad);
+        if(view.toggle>=0) {
+          const float sh = std::min(26.f*s,r.h*0.56f);
+          toggleSwitch(p,r.x+r.w-pad-sh*2,r.y+(r.h-sh)/2,sh*2,sh,view.toggle==1,1.f);
+          } else {
+          const bool off = view.value==Mobile::text(controls.language(),"OFF");
+          drawAligned(p,font,r,view.value,off ? Color(0.62f,0.58f,0.50f) : gold,1,pad);
+          }
+        return;
+        }
+      }
+
     // Plain text button with a border
     fill(p,r,active ? Color(0.85f,0.7f,0.42f,0.95f) : Color(0.5f,0.48f,0.42f,0.7f));
     const float border = 1.5f*s;
@@ -875,7 +1046,7 @@ void AndroidInput::Controller::paintButton(Painter& p, Font& font, size_t index)
     setFontSize(p,font,(controls.settingsVisible() ? 18.f : game ? 11.f : 16.f)*s);
     const int setting = b.special-Mobile::Special::FirstSetting;
     if(0<=setting && setting<Mobile::SettingCount)
-      drawCentered(p,font,r,settingText(setting,b.label)); else
+      drawCentered(p,font,r,settingText(setting,b.label,controls.language())); else
       drawCentered(p,font,r,b.label);
     return;
     }

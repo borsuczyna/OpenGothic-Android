@@ -101,10 +101,12 @@ class GameScript final {
     int          dmaChangeAttribute(Npc& npc, int attribute, int change);
     void         dmaKey(int key);
     void         dmaKeyState(int key, bool down);
+    void         dmaMouse(int& dx, int& dy, int& wheel, bool left, bool mid, bool right);
     void         dmaZoneMusic(std::string_view name);
     void         dmaFallDamage(Npc& npc);
     void         dmaFocus(Npc& player, const Focus& focus);
     void         dmaStatusScreen(bool show);
+    void         dmaApplySettings();
     bool         dmaDropVob(Npc& npc, Item& item);
     bool         dmaSellItem(Npc& npc, Item& item);
     void         dmaEquipItem(Npc& npc, Item& item, bool equip);
@@ -119,6 +121,9 @@ class GameScript final {
     bool         dmaInCamera() const;
     bool         dmaCutsceneMenuBlocked() const;
     bool         dmaCutsceneStatusHidden() const;
+    bool         dmaPlayerStatusShown() const;
+    bool         dmaFocusNameColor(uint32_t& argb);
+    bool         dmaConsoleCommand(std::string_view cmd, std::string& answer);
     void         dmaDialogMessage(std::string& name, uint32_t& color, bool& bottom, bool playerLine);
     std::string  dmaLastCallOther() const;
     void         logMoveToTop(std::string_view topic);
@@ -143,6 +148,7 @@ class GameScript final {
     void         dmaDialogChoice(const DlgChoice* choice, bool subChoice, int selection);
     bool         dmaTakeInventoryClose();
     void         dmaCsCamera(bool trigger);
+    void         dmaEarthquake(bool trigger);
     auto         dmaTakeMenuTexts() -> std::vector<std::pair<std::string,std::string>>;
     void         dmaMobCanOpen(Interactive& mob);
     void         dmaSpellFocus(Npc& caster, int spellId);
@@ -347,9 +353,9 @@ class GameScript final {
     bool game_initenglish    ();
 
     int  hlp_random          (int bound);
-    bool hlp_isvalidnpc      (std::shared_ptr<zenkit::INpc> npcRef);
+    bool hlp_isvalidnpc      (std::shared_ptr<zenkit::DaedalusInstance> npcRef);
     bool hlp_isitem          (std::shared_ptr<zenkit::IItem> itemRef, int instanceSymbol);
-    bool hlp_isvaliditem     (std::shared_ptr<zenkit::IItem> itemRef);
+    bool hlp_isvaliditem     (std::shared_ptr<zenkit::DaedalusInstance> itemRef);
     int  hlp_getinstanceid   (std::shared_ptr<zenkit::DaedalusInstance> instance);
     auto hlp_getnpc          (int instanceSymbol) -> std::shared_ptr<zenkit::INpc>;
 

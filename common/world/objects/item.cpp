@@ -24,7 +24,9 @@ Item::Item(World &owner, size_t itemInstance, Type type)
   setCount(1);
 
   if(type!=T_Inventory) {
-    visual = world.addView(*hitem);
+    // a visual of *.ZEN (the burning torch) is a bundle of vobs, made by ItemTorchBurning: not a mesh (as the load of a save)
+    if(!FileExt::hasExt(hitem->visual,"ZEN"))
+      visual = world.addView(*hitem);
     if(type==T_WorldDyn)
       setPhysicsEnable(visual);
     }
@@ -213,6 +215,10 @@ std::string_view Item::displayName() const {
   }
 
 std::string_view Item::description() const {
+  // an item whose script does not set the description (a weapon of a version of Gothic 1, a mod) is shown by its name, as the
+  // original does: the panel of the inventory had no title
+  if(hitem->description.find_first_not_of(' ')==std::string::npos)
+    return hitem->name;
   return hitem->description;
   }
 

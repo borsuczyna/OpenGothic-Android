@@ -1,4 +1,5 @@
 #include "directmemory.h"
+#include "gaplog.h"
 
 #include <Tempest/Log>
 
@@ -104,6 +105,38 @@ void DirectMemory::syncHandleObject(uint8_t* raw, zenkit::DaedalusInstance& inst
   std::memcpy(raw+TRAFO,m,sizeof(m));
   }
 
+/// A script reads or writes the memory of a character or an item through its handle (MEM_ReadInt(ptr+offset)). What
+/// syncHandleObject does not fill reads as 0 and a write there is lost: such a field is a gap (GapLog, Kind::Field), the
+/// class and the offset name the field (tools/ikarus/enginedb.py field oCNpc <offset>).
+void DirectMemory::observeHandleAccess(ptr32_t region, ptr32_t address, uint32_t size, bool write) {
+  const uint32_t off  = (address-region) % InstanceHandles::SlotSize;
+  auto           inst = handles.instanceAt(address);
+  if(inst==nullptr)
+    return;
+  const bool isNpc  = dynamic_cast<zenkit::INpc*>(inst.get())!=nullptr;
+  const bool isItem = !isNpc && dynamic_cast<zenkit::IItem*>(inst.get())!=nullptr;
+  if(!isNpc && !isItem)
+    return;
+  auto inside = [&](size_t begin, size_t length) { return off>=begin && off+size<=begin+length; };
+  if(write) {
+    // only the position in the matrix of the vob is taken back (a teleport by the scripts)
+    if(inside(TRAFO+3*4,4) || inside(TRAFO+7*4,4) || inside(TRAFO+11*4,4))
+      return;
+    } else {
+    if(inside(0,4) || inside(TRAFO,16*4))
+      return;
+    if(isItem) {
+      auto* tsym = vm.find_symbol_by_name("OCITEM.TEXT");
+      auto* csym = vm.find_symbol_by_name("OCITEM.COUNT");
+      if(tsym!=nullptr && inside(tsym->offset_as_member(),zenkit::IItem::text_count*sizeof(zString)))
+        return;
+      if(csym!=nullptr && inside(csym->offset_as_member(),zenkit::IItem::text_count*sizeof(int32_t)))
+        return;
+      }
+    }
+  GapLog::inst().note(GapLog::Kind::Field, off, write ? "write" : "read", isNpc ? "oCNpc" : "oCItem");
+  }
+
 // the input of Gothic (zCInput) that the scripts of CoM use for the keys
 static constexpr uint32_t ZCINPUT_ZINPUT            = 9246288;   // the pointer to the object
 static constexpr uint32_t ZCINPUT_WIN32__CLEARKEYBUFFER = 5068240;
@@ -197,6 +230,9 @@ void DirectMemory::setupEngineCalls() {
 
   // the state of the keys: MEM_KeyPressed(key) reads a byte of this table
   mem32.pin(keyEvents,9246328,uint32_t(sizeof(keyEvents)),"key events");
+  // the state of the mouse of the frame (DirectInput): LeGo Cursor and Free Aim read it
+  mem32.pin(&mouseState,9246300,uint32_t(sizeof(mouseState)),"mouse state");
+  mem32.pin(mouseSpeed,0x89A148,uint32_t(sizeof(mouseSpeed)),"mouse sensitivity");
 
   // UPDATE_MENU_ITEM(item, text) of CoM changes the text of an item of the menu that is open (the status screen): the
   // menus of OpenGothic are not in the memory of the layer, the texts wait until the menu takes them
@@ -338,7 +374,7 @@ void DirectMemory::setupEngineCalls() {
     auto ref = handles.instanceAt(object);
     auto* item = ref!=nullptr && dynamic_cast<zenkit::IItem*>(ref.get())!=nullptr
                  ? reinterpret_cast<Item*>(ref->user_ptr) : nullptr;
-    return npc!=nullptr && item!=nullptr && npc->takeItem(*item,false)!=nullptr ? 1 : 0;
+    return npc!=nullptr && item!=nullptr && npc->takeItem(*item,false) ? 1 : 0;
     });
 
   // oCMag_Book::SetOwner(zCVob*), the owner/world setup that CoM's Slowdown

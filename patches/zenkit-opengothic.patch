@@ -1,8 +1,111 @@
+diff --git a/include/zenkit/DaedalusScript.hh b/include/zenkit/DaedalusScript.hh
+index 1b55f89..0801cf1 100644
+--- a/include/zenkit/DaedalusScript.hh
++++ b/include/zenkit/DaedalusScript.hh
+@@ -6,6 +6,7 @@
+ #include "zenkit/Stream.hh"
+ 
+ #include <cstdint>
++#include <cstring>
+ #include <functional>
+ #include <memory>
+ #include <span>
+@@ -845,6 +846,10 @@ namespace zenkit {
+ 		/// \return A list of function local-variable symbols.
+ 		[[nodiscard]] ZKAPI std::span<DaedalusSymbol> find_locals_for_function(DaedalusSymbol const* parent);
+ 
++		/// rief OpenGothic: the parameters and the local variables of a function (FUNC.*): what a recursive call of a
++		/// function with Locals() of Ikarus keeps for its caller (Ikarus keeps them all, the parameters too).
++		[[nodiscard]] ZKAPI std::span<DaedalusSymbol> find_frame_variables(DaedalusSymbol const* parent);
++
+ 		/// \brief Retrieves the symbol with the given \p name.
+ 		/// \param name The name of the symbol to get.
+ 		/// \return The symbol or `nullptr` if no symbol with that name was found.
+@@ -860,7 +865,37 @@ namespace zenkit {
+ 		/// \brief Decodes the instruction at \p address and returns it.
+ 		/// \param address The address of the instruction to decode
+ 		/// \return The instruction.
+-		[[nodiscard]] ZKAPI DaedalusInstruction instruction_at(std::uint32_t address) const;
++		/// OpenGothic: decoded from the bytes of the code here, in the loop of the VM (inline: the instruction stays in the
++		/// registers; returned through the memory from another unit of the compiler, the narrow stores and the wide load of the
++		/// caller cost more than the decoding itself). The end of the code goes to instruction_at_slow.
++		[[nodiscard]] inline DaedalusInstruction instruction_at(std::uint32_t address) const {
++			if (std::uint64_t(address) + 6 > _m_code.size()) return instruction_at_slow(address);
++			auto const* p = _m_code.data() + address;
++			auto u32 = [p]() {
++				std::uint32_t v;
++				std::memcpy(&v, p + 1, sizeof(v));
++				return v;
++			};
++			auto const op = static_cast<DaedalusOpcode>(p[0]);
++			switch (op) {
++			case DaedalusOpcode::BL:
++			case DaedalusOpcode::BZ:
++			case DaedalusOpcode::B:
++				return DaedalusInstruction {op, u32(), 0, 0, 0, 5};
++			case DaedalusOpcode::PUSHI:
++				return DaedalusInstruction {op, 0, 0, std::int32_t(u32()), 0, 5};
++			case DaedalusOpcode::BE:
++			case DaedalusOpcode::PUSHV:
++			case DaedalusOpcode::PUSHVI:
++			case DaedalusOpcode::GMOVI:
++				return DaedalusInstruction {op, 0, u32(), 0, 0, 5};
++			case DaedalusOpcode::PUSHVV:
++				return DaedalusInstruction {op, 0, u32(), 0, p[5], 6};
++			default:
++				return DaedalusInstruction {op, 0, 0, 0, 0, 1};
++			}
++		}
++		[[nodiscard]] ZKAPI DaedalusInstruction instruction_at_slow(std::uint32_t address) const;
+ 
+ 		/// \return The total size of the script.
+ 		[[nodiscard]] ZKAPI std::uint32_t size() const noexcept;
+@@ -956,6 +991,7 @@ namespace zenkit {
+ 		std::unordered_map<std::uint32_t, uint32_t> _m_symbols_by_address;
+ 
+ 		mutable std::unique_ptr<Read> _m_text;
++		std::vector<std::uint8_t> _m_code; // OpenGothic: the same bytes as _m_text, for instruction_at
+ 		std::uint8_t _m_version {0};
+ 	};
+ } // namespace zenkit
 diff --git a/include/zenkit/DaedalusVm.hh b/include/zenkit/DaedalusVm.hh
-index 17a81ee..6055808 100644
+index 17a81ee..7e21368 100644
 --- a/include/zenkit/DaedalusVm.hh
 +++ b/include/zenkit/DaedalusVm.hh
-@@ -638,6 +638,10 @@ namespace zenkit {
+@@ -542,6 +542,7 @@ namespace zenkit {
+ 			}
+ 
+ 			// *evil template hacking ensues*
++			_m_bl_targets.clear();
+ 			_m_function_overrides[sym->address()] = [callback, sym](DaedalusVm& machine) {
+ 				machine.push_call(sym);
+ 				if constexpr (std::same_as<void, R>) {
+@@ -574,9 +575,24 @@ namespace zenkit {
+ 			if (sym == nullptr) throw DaedalusSymbolNotFound {std::string {name}};
+ 			if (sym->is_external()) throw DaedalusVmException {"symbol " + sym->name() + " is already an external"};
+ 
++			_m_bl_targets.clear();
+ 			_m_function_overrides[sym->address()] = [callback](DaedalusVm& machine) { callback(machine); };
+ 		}
+ 
++		/// OpenGothic: overrides a function of the scripts, but the callback may give the call back to its bytecode.
++		///
++		/// The callback returns true when it has done the call (the arguments popped, the result pushed, as a naked call),
++		/// false when the function has to run as it is in the scripts: then it must leave the stack as it found it (the
++		/// arguments pushed back), and the VM calls the bytecode. For the rare paths of a native version (an error, a case
++		/// that it does not know), which then behave exactly as before. Only the calls from the bytecode (bl) are overridden.
++		void override_function_or_bytecode(std::string_view name, std::function<bool(DaedalusVm&)> const& callback) {
++			auto* sym = find_symbol_by_name(name);
++			if (sym == nullptr) throw DaedalusSymbolNotFound {std::string {name}};
++			if (sym->is_external()) throw DaedalusVmException {"symbol " + sym->name() + " is already an external"};
++			_m_bl_targets.clear();
++			_m_function_fallback_overrides[sym->address()] = callback;
++		}
++
+ 		/// \brief Overrides a function in Daedalus code with an external definition.
+ 		///
+ 		/// Same as #override_function(std::string_view, std::function). This method is here to bypass a template
+@@ -638,6 +654,10 @@ namespace zenkit {
  		///
  		/// \param sym The symbol to unsafe_call.
  		ZKAPI void unsafe_call(DaedalusSymbol const* sym);
@@ -13,6 +116,40 @@ index 17a81ee..6055808 100644
  		ZKAPI void unsafe_jump(uint32_t address);
  		ZKAPI std::shared_ptr<DaedalusInstance> unsafe_get_gi();
  		ZKAPI void unsafe_set_gi(std::shared_ptr<DaedalusInstance> i);
+@@ -675,6 +695,16 @@ namespace zenkit {
+ 			return _m_pc;
+ 		}
+ 
++		/// \return Where the program counter is kept (OpenGothic: the sampling profiler reads it while the thread is stopped).
++		[[nodiscard]] ZKAPI uint32_t const* pc_address() const noexcept {
++			return &_m_pc;
++		}
++
++		/// \return The frames of the call stack, the innermost last (OpenGothic: the reports of the compatibility layer).
++		[[nodiscard]] ZKAPI std::vector<DaedalusCallStackFrame> const& call_stack() const noexcept {
++			return _m_call_stack;
++		}
++
+ 		[[nodiscard]] ZKAPI std::int32_t
+ 		get_int(std::shared_ptr<DaedalusInstance> const& context,
+ 		        std::variant<int32_t, float, DaedalusSymbol*, std::shared_ptr<DaedalusInstance>> const& value,
+@@ -1003,6 +1033,16 @@ namespace zenkit {
+ 		std::vector<DaedalusCallStackFrame> _m_call_stack;
+ 		std::unordered_map<DaedalusSymbol*, std::function<void(DaedalusVm&)>> _m_externals;
+ 		std::unordered_map<uint32_t, std::function<void(DaedalusVm&)>> _m_function_overrides;
++		/// OpenGothic: see override_function_or_bytecode
++		std::unordered_map<uint32_t, std::function<bool(DaedalusVm&)>> _m_function_fallback_overrides;
++		/// OpenGothic: what a bl to an address calls (one lookup per call instead of two; the elements of the maps above do
++		/// not move, the cache is cleared when they change)
++		struct BlTarget {
++			DaedalusSymbol* symbol {nullptr};
++			std::function<void(DaedalusVm&)>* override_fn {nullptr};
++			std::function<bool(DaedalusVm&)>* fallback_fn {nullptr};
++		};
++		std::unordered_map<uint32_t, BlTarget> _m_bl_targets;
+ 		std::optional<std::function<void(DaedalusVm&, DaedalusSymbol&)>> _m_default_external {std::nullopt};
+ 		std::function<void(DaedalusSymbol&)> _m_access_trap;
+ 		std::optional<std::function<
 diff --git a/include/zenkit/Object.hh b/include/zenkit/Object.hh
 index 5c77969..c5cd607 100644
 --- a/include/zenkit/Object.hh
@@ -39,10 +176,10 @@ index 4753c0e..4c7b4a2 100644
  		ZKINT void load(ReadArchive& r, GameVersion version);
  		ZKINT void save(WriteArchive& w, GameVersion version) const;
 diff --git a/include/zenkit/addon/daedalus.hh b/include/zenkit/addon/daedalus.hh
-index 0773c39..3fed760 100644
+index 0773c39..d896da2 100644
 --- a/include/zenkit/addon/daedalus.hh
 +++ b/include/zenkit/addon/daedalus.hh
-@@ -215,6 +215,14 @@ namespace zenkit {
+@@ -215,6 +215,20 @@ namespace zenkit {
  		var int32_t bodystate_interruptable_override;
  		var int32_t no_focus;
  
@@ -51,6 +188,12 @@ index 0773c39..3fed760 100644
 +		int32_t compat_interact_mob = 0;
 +		int32_t compat_magic_book = 0;
 +		int32_t compat_bitfield[5] = {};
++		// oCNpc.divetime and oCNpc.divectr: the breath under water and what is left of it, in ms (the bits of the floats)
++		int32_t compat_dive_time = 0;
++		int32_t compat_dive_ctr = 0;
++		// OpenGothic: zCVob.trafoObjToWorld of the character (Ikarus reads it on the instance of Hlp_GetNpc), kept by the engine;
++		// Ikarus declares it as int[16]: the bits of the floats
++		int32_t compat_trafo[16] = {};
 +		string compat_body_visual;
 +		string compat_head_visual;
 +
@@ -58,10 +201,21 @@ index 0773c39..3fed760 100644
  	};
  
 diff --git a/include/zenkit/vobs/Misc.hh b/include/zenkit/vobs/Misc.hh
-index e572dbd..bc712a3 100644
+index e572dbd..b2ea1e7 100644
 --- a/include/zenkit/vobs/Misc.hh
 +++ b/include/zenkit/vobs/Misc.hh
-@@ -542,6 +542,7 @@ namespace zenkit {
+@@ -388,6 +388,10 @@ namespace zenkit {
+ 		/// \see https://zk.gothickit.dev/engine/objects/zCTouchDamage/#damageCollType
+ 		TouchCollisionType collision;
+ 
++		/// \brief The object is of the base class of the engine (`zCTouchDamage:zCVob`, not `oCTouchDamage`): its archive
++		///        has one type of the damage, `damageTypeDefault`, read into #barrier. It is written as `oCTouchDamage`.
++		bool engine_base_class = false;
++
+ 		ZKREM("use ::load()") ZKAPI static void parse(VTouchDamage& obj, ReadArchive& ctx, GameVersion version);
+ 
+ 		/// \brief Load this object from the given archive.
+@@ -542,6 +546,7 @@ namespace zenkit {
  		std::string packed[packed_count];
  		std::vector<std::unique_ptr<News>> news;
  		std::vector<std::shared_ptr<VItem>> items;
@@ -102,10 +256,19 @@ index 325bed2..5dd32e1 100644
  		UNKNOWN = -1,
  		zCVob = 0,           ///< The base type for all VObs.
 diff --git a/src/Archive.cc b/src/Archive.cc
-index 8797a87..9df9ab4 100644
+index 8797a87..62eac80 100644
 --- a/src/Archive.cc
 +++ b/src/Archive.cc
-@@ -82,6 +82,7 @@ namespace zenkit {
+@@ -66,6 +66,8 @@ namespace zenkit {
+ 	    {"zCCSCamera:zCVob", ObjectType::zCCSCamera},
+ 	    {"zCCamTrj_KeyFrame:zCVob", ObjectType::zCCamTrj_KeyFrame},
+ 	    {"oCTouchDamage:zCTouchDamage:zCVob", ObjectType::oCTouchDamage},
++	    // the base class of the engine: one type of the damage (damageTypeDefault) instead of the eight of oCTouchDamage
++	    {"zCTouchDamage:zCVob", ObjectType::oCTouchDamage},
+ 	    {"zCEarthquake:zCVob", ObjectType::zCEarthquake},
+ 	    {"zCMoverControler:zCVob", ObjectType::zCMoverController},
+ 	    {"zCVobScreenFX:zCVob", ObjectType::zCVobScreenFX},
+@@ -82,6 +84,7 @@ namespace zenkit {
  	    {"zCMorphMesh", ObjectType::zCMorphMesh},
  	    {"oCAIHuman:oCAniCtrl_Human:zCAIPlayer", ObjectType::oCAIHuman},
  	    {"oCAIVobMove", ObjectType::oCAIVobMove},
@@ -113,7 +276,7 @@ index 8797a87..9df9ab4 100644
  	    {"oCCSPlayer:zCCSPlayer", ObjectType::oCCSPlayer},
  	    {"zCSkyControler_Outdoor", ObjectType::zCSkyControler_Outdoor},
  	    {"zCWayNet", ObjectType::zCWayNet},
-@@ -318,6 +319,12 @@ namespace zenkit {
+@@ -318,6 +321,12 @@ namespace zenkit {
  		case ObjectType::oCAIHuman:
  			syn = std::make_shared<AiHuman>();
  			break;
@@ -126,11 +289,101 @@ index 8797a87..9df9ab4 100644
  		case ObjectType::oCAIVobMove:
  			syn = std::make_shared<AiMove>();
  			break;
+@@ -444,9 +453,12 @@ namespace zenkit {
+ 		case ObjectType::zCTriggerWorldStart:
+ 			syn = std::make_shared<VTriggerWorldStart>();
+ 			break;
+-		case ObjectType::oCTouchDamage:
+-			syn = std::make_shared<VTouchDamage>();
++		case ObjectType::oCTouchDamage: {
++			auto dmg = std::make_shared<VTouchDamage>();
++			dmg->engine_base_class = (obj.class_name == "zCTouchDamage:zCVob");
++			syn = dmg;
+ 			break;
++		}
+ 		case ObjectType::zCTriggerUntouch:
+ 			syn = std::make_shared<VTriggerUntouch>();
+ 			break;
+diff --git a/src/DaedalusScript.cc b/src/DaedalusScript.cc
+index f40ae33..10684b4 100644
+--- a/src/DaedalusScript.cc
++++ b/src/DaedalusScript.cc
+@@ -6,6 +6,7 @@
+ #include "Internal.hh"
+ 
+ #include <algorithm>
++#include <cstring>
+ 
+ namespace zenkit {
+ 	DaedalusSymbolNotFound::DaedalusSymbolNotFound(std::string&& sym_name)
+@@ -115,10 +116,13 @@ namespace zenkit {
+ 		std::vector code(text_size, std::byte {});
+ 		r->read(code.data(), text_size);
+ 
++		this->_m_code.resize(text_size);
++		if (text_size > 0) std::memcpy(this->_m_code.data(), code.data(), text_size);
+ 		this->_m_text = Read::from(std::move(code));
+ 	}
+ 
+-	DaedalusInstruction DaedalusScript::instruction_at(std::uint32_t address) const {
++	DaedalusInstruction DaedalusScript::instruction_at_slow(std::uint32_t address) const {
++		// the last bytes of the code (or past them): through the reader, it says what is wrong
+ 		_m_text->seek(address, Whence::BEG);
+ 		return DaedalusInstruction::decode(_m_text.get());
+ 	}
+@@ -210,6 +214,20 @@ namespace zenkit {
+ 		return {};
+ 	}
+ 
++	std::span<DaedalusSymbol> DaedalusScript::find_frame_variables(DaedalusSymbol const* parent) {
++		std::uint32_t const first = parent->index() + 1;
++		size_t i = first;
++		for (; i < _m_symbols.size(); ++i) {
++			auto& name = _m_symbols[i].name();
++			if (name.size() > parent->name().size() && name.compare(0, parent->name().size(), parent->name()) == 0 &&
++			    name[parent->name().size()] == '.') {
++				continue;
++			}
++			break;
++		}
++		return std::span<DaedalusSymbol>(_m_symbols.begin() + first, _m_symbols.begin() + i);
++	}
++
+ 	std::span<DaedalusSymbol const> DaedalusScript::find_parameters_for_function(DaedalusSymbol const* parent) const {
+ 		return std::span<DaedalusSymbol const>(_m_symbols.begin() + parent->index() + 1,
+ 		                                       _m_symbols.begin() + parent->index() + parent->count() + 1);
 diff --git a/src/DaedalusVm.cc b/src/DaedalusVm.cc
-index 0b4420e..ee4d7f4 100644
+index 0b4420e..9470b4a 100644
 --- a/src/DaedalusVm.cc
 +++ b/src/DaedalusVm.cc
-@@ -118,6 +118,46 @@ namespace zenkit {
+@@ -105,11 +105,21 @@ namespace zenkit {
+ 
+ 	void DaedalusVm::unsafe_call(DaedalusSymbol const* sym) {
+ 		push_call(sym);
+-		jump(sym->address());
+-
+-		// execute until an op_return is reached
+-		while (exec())
+-			;
++		auto const depth = _m_call_stack.size();
++		try {
++			jump(sym->address());
++
++			// execute until an op_return is reached
++			while (exec())
++				;
++		} catch (...) {
++			// OpenGothic: an exception leaves the frames of this call and of the functions that it called (BL) on the call
++			// stack; they would stay under every later call (a frame function of LeGo that failed once: FOREACHHNDL <
++			// _FF_HOOK under all the dialogs) and the stack would grow
++			while (_m_call_stack.size() >= depth)
++				pop_call();
++			throw;
++		}
+ 
+ 		pop_call();
+ 	}
+@@ -118,6 +128,46 @@ namespace zenkit {
  		this->jump(address);
  	}
  
@@ -177,7 +430,66 @@ index 0b4420e..ee4d7f4 100644
  	std::shared_ptr<DaedalusInstance> DaedalusVm::unsafe_get_gi() {
  		return _m_instance;
  	}
-@@ -330,7 +370,7 @@ namespace zenkit {
+@@ -232,12 +282,33 @@ namespace zenkit {
+ 				return false;
+ 			case DaedalusOpcode::BL: {
+ 				// Check if the function is overridden and if it is, call the resulting external.
+-				sym = find_symbol_by_address(instr.address);
+-				if (auto cb = _m_function_overrides.find(instr.address); cb != _m_function_overrides.end()) {
++				// OpenGothic: the symbol and the override of the address are looked up once and kept (_m_bl_targets).
++				auto bt = _m_bl_targets.find(instr.address);
++				if (bt == _m_bl_targets.end()) {
++					BlTarget t;
++					t.symbol = find_symbol_by_address(instr.address);
++					if (auto cb = _m_function_overrides.find(instr.address); cb != _m_function_overrides.end())
++						t.override_fn = &cb->second;
++					if (auto fb = _m_function_fallback_overrides.find(instr.address);
++					    fb != _m_function_fallback_overrides.end())
++						t.fallback_fn = &fb->second;
++					bt = _m_bl_targets.emplace(instr.address, t).first;
++				}
++				sym = bt->second.symbol;
++				if (bt->second.fallback_fn != nullptr && sym != nullptr) {
++					// a native version that may give the call back to the bytecode
++					bool done = false;
++					{
++						StackGuard guard {this, sym->rtype()};
++						done = (*bt->second.fallback_fn)(*this);
++						guard.inhibit();
++					}
++					if (!done) unsafe_call(sym);
++				} else if (bt->second.override_fn != nullptr) {
+ 					// Guard against exceptions during external invocation.
+ 					StackGuard guard {this, sym->rtype()};
+ 					// Call maybe naked.
+-					cb->second(*this);
++					(*bt->second.override_fn)(*this);
+ 					// The stack is left intact.
+ 					guard.inhibit();
+ 				} else {
+@@ -271,7 +342,20 @@ namespace zenkit {
+ 				}
+ 
+ 				push_call(sym);
+-				cb->second(*this);
++				try {
++					cb->second(*this);
++				} catch (...) {
++					// OpenGothic: the frame of the external goes away with its exception. Left there, the RSR of the
++					// script that called it would pop it instead of its own frame and return to the BE again, and a
++					// frame would stay on the call stack (Hlp_IsValidNpc of a wrong instance in ClearSlowdownSpell).
++					// The arguments that the external has not popped go too, the guard pushes the return value.
++					auto const call = _m_call_stack.back();
++					_m_call_stack.pop_back();
++					if (_m_stack_ptr > call.stack_ptr) _m_stack_ptr = call.stack_ptr;
++					_m_pc = call.program_counter;
++					_m_instance = call.context;
++					throw;
++				}
+ 				pop_call();
+ 
+ 				// The stack is left intact.
+@@ -330,7 +414,7 @@ namespace zenkit {
  					auto result = ref->get_int(idx, context.get()) + value;
  					ref->set_int(result, idx, context.get());
  				} else if (ref->is_member()) {
@@ -186,7 +498,7 @@ index 0b4420e..ee4d7f4 100644
  				}
  
  				break;
-@@ -348,7 +388,7 @@ namespace zenkit {
+@@ -348,7 +432,7 @@ namespace zenkit {
  					auto result = ref->get_int(idx, context.get()) - value;
  					ref->set_int(result, idx, context.get());
  				} else if (ref->is_member()) {
@@ -195,7 +507,7 @@ index 0b4420e..ee4d7f4 100644
  				}
  				break;
  			}
-@@ -365,7 +405,7 @@ namespace zenkit {
+@@ -365,7 +449,7 @@ namespace zenkit {
  					auto result = ref->get_int(idx, context.get()) * value;
  					ref->set_int(result, idx, context.get());
  				} else if (ref->is_member()) {
@@ -204,7 +516,7 @@ index 0b4420e..ee4d7f4 100644
  				}
  
  				break;
-@@ -387,7 +427,7 @@ namespace zenkit {
+@@ -387,7 +471,7 @@ namespace zenkit {
  					auto result = ref->get_int(idx, context.get()) / value;
  					ref->set_int(result, idx, context.get());
  				} else if (ref->is_member()) {
@@ -213,7 +525,17 @@ index 0b4420e..ee4d7f4 100644
  				}
  
  				break;
-@@ -548,8 +588,9 @@ namespace zenkit {
+@@ -514,7 +598,8 @@ namespace zenkit {
+ 		}
+ 
+ 		auto params = this->find_parameters_for_function(sym);
+-		auto locals = this->find_locals_for_function(sym);
++		// OpenGothic: the parameters too (a recursive _PM_SaveStruct_DeleteArr freed the array of its last child again)
++		auto locals = this->find_frame_variables(sym);
+ 
+ 		// estimate stack storage for local copy of variables
+ 		std::uint32_t locals_size = 0;
+@@ -548,8 +633,9 @@ namespace zenkit {
  		// Move function arguments further back, since we're currently at the call instruction and the
  		// arguments for the next call have already been pushed.
  		_m_stack_ptr -= params.size();
@@ -225,7 +547,32 @@ index 0b4420e..ee4d7f4 100644
  		}
  
  		for (auto& l : locals) {
-@@ -699,6 +740,13 @@ namespace zenkit {
+@@ -602,7 +688,8 @@ namespace zenkit {
+ 			ret = std::move(_m_stack[--_m_stack_ptr]);
+ 		}
+ 
+-		auto locals = this->find_locals_for_function(sym);
++		// OpenGothic: the parameters too (a recursive _PM_SaveStruct_DeleteArr freed the array of its last child again)
++		auto locals = this->find_frame_variables(sym);
+ 		for (size_t i = locals.size(); i > 0;) {
+ 			--i;
+ 			auto& l = locals[i];
+@@ -656,7 +743,13 @@ namespace zenkit {
+ 			throw DaedalusVmException {"stack overflow"};
+ 		}
+ 
+-		_m_stack[_m_stack_ptr++] = {_m_instance, true, value, index};
++		// OpenGothic: the instance is the context of a member only (get_int, set_int and the others read it for members). For
++		// every other variable it was one more atomic copy of a shared_ptr per push, the most frequent instruction of the VM.
++		if (value->is_member()) {
++			_m_stack[_m_stack_ptr++] = {_m_instance, true, value, index};
++		} else {
++			_m_stack[_m_stack_ptr++] = {nullptr, true, value, index};
++		}
+ 	}
+ 
+ 	void DaedalusVm::push_string(std::string_view value) {
+@@ -699,6 +792,13 @@ namespace zenkit {
  			return std::get<int32_t>(v.value);
  		}
  
@@ -239,7 +586,7 @@ index 0b4420e..ee4d7f4 100644
  		throw DaedalusVmException {"tried to pop_int but frame does not contain a int."};
  	}
  
-@@ -787,7 +835,7 @@ namespace zenkit {
+@@ -787,7 +887,7 @@ namespace zenkit {
  				throw DaedalusNoContextError {s};
  			}
  
@@ -248,7 +595,7 @@ index 0b4420e..ee4d7f4 100644
  			return empty;
  		}
  
-@@ -1070,7 +1118,7 @@ namespace zenkit {
+@@ -1070,7 +1170,7 @@ namespace zenkit {
  				throw DaedalusNoContextError {sym};
  			}
  
@@ -257,7 +604,7 @@ index 0b4420e..ee4d7f4 100644
  			return 0;
  		}
  
-@@ -1090,7 +1138,7 @@ namespace zenkit {
+@@ -1090,7 +1190,7 @@ namespace zenkit {
  				throw DaedalusNoContextError {sym};
  			}
  
@@ -266,7 +613,7 @@ index 0b4420e..ee4d7f4 100644
  			return 0;
  		}
  
-@@ -1109,7 +1157,7 @@ namespace zenkit {
+@@ -1109,7 +1209,7 @@ namespace zenkit {
  		    !(_m_flags & DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS)) {
  			ref->set_int(value, index, context.get());
  		} else if (ref->is_member()) {
@@ -275,7 +622,7 @@ index 0b4420e..ee4d7f4 100644
  		}
  	}
  
-@@ -1125,7 +1173,7 @@ namespace zenkit {
+@@ -1125,7 +1225,7 @@ namespace zenkit {
  		    !(_m_flags & DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS)) {
  			ref->set_float(value, index, context.get());
  		} else if (ref->is_member()) {
@@ -284,7 +631,7 @@ index 0b4420e..ee4d7f4 100644
  		}
  	}
  
-@@ -1141,7 +1189,7 @@ namespace zenkit {
+@@ -1141,7 +1241,7 @@ namespace zenkit {
  		    !(_m_flags & DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS)) {
  			ref->set_string(value, index, context.get());
  		} else if (ref->is_member()) {
@@ -316,10 +663,42 @@ index 7327e5a..84cd37b 100644
  		path.replace_extension("SAV");
  
 diff --git a/src/vobs/Misc.cc b/src/vobs/Misc.cc
-index c711191..bc3bf0b 100644
+index c711191..df2eba3 100644
 --- a/src/vobs/Misc.cc
 +++ b/src/vobs/Misc.cc
-@@ -366,18 +366,19 @@ namespace zenkit {
+@@ -197,15 +197,22 @@ namespace zenkit {
+ 
+ 	void VTouchDamage::load(ReadArchive& r, GameVersion version) {
+ 		VirtualObject::load(r, version);
+-		this->damage = r.read_float();                                    // damage
+-		this->barrier = r.read_bool();                                    // Barrier
+-		this->blunt = r.read_bool();                                      // Blunt
+-		this->edge = r.read_bool();                                       // Edge
+-		this->fire = r.read_bool();                                       // Fire
+-		this->fly = r.read_bool();                                        // Fly
+-		this->magic = r.read_bool();                                      // Magic
+-		this->point = r.read_bool();                                      // Point
+-		this->fall = r.read_bool();                                       // Fall
++		this->damage = r.read_float(); // damage
++		if (this->engine_base_class) {
++			// zCTouchDamage::Archive writes a bool for each name of GetDamageTypeArcEnum: the base class has only
++			// "damageTypeDefault", the bit 0 of the damage types (the barrier of oCTouchDamage)
++			this->barrier = r.read_bool(); // damageTypeDefault
++			this->blunt = this->edge = this->fire = this->fly = this->magic = this->point = this->fall = false;
++		} else {
++			this->barrier = r.read_bool(); // Barrier
++			this->blunt = r.read_bool();   // Blunt
++			this->edge = r.read_bool();    // Edge
++			this->fire = r.read_bool();    // Fire
++			this->fly = r.read_bool();     // Fly
++			this->magic = r.read_bool();   // Magic
++			this->point = r.read_bool();   // Point
++			this->fall = r.read_bool();    // Fall
++		}
+ 		this->repeat_delay_sec = r.read_float();                          // damageRepeatDelaySec
+ 		this->volume_scale = r.read_float();                              // damageVolDownScale
+ 		this->collision = static_cast<TouchCollisionType>(r.read_enum()); // damageCollType
+@@ -366,18 +373,19 @@ namespace zenkit {
  			do {
  				auto next = std::find(it, pack.end(), ';');
  				this->packed[idx++].assign(it, next);
@@ -341,7 +720,7 @@ index c711191..bc3bf0b 100644
  			}
  		}
  
-@@ -539,7 +540,7 @@ namespace zenkit {
+@@ -539,7 +547,7 @@ namespace zenkit {
  			w.write_object("item" + std::to_string(i), item, version);
  
  			if ((item->s_flags & 0x200) != 0) {

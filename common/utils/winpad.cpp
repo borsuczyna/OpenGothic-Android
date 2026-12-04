@@ -46,10 +46,18 @@ bool pollXInput(Gamepad& pad) {
   auto get = xinputFunction();
   if(get==nullptr)
     return false;
+  // XInputGetState of a slot without a pad looks for the devices every time (~10% of the time of a frame for the four
+  // slots): an empty slot is asked again after a second
+  static ULONGLONG emptyUntil[4] = {};
+  const ULONGLONG  now           = GetTickCount64();
   for(DWORD user=0; user<4; ++user) {
-    XState s = {};
-    if(get(user,&s)!=ERROR_SUCCESS)
+    if(now<emptyUntil[user])
       continue;
+    XState s = {};
+    if(get(user,&s)!=ERROR_SUCCESS) {
+      emptyUntil[user] = now+1000;
+      continue;
+      }
 
     auto button = [&](Pad p, WORD mask) { pad.button(p,(s.buttons & mask)!=0); };
     button(Pad::A,          0x1000);

@@ -16,6 +16,10 @@ class InventoryMenu;
 class InventoryRenderer;
 class VideoWidget;
 
+/// development: perf-skip.txt of the folder of the game names the passes that are left out (Renderer::draw)
+bool renderPerfSkip(const char* name);
+int  renderPerfValue(const char* prefix, int def);
+
 class Renderer final {
   public:
     Renderer();
@@ -70,6 +74,15 @@ class Renderer final {
     void resetSkyFog();
 
     void prepareSky       (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
+    /// the AO at half of the resolution (phones), read back with a bilinear sampler
+#ifdef __ANDROID__
+    static constexpr bool ssaoHalfRes = true;
+#else
+    static constexpr bool ssaoHalfRes = false;
+#endif
+    static Tempest::Sampler ssaoSampler() {
+      return ssaoHalfRes ? Tempest::Sampler::bilinear(Tempest::ClampMode::ClampToEdge) : Tempest::Sampler::nearest(Tempest::ClampMode::ClampToEdge);
+      }
     void prepareSSAO      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareFog       (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareIrradiance(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
@@ -162,6 +175,16 @@ class Renderer final {
     Frustrum                  frustrum[SceneGlobals::V_Count];
     Tempest::Matrix4x4        proj, viewProj, viewProjLwc;
     Tempest::Matrix4x4        shadowMatrix[Resources::ShadowLayers];
+    // the far cascade is drawn every second frame on phones (Renderer::draw)
+#ifdef __ANDROID__
+    static constexpr bool     farShadowHold = true;
+#else
+    static constexpr bool     farShadowHold = false;
+#endif
+    bool                      holdFarShadow  = false;
+    bool                      farShadowDrawn = false;
+    uint64_t                  frameNo        = 0;
+    Tempest::Vec3             farShadowSun;
     Tempest::Matrix4x4        shadowMatrixVsm;
     Tempest::Vec3             clipInfo;
 

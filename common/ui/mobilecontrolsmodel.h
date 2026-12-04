@@ -60,6 +60,8 @@ namespace Special {
     FirstSetting  = 11,
     QuickSave     = 30,   // saves the game to the quick save slot
     LoadSave      = 31,   // the player is dead: loads the newest save (above the settings, below the categories)
+    Language      = 250,  // the settings: the next language of their texts (EN, PL, RU)
+    Heading       = 251,  // the settings: the title of a group of rows (drawn, a touch does nothing)
     FirstCategory = 32
     };
   }
@@ -83,6 +85,7 @@ enum Setting : int {
   SettingPadStyle,
   SettingRain,
   SettingWetGround,
+  SettingBackground,   // Android: the game stays when the player leaves it for a moment (the default: it ends)
   SettingCount
   };
 
@@ -233,11 +236,16 @@ class Controls {
     /// The keyboard of the screen, for a field of text that has the focus
     void  showKeyboard(bool on);
     bool  settingsVisible() const { return settingsOpen; }
+    /// the language of the texts of the settings (Mobile::Language): kept by the owner in the settings of the game
+    int   language() const { return lang; }
+    void  setLanguage(int l) { l = (l>=0 && l<3) ? l : 0; if(l!=lang) { lang = l; rebuild(); } }
     /// The menu of the mods is open: it has the screen, the settings and the buttons of the menu are not under it
     void  modMenu(bool on);
     bool  movementAvailable() const { return availableMovement; }
     bool  held(Key key) const { return refs[size_t(key)]>0; }
     float unit() const { return scale; }
+    float screenWidth()  const { return width;  }
+    float screenHeight() const { return height; }
     Rect  stickArea() const { return stick; }
     /// The joystick is a floating one: its center is where the finger has landed
     bool  stickActive() const { return joyActive; }
@@ -317,6 +325,7 @@ class Controls {
     bool     keyboard = false;
     bool     shift    = false;   // the next letter of the keyboard is a capital one
     bool     settingsOpen = false;
+    int      lang         = 0;
     bool     modsOpen     = false;   // the menu of the mods covers the screen
     bool     twoLists = false; // the inventory shows the other list too
     bool     padVisible = false;

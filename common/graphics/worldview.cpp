@@ -8,6 +8,9 @@
 #include "shaders.h"
 #include "gothic.h"
 
+// development switches of the passes (renderer.cpp, perf-skip.txt)
+bool renderPerfSkip(const char* name);
+
 using namespace Tempest;
 
 WorldView::WorldView(const PackedMesh& wmesh, std::string_view skyPreset)
@@ -37,7 +40,7 @@ bool WorldView::isInPfxRange(const Vec3& pos) const {
   return pfxGroup.isInPfxRange(pos);
   }
 
-void WorldView::preFrameUpdate(const Camera& camera, uint64_t tickCount, uint8_t fId) {
+void WorldView::preFrameUpdate(const Camera& camera, uint64_t tickCount, uint8_t fId, bool holdFarShadow) {
   sGlobal.objectDistance = Gothic::settingsObjectDistance();
   const auto ldir = gSky.sunLight().dir();
   Tempest::Matrix4x4 shadow   [Resources::ShadowLayers];
@@ -45,6 +48,18 @@ void WorldView::preFrameUpdate(const Camera& camera, uint64_t tickCount, uint8_t
   for(size_t i=0; i<Resources::ShadowLayers; ++i) {
     shadow   [i] = camera.viewShadow(ldir,i);
     shadowLwc[i] = camera.viewShadowLwc(ldir,i);
+    }
+  // the far cascade is drawn every second frame on phones: the frame that does not draw it samples the map of the last one, with
+  // the matrix of the last one. The large world coordinates are relative to the camera (originLwc moves with it): their matrix is the
+  // one of the world moved by the origin of this frame, M_lwc(p) = M(p + origin)
+  const size_t far = Resources::ShadowLayers-1;
+  if(holdFarShadow && farShadowValid) {
+    shadow   [far] = farShadow;
+    shadowLwc[far] = farShadow;
+    shadowLwc[far].translate(camera.originLwc());
+    } else {
+    farShadow       = shadow[far];
+    farShadowValid  = true;
     }
 
   sGlobal.setViewProject(camera.view(),camera.projective(),camera.zNear(),camera.zFar(),shadow);
@@ -133,7 +148,8 @@ void WorldView::drawHiZ(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {
 
 void WorldView::drawShadow(Tempest::Encoder<CommandBuffer>& cmd, uint8_t fId, uint8_t layer) {
   visuals.drawShadow(cmd,layer);
-  pfxGroup.drawShadow(cmd,fId,layer);
+  if(!renderPerfSkip("shadowparticles"))
+    pfxGroup.drawShadow(cmd,fId,layer);
   }
 
 void WorldView::drawVsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {

@@ -156,6 +156,9 @@ final class SpineStore {
     /** The mods that were found to need Ikarus or LeGo: the id and the library. */
     Map<Integer, String> blocked() {
         Map<Integer, String> ret = new HashMap<>();
+        // the mods with Ikarus and LeGo are not blocked any more (SpineInstaller.ALLOW_LIBRARIES): the old notes do not count
+        if (SpineInstaller.ALLOW_LIBRARIES)
+            return ret;
         File f = blockedFile();
         if (!f.isFile())
             return ret;
@@ -223,6 +226,52 @@ final class SpineStore {
         }
     }
 
+    // ---- the libraries of the scripts of a mod (Ikarus, LeGo): the mod is played, but the player is told
+
+    private File librariesFile() {
+        return new File(root, "libraries.txt");
+    }
+
+    /**
+     * What the check or the download found in the scripts of the mods: the id and "Ikarus" or "LeGo" or "Ikarus, LeGo", an empty
+     * text for none. The last line of a mod counts; a mod that is not in it was not looked into (downloaded before 0.9.7).
+     */
+    Map<Integer, String> libraries() {
+        Map<Integer, String> ret = new HashMap<>();
+        File f = librariesFile();
+        if (!f.isFile())
+            return ret;
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                int tab = line.indexOf('\t');
+                if (tab <= 0)
+                    continue;
+                try {
+                    ret.put(Integer.parseInt(line.substring(0, tab)), line.substring(tab + 1).trim());
+                } catch (NumberFormatException ignored) {
+                    // a broken line
+                }
+            }
+        } catch (IOException ignored) {
+            // nothing is known then
+        }
+        return ret;
+    }
+
+    /** The name of the library in a Polish sentence after "używa": "Ikarusa", "LeGo" (it does not change). */
+    static String libraryPl(String libraries) {
+        return libraries == null ? "" : libraries.replace("Ikarus", "Ikarusa");
+    }
+
+    void noteLibraries(int id, String libraries) {
+        try (OutputStream out = new FileOutputStream(librariesFile(), true)) {
+            out.write((id + "\t" + (libraries == null ? "" : libraries) + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+            // it is found again at the next check
+        }
+    }
+
     // ---- ini files of the mods
 
     private static final Charset ANSI = Charset.forName("windows-1252");
@@ -285,6 +334,47 @@ final class SpineStore {
         }
         String first = inis.get(0);
         return first.substring(first.lastIndexOf('/') + 1);
+    }
+
+    /**
+     * A mod without an ini of its own that brings files of the game (Data/X.vdf, _work/...): a patch of the game, which Gothic loads
+     * over the game without -game:. OpenGothic starts every mod with an ini, so one is written in System/ of the mod: the title, and an
+     * empty list of .mod archives (the .vdf ones are loaded anyway). It is added to the list of files, the name is returned; "" when
+     * the mod has no files of the game.
+     */
+    static String patchIni(File dir, Mod mod) throws IOException {
+        // the volumes of Data (.vdf) and the files of _work are loaded by the game without an ini; a .mod only when an ini names it,
+        // so the volumes .mod alone are an add-on of another mod (Odyseja: the German dubbing, Odyssee_Speech_New_1.mod)
+        boolean game = false;
+        for (String f : mod.files) {
+            String low = f.toLowerCase(Locale.ROOT);
+            if (low.startsWith("data/") && low.endsWith(".vdf"))
+                game = true;
+            if (low.startsWith("_work/data/"))
+                game = true;
+        }
+        if (!game)
+            return "";
+        // the name gives the folder of the saves (Gothic::saveGameId): letters and digits of the name of the mod
+        StringBuilder name = new StringBuilder();
+        for (char c : mod.name.toCharArray()) {
+            if (c < 128 && Character.isLetterOrDigit(c) && name.length() < 32)
+                name.append(c);
+        }
+        String ini = (name.length() == 0 ? "Patch" + mod.id : name.toString()) + "_OpenGothic.ini";
+        File system = new File(dir, "System");
+        if (!system.isDirectory() && !system.mkdirs())
+            throw new IOException("Cannot create " + system.getPath());
+        StringBuilder text = new StringBuilder();
+        text.append("; written by OpenGothic: the mod has no ini of its own, it is a patch of the game\r\n");
+        text.append("[INFO]\r\nTitle=").append(mod.name.replace('\n', ' ')).append("\r\n");
+        // no volume .mod, as in the game without an ini
+        text.append("[FILES]\r\nVDF=\r\n");
+        try (OutputStream out = new FileOutputStream(new File(system, ini))) {
+            out.write(text.toString().getBytes(ANSI));
+        }
+        mod.files.add("System/" + ini);
+        return ini;
     }
 
     /** The names in [FILES] VDF of the ini, lower case (empty: the ini does not say). */

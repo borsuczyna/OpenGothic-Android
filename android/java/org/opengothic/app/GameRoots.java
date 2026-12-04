@@ -57,4 +57,14 @@ final class GameRoots {
         File linked = linked(c, folder);
         return linked != null ? linked.getAbsolutePath() : folder;
     }
+
+    /**
+     * game.txt, what the engine reads at its start (it has no command line): the folder of the game (gameTxt), the ini of the mod
+     * ("-" none) and the folder that it works in, for the saves, the settings and the logs (WorkDir).
+     */
+    static void writeGameTxt(File external, String game, String ini, File work) throws java.io.IOException {
+        try (java.io.OutputStream out = new java.io.FileOutputStream(new File(external, "game.txt"))) {
+            out.write((game + "\n" + ini + "\n" + work.getAbsolutePath() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+    }
 }

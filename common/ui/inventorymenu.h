@@ -59,16 +59,23 @@ class InventoryMenu : public Tempest::Widget {
       };
 
     void  setCategory(int category);
+    /// the category by the order of the scripts of CoM (CATINV_ACTIVECATEGORY: 0 all, 1 weapons ... 8 other)
+    void  setScriptCategory(int index);
 #ifndef OPENGOTHIC_TOUCH_UI
     /// The desktop UI of CoM: the category is shifted with Shift+Left and Shift+Right (Shift+A, Shift+D), its name is a
     /// box next to the gold. The names are in the scripts of the mod (TXT_INV_CAT), without them there are no categories.
     bool  hasCategories() const;
     int   categoryKeyDir(const Tempest::KeyEvent& e) const;
     void  shiftCategory(int dir);
+    /// The other keys of the inventory of CoM (CATINV_HANDLEEVENT): Home and End select the first and the last item, with
+    /// Shift the first and the last category; the key of the weapon goes to the other list of a chest or of a trade
+    bool  catInvKey(const Tempest::KeyEvent& e);
     void  drawCategoryTitle(Tempest::Painter& p, int goldX, int y);
 #endif
     int   category() const;
     bool  hasSelectedItem();
+    /// for the checks of the mods console (debug.uiInventory): the state, the category and the items of both lists (JSON)
+    std::string debugState() const;
     void  mobileScroll(float dy);
 #ifdef OPENGOTHIC_TOUCH_UI
     void  mobileTap(float x, float y);

@@ -18,6 +18,7 @@
 #include "game/definitions/particlesdefinitions.h"
 
 #include "world/objects/npc.h"
+#include "world/objects/staticobj.h"
 #include "game/savestore.h"
 
 #include "utils/fileutil.h"
@@ -27,6 +28,7 @@
 #include "graphics/renderdistance.h"
 
 #include "commandline.h"
+#include "game/compatibility/gaplog.h"
 #include "mainwindow.h"
 
 using namespace Tempest;
@@ -429,6 +431,15 @@ void Gothic::emitGlobalSoundWav(std::string_view wav) {
 
 void Gothic::stopGlobalSounds() {
   sndStorage.clear();
+  }
+
+void Gothic::setSoundOutputPaused(bool paused) {
+  if(soundOutputPaused==paused)
+    return;
+  soundOutputPaused = paused;
+  if(paused)
+    sndDev.pauseOutput(); else
+    sndDev.resumeOutput();
   }
 
  const std::vector<ItmFlags>& Gothic::invCatOrder() {
@@ -871,6 +882,7 @@ int Gothic::settingsGetI(std::string_view sec, std::string_view name) {
 
 void Gothic::settingsSetI(std::string_view sec, std::string_view name, int val) {
   instance->iniFile->set(sec,name,val);
+  ++settingsGen;
   instance->onSettingsChanged();
   }
 
@@ -908,6 +920,7 @@ std::string_view Gothic::settingsGetS(std::string_view sec, std::string_view nam
 
 void Gothic::settingsSetS(std::string_view sec, std::string_view name, std::string_view val) {
   instance->iniFile->set(sec,name,val);
+  ++settingsGen;
   instance->onSettingsChanged();
   }
 
@@ -925,6 +938,7 @@ float Gothic::settingsGetF(std::string_view sec, std::string_view name) {
 
 void Gothic::settingsSetF(std::string_view sec, std::string_view name, float val) {
   instance->iniFile->set(sec,name,val);
+  ++settingsGen;
   instance->onSettingsChanged();
   }
 
@@ -981,6 +995,13 @@ void Gothic::detectGothicVersion() {
 void Gothic::setupSettings() {
   if(game!=nullptr)
     game->setupSettings();
+
+  const bool ambientHidden = StaticObj::ambientVobsHidden();
+  if(ambientHidden!=ambientVobsHidden) {
+    ambientVobsHidden = ambientHidden;
+    if(auto w = world())
+      w->applyVisualFilter();
+    }
 
   const float soundVolume = settingsSoundVolume();
   sndDev.setGlobalVolume(soundVolume);
@@ -1076,6 +1097,7 @@ void Gothic::setupVmCommonApi(zenkit::DaedalusVm& vm) {
 
 void Gothic::notImplementedRoutine(std::string_view fn) {
   static std::set<std::string, std::less<>> s;
+  Compatibility::GapLog::inst().note(Compatibility::GapLog::Kind::External, 0, fn);
 
   if(s.find(fn)==s.end()){
     auto [v, _] = s.insert(std::string {fn});

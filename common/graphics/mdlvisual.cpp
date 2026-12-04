@@ -286,19 +286,20 @@ void MdlVisual::setDecor(MeshObjects::Mesh&& itm, std::string_view bone) {
   syncAttaches();
   }
 
-void MdlVisual::clearDecor(std::string_view bone) {
+bool MdlVisual::clearDecor(std::string_view bone) {
   size_t id = skeleton==nullptr ? size_t(-1) : skeleton->findNode(bone);
   if(id==size_t(-1))
-    return;
+    return false;
 
   for(size_t i=0;i<decor.size();++i) {
     if(decor[i].boneId==id) {
       decor[i] = std::move(decor.back());
       decor.pop_back();
       syncAttaches();
-      return;
+      return true;
       }
     }
+  return false;
   }
 
 void MdlVisual::setStateItem(MeshObjects::Mesh&& a, std::string_view bone) {
@@ -610,7 +611,7 @@ bool MdlVisual::isUsingTorch() const {
   return torch.view!=nullptr;
   }
 
-bool MdlVisual::updateAnimation(Npc* npc, Interactive* mobsi, World& world, uint64_t dt, bool force) {
+bool MdlVisual::updateAnimation(Npc* npc, Interactive* mobsi, World& world, uint64_t dt, bool force, bool skeleton) {
   Pose&    pose      = *skInst;
   uint64_t tickCount = world.tickCount();
   auto     pos3      = Vec3{pos.at(3,0), pos.at(3,1), pos.at(3,2)};
@@ -634,6 +635,8 @@ bool MdlVisual::updateAnimation(Npc* npc, Interactive* mobsi, World& world, uint
 
   solver.update(tickCount);
   pose.setObjectMatrix(pos,false);
+  if(!skeleton && !force)
+    return false;
   const bool changed = pose.update(tickCount, force);
 
   if(changed)

@@ -20,6 +20,10 @@
 #include <cstdlib>
 #endif
 
+#include <chrono>
+#include <filesystem>
+#include <system_error>
+
 #include "utils/crashlog.h"
 #include "utils/gamelog.h"
 #include "graphics/safegpu.h"
@@ -78,7 +82,8 @@ static Tempest::WFile* appLogFile = nullptr; // the log of this run, to be flush
 int main(int argc,const char** argv) {
 #if defined(__ANDROID__)
   {
-    auto appdir = InstallDetect::androidInternalDataPath();
+    // Documents/OpenGothic when the launcher has chosen it (the saves and the logs are seen in a file manager)
+    auto appdir = InstallDetect::androidWorkPath();
     std::filesystem::current_path(appdir);
   }
 #elif defined(__IOS__)
@@ -89,6 +94,13 @@ int main(int argc,const char** argv) {
 #endif
 
   try {
+    {
+      // the log of the run before stays as log-previous.txt: a player who starts the game again after an error still has
+      // the log of that error to send (the launcher puts it into the report)
+      std::error_code ec;
+      if(std::filesystem::exists("log.txt",ec))
+        std::filesystem::rename("log.txt","log-previous.txt",ec);
+    }
     static Tempest::WFile logFile("log.txt");
 #if defined(__ANDROID__)
     appLogFile = &logFile;
@@ -97,8 +109,21 @@ int main(int argc,const char** argv) {
       GameLog::push(mode==Tempest::Log::Error ? GameLog::Error : mode==Tempest::Log::Debug ? GameLog::Debug : GameLog::Info, text);
       logFile.write(text,std::strlen(text));
       logFile.write("\n",1);
+#if defined(__ANDROID__)
       if(mode==Tempest::Log::Error)
         logFile.flush();
+#else
+      // an error goes to the disk at once, but not more often than four times a second: the scripts of a mod can write
+      // thousands of them (CoM: up to 20% of the time in FlushFileBuffers). A crash writes the rest first (setLogFlush below).
+      if(mode==Tempest::Log::Error) {
+        static auto last = std::chrono::steady_clock::time_point();
+        const auto  now  = std::chrono::steady_clock::now();
+        if(now-last>=std::chrono::milliseconds(250)) {
+          last = now;
+          logFile.flush();
+          }
+        }
+#endif
 #if defined(__ANDROID__)
       // the engine reports a pipeline before the driver compiles it: if the driver takes the process down, the line is the last one
       if(mode==Tempest::Log::Debug) {
@@ -108,6 +133,8 @@ int main(int argc,const char** argv) {
         }
 #endif
       });
+    // a crash writes the buffer of the log first (utils/crashlog.cpp)
+    CrashLog::setLogFlush([](){ logFile.flush(); });
     }
   catch(...) {
     // the log is kept in the memory anyway, for the menu of the developer

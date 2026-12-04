@@ -65,6 +65,7 @@ public final class SpineActivity extends Activity {
     private Map<Integer, SpineStore.Mod> installed = new HashMap<>();
     private Map<Integer, String> blocked = new HashMap<>();
     private Map<Integer, String> checkedIds = new HashMap<>();
+    private Map<Integer, String> libraries = new HashMap<>();   // SpineStore.libraries: "" none, else "Ikarus" or "LeGo"
 
     private String query = "";
     private int gameFilter;
@@ -218,6 +219,7 @@ public final class SpineActivity extends Activity {
             installed.put(m.id, m);
         blocked = store.blocked();
         checkedIds = store.checked();
+        libraries = store.libraries();
         applyFilter();
     }
 
@@ -448,7 +450,10 @@ public final class SpineActivity extends Activity {
             if (p.avgMinutes > 0)
                 sub.append("  ·  ").append(p.avgMinutes / 60).append(" h");
             boolean checkedOk = SpineApi.versionOf(p).equals(checkedIds.get(p.id)) || mod != null;
-            if (checkedOk)
+            String uses = libraries.get(p.id);
+            if (uses != null && !uses.isEmpty())
+                sub.append("  ·  ⚠ ").append(uses).append(Texts.t(": in part", ": częściowo"));
+            else if (checkedOk && uses != null)
                 sub.append("  ·  ✓ ").append(Texts.t("no Ikarus/LeGo", "bez Ikarusa/LeGo"));
             if (active)
                 sub = new StringBuilder(s.check ? Texts.t("Checking the scripts... ", "Sprawdzanie skryptów... ") + Downloads.size(s.bytes) : s.file);
