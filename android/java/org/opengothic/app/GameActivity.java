@@ -122,7 +122,7 @@ public final class GameActivity extends NativeActivity {
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        LifecycleLog.note("surfaceDestroyed (the game waits for a new surface)");
+        LifecycleLog.note("surfaceDestroyed (the engine takes it for the end of the game)");
         super.surfaceDestroyed(holder);
     }
 }
