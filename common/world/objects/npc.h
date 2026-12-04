@@ -264,6 +264,7 @@ class Npc final {
     auto       animMoveSpeed(uint64_t dt) const -> Tempest::Vec3;
 
     bool       isJumpAnim() const;
+    bool       isJumpStartAnim() const;
     bool       isFlyAnim() const;
     /// a script drives the character with commands of the queue (the cutscenes of the mods): the player does not control him. A queue
     /// that does not move for a minute does not hold him.
@@ -277,6 +278,8 @@ class Npc final {
     bool       isInAir() const;
     bool       isJump() const;
     bool       isJumpUp() const;
+    /// the state of the movement (MoveAlgo::State), for the checks of the mods console (debug.heroMove)
+    int        moveState() const;
     bool       isStanding() const;
     bool       isSwim() const;
     bool       isInWater() const;

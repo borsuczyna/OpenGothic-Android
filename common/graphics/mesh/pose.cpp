@@ -825,6 +825,20 @@ bool Pose::isJumpAnim() const {
   return false;
   }
 
+bool Pose::isJumpStartAnim() const {
+  for(auto& i:lay) {
+    if(i.bs!=BS_JUMP || i.seq->animCls!=Animation::Transition)
+      continue;
+    // "T_JUMP_2_STAND", "T_JUMPUP_2_STAND": the part before "_2_" is a jump, the animation lands
+    const std::string_view name = i.seq->name;
+    const size_t           to   = name.find("_2_");
+    if(to!=std::string_view::npos && name.substr(0,to).find("JUMP")!=std::string_view::npos)
+      continue;
+    return true;
+    }
+  return false;
+  }
+
 bool Pose::isFlyAnim() const {
   return isFlyCombined>0;
   }

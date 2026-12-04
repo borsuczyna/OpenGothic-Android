@@ -94,8 +94,11 @@ void MoveAlgo::tickJumpup(uint64_t dt) {
     fallSpeed.y -= gravity*float(dt);
 
     pos.y = std::min(pos.y,climbHeight);
-    if(!npc.tryTranslate(pos))
-      climbHeight = pos.y;
+    if(!npc.tryTranslate(pos)) {
+      // blocked over the head: the jump ends where the player is (the height that was not reached was the end before, the
+      // jump was tried again each frame and the player hung in the air under a beam or the rigging of the ship in CoM)
+      climbHeight = npc.position().y;
+      }
     return;
     }
 
@@ -235,6 +238,14 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
       onMoveFailed(dp,info,dt);
       return false;
       }
+    else if(state==Jump && !dead && dt>0) {
+      // a jump into a wall: the player falls along it, with the speed up of the moment and none forward. The move refused,
+      // he stood in the air until the end of the animation and then flew on with the speed of the whole jump
+      clearSpeed();
+      fallSpeed.y = std::max(dp.y,0.f)/float(dt);
+      setState(InAir);
+      return true;
+      }
     else {
       onMoveFailed(dp,info,dt);
       return false;
@@ -294,8 +305,9 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   if(dp==Tempest::Vec3() && pos.y==ground && state!=Jump && state!=Slide)
     return false;
 
-  // jump animation (lift off)
-  if(bs==BS_JUMP && (npc.isFlyAnim() || npc.isJumpAnim()) && state!=InAir && state!=Jump && state!=JumpUp) {
+  // jump animation (lift off). The transition that lands (T_JUMP_2_STAND) is not a lift off: on the ground after a jump it
+  // started a second one, the player went up again with the root motion of the landing and hung in the air for a moment
+  if(bs==BS_JUMP && (npc.isFlyAnim() || npc.isJumpStartAnim()) && state!=InAir && state!=Jump && state!=JumpUp) {
     setState(Jump);
     return true;
     }

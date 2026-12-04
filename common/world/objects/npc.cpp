@@ -1412,6 +1412,10 @@ bool Npc::isJumpAnim() const {
   return visual.pose().isJumpAnim();
   }
 
+bool Npc::isJumpStartAnim() const {
+  return visual.pose().isJumpStartAnim();
+  }
+
 bool Npc::isScriptDriven() {
   if(aiQueue.size()==0 && go2.empty()) {
     aiLockTime = 0;
@@ -1459,6 +1463,10 @@ bool Npc::isJump() const {
 
 bool Npc::isJumpUp() const {
   return mvAlgo.state()==MoveAlgo::JumpUp;
+  }
+
+int Npc::moveState() const {
+  return int(mvAlgo.state());
   }
 
 void Npc::invalidateTalentOverlays() {
@@ -5687,11 +5695,16 @@ bool Npc::tryTranslate(const Vec3& to, DynamicWorld::CollisionTest& out) {
       // head is under it already (the grate of the hatch: a jump under it took the player through it, onto its top)
       refuse = columnBlocked(to,y+60.f,to.y+172.f,true);
       } else {
-      // into such a place only: a player that is in it already can always go out (aside or down)
-      refuse = headBlocked(to) && !headBlocked(cur);
+      // into such a place only: a player that is in it already can always go out (aside or down). Not a fall: the player in the
+      // air comes from above, onto the object, and lands on it (MoveAlgo); refused, he was thrown up again and hung in the air
+      const bool fall = to.y<y-1.f && (isInAir() || isFalling());
+      refuse = !fall && headBlocked(to) && !headBlocked(cur);
       }
     if(refuse) {
-      out.normal  = cur-to;
+      // a unit normal, as the one of the physics (DynamicWorld::hasCollision): MoveAlgo::onGravityFailed scales the speed of the
+      // fall by it, with the length of the move the player in the air was thrown up and then down at 1 km/s through the floor
+      const Vec3 back = cur-to;
+      out.normal  = back.length()>0.001f ? Vec3::normalize(back) : Vec3(0,-1,0);
       out.preFall = false;
       return false;
       }
