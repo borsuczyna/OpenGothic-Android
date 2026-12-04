@@ -722,10 +722,6 @@ void MainWindow::focusEvent(FocusEvent &event) {
     dMouse = Point();
     }
 #endif
-#if defined(__ANDROID__)
-  // the activity is paused or hidden (home, recents, the screen off): the game waits for its window, the sound must not go on
-  Gothic::inst().setSoundOutputPaused(!event.in);
-#endif
   if(!event.in) {
     clearInput();
     return;
@@ -1745,9 +1741,6 @@ void MainWindow::render(){
     Resources::resetRecycled(cmdId);
     Resources::updateTextureQuality(Gothic::settingsGetF("INTERNAL","texDetailIndex"));
 
-    phase = "acquire";
-    auto& backbuf = swapchain.acquire();
-
     phase = "ui-paint";
     if(video.isActive()) {
       video.paint(device,cmdId);
@@ -1776,16 +1769,16 @@ void MainWindow::render(){
     CommandBuffer& cmd = commands[cmdId];
     {
     auto enc = cmd.startEncoding(device);
-    renderer.draw(backbuf,enc,cmdId,uiMesh[cmdId],numMesh[cmdId],inventory,video);
+    renderer.draw(swapchain[swapchain.currentImage()],enc,cmdId,uiMesh[cmdId],numMesh[cmdId],inventory,video);
     if(!dmaModels[cmdId].isEmpty() && !video.isActive() && !document.isActive() &&
        !chapter.isActive() && !rootMenu.isActive() && Gothic::inst().checkLoading()==Gothic::LoadState::Idle)
-      renderer.drawUiItems(backbuf,enc,dmaModels[cmdId]);
+      renderer.drawUiItems(swapchain[swapchain.currentImage()],enc,dmaModels[cmdId]);
 #ifdef OPENGOTHIC_TOUCH_UI
     // The last pass: controls stay above menus, video and 3D inventory
     enc.setViewport(0,0,w(),h());
     touchMesh[cmdId].draw(enc);
     if(mobileContext()==Mobile::Mode::Game && !androidControls.settingsVisible())
-      renderer.drawTouchItems(backbuf,enc,mobileItems[cmdId]);
+      renderer.drawTouchItems(swapchain[swapchain.currentImage()],enc,mobileItems[cmdId]);
 #endif
     }
     phase = "submit";
