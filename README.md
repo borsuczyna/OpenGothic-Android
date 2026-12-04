@@ -33,20 +33,26 @@ Gothic2.zip
 
 The launcher stores each game separately in the app's files (`Gothic1`, `Gothic2`, `Myrtana`). ZIP import uses Android's file picker and does not require broad storage access. See [manual installation with ADB](android/README.md#game-files) for another way to copy game data.
 
+**Gothic II: New Balance** has its own card. Copy the New Balance installation from the PC to the phone and choose it with **A folder on the phone**; the launcher writes the `System/GothicII.ini` of the mod by itself, nothing has to be copied or edited by hand. New Balance runs on the engine of the author of its port (the `nb/` submodule), packed into the same APK; its saves and logs stay in its game folder.
+
+When the app may access all files, saves, settings (`Gothic.ini`) and logs are kept in **`Documents/OpenGothic`**, where any file manager can reach them; the launcher asks once and copies the existing files there. Without that permission they stay in the app's internal files.
+
 ## Android features
 
 - Touch controls: a left movement stick, camera rotation by dragging the right side, and context-sensitive action buttons.
 - Touch menus, inventory categories and buttons for using, dropping and transferring items.
-- Mobile settings for button size, rendering resolution, shadows, SSAO, FPS limit, joystick deadzone and camera sensitivity.
+- A mobile settings page with graphics, interface, controls and system groups (rendering resolution, shadows, effects, FPS limit, button size, joystick deadzone, camera sensitivity, vibration and more), in English, Polish and Russian.
+- An optional **Game in the background** switch (off by default): leaving the game for a moment does not close it.
 - Save management with an on-screen keyboard, renaming, overwriting and deleting saves.
 - A launcher with separate game installations, ZIP import, optional Steam downloads and update notifications.
-- JavaScript mods that can be imported from ZIP files and managed in the launcher or in-game menu.
+- JavaScript mods that can be imported from ZIP files and managed in the launcher or in-game menu, including a dialogue reader that uses the phone's speech synthesizer (`tts` API).
+- Gothic II: New Balance on the engine of its port, in the same APK.
 
 The mobile defaults are 50% 3D rendering resolution, 256-pixel shadow maps, SSAO off and a 30 FPS limit. Ray tracing and mesh shading are disabled in the Android build.
 
 ## Compatibility and limitations
 
-The project is under active development. Performance and rendering depend on the device and its Vulkan driver. Save before switching apps or locking the screen: destruction of the Android rendering surface closes the game. Uninstalling the app removes its game files, saves and settings.
+The project is under active development. Performance and rendering depend on the device and its Vulkan driver. By default the game closes when Android destroys its rendering surface (switching apps, locking the screen), so save before that, or turn on **Game in the background** in the settings. Uninstalling the app removes the game files in the app's storage; saves and settings in `Documents/OpenGothic` stay.
 
 Gothic II: Night of the Raven is the engine's original target. This fork also includes launcher entries and compatibility work for Gothic and Archolos. Ikarus and LeGo support is incomplete; see the [compatibility notes](docs/IKARUS.md) and [Archolos testing notes](docs/ARCHOLOS_TESTING.md) for details.
 
@@ -72,7 +78,7 @@ cmake -S . -B build/android -G Ninja -DCMAKE_TOOLCHAIN_FILE=/path/to/ndk/build/c
 cmake --build build/android --target OpenGothic-apk
 ```
 
-Replace `/path/to/ndk` with your NDK installation directory. For an existing checkout, initialize dependencies with `git submodule update --init --recursive`.
+Replace `/path/to/ndk` with your NDK installation directory. For an existing checkout, initialize dependencies with `git submodule update --init --recursive`. The `nb/` submodule is the engine of the New Balance port; it is built as a second library of the APK (`libGothic2NotrNB.so`). Without it the APK is built without New Balance and the launcher has no card for it.
 
 The release APK is written to:
 
