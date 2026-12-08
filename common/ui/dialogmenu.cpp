@@ -433,6 +433,15 @@ void DialogMenu::print(std::string_view msg) {
   }
 
 void DialogMenu::onDoneText() {
+  // A queued AI_StopProcessInfos ends this conversation after its spoken lines.
+  // Looking up another important info now can run the duel outcome before combat.
+  bool closing = pl->hasPendingDialogClose() || other->hasPendingDialogClose();
+  for(auto guest : guests)
+    closing = closing || guest->hasPendingDialogClose();
+  if(closing) {
+    choice.clear();
+    return;
+    }
   choice = Gothic::inst().updateDialog(selected,*pl,*other);
   dlgSel = 0;
 #ifdef OPENGOTHIC_TOUCH_UI

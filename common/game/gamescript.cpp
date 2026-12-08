@@ -1372,6 +1372,16 @@ void GameScript::exec(const GameScript::DlgChoice &dlg, Npc& player, Npc& npc) {
     vm.call_function(fn);   // throws with the reason
     return;
     }
+  // Archolos normally switches Arwid to FightWait on arrival at the arena.
+  // The challenge can start before that trigger. Install its waiting routine
+  // now so the later Npc_Refresh cannot discard the queued combat state.
+  if(fn->name()=="DIA_ARWID_TESTYOURMIGHT_INFO") {
+    auto* arrived = vm.find_symbol_by_name("CHANGERTNARWID");
+    if(arrived!=nullptr && arrived->type()==zenkit::DaedalusDataType::INT && arrived->get_int()==0) {
+      npc_exchangeroutine(npc.handlePtr(),"FightWait");
+      arrived->set_int(1);
+      }
+    }
   // The engine calls the function of a choice without arguments. CoM adds choices whose function has a parameter
   // (RESERVED_FUNC_INT_PAR_INT1_56(int), the trophies of Markus): the original parser pops its empty stack and the
   // parameter is 0, ZenKit would refuse the call ("not enough arguments") and the dialog would break.
