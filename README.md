@@ -33,7 +33,7 @@ Gothic2.zip
 
 The launcher stores each game separately in the app's files (`Gothic1`, `Gothic2`, `Myrtana`). ZIP import uses Android's file picker and does not require broad storage access. See [manual installation with ADB](android/README.md#game-files) for another way to copy game data.
 
-**Gothic II: New Balance** has its own card. Copy the New Balance installation from the PC to the phone and choose it with **A folder on the phone**; the launcher writes the `System/GothicII.ini` of the mod by itself, nothing has to be copied or edited by hand. New Balance runs on the engine of the author of its port (the `nb/` submodule), packed into the same APK; its saves and logs stay in its game folder.
+**Gothic II: New Balance** has its own card. Copy the New Balance installation from the PC to the phone and choose it with **A folder on the phone**; the launcher writes the `System/GothicII.ini` of the mod by itself, nothing has to be copied or edited by hand. Without a PC, the menu of the card has **Unpack the installer (.exe)**: it unpacks the files of the mod from `NewBalanceMod.exe` and its `.bin` files on the phone ([docs/NB_INSTALLER.md](docs/NB_INSTALLER.md)). New Balance runs on the engine of the author of its port (the `nb/` submodule), packed into the same APK; its saves and logs stay in its game folder.
 
 When the app may access all files, saves, settings (`Gothic.ini`) and logs are kept in **`Documents/OpenGothic`**, where any file manager can reach them; the launcher asks once and copies the existing files there. Without that permission they stay in the app's internal files.
 

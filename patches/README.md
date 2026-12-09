@@ -26,3 +26,15 @@ Make the patch again after a change in the submodule: `git -C lib/ZenKit diff > 
 A second change is about null descriptors (a crash of the intro on Mali-G720, `vkUpdateDescriptorSets` in `VDescriptorArray::populate`): `DrawBuckets::updateBindlessArrays` rounds the arrays up to 1024 and the rest is `nullptr`, and Tempest wrote `VK_NULL_HANDLE` for them. That is allowed with the feature `nullDescriptor` of VK_EXT_robustness2 only, but `hasRobustness2` was set by the presence of the extension. Now `props.nullDescriptor` is the feature itself, and without it the empty slots (of textures and of buffers) get a real 1x1 image (`VDevice::dummyTexture`) or the dummy buffer.
 
 CMake applies it (`cmake/tempestpatch.cmake`, before Tempest is added), as for ZenKit. By hand: `git -C lib/Tempest apply --ignore-whitespace ../../patches/tempest-opengothic.patch`; make it again with `git -C lib/Tempest diff > patches/tempest-opengothic.patch`.
+
+## New Balance installer
+
+`nb-installer.py` is a self-contained patch with the unpacker of the New Balance installer (`docs/NB_INSTALLER.md`): it carries
+its files inside and applies them to another checkout of an OpenGothic Android launcher without git. It is not applied by CMake.
+
+```bash
+python3 patches/nb-installer.py path/to/project            # or without the path, in the project folder
+python3 patches/nb-installer.py path/to/project --dry-run  # only tells what it would change
+```
+
+After a change of those files, `python3 tools/make_nb_installer_patch.py` refreshes the files inside it.

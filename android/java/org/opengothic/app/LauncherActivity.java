@@ -314,6 +314,7 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        NbInstallUi.onResume(this);   // New Balance installer
         if (external == null)
             return;
         reloadSession();
@@ -1238,7 +1239,10 @@ public final class LauncherActivity extends Activity {
             menu.getMenu().add(0, 6, 1, Texts.t("Import a save from the PC", "Importuj zapis z PC"));
         if (Logs.hasLog(this))
             menu.getMenu().add(0, 3, 2, Texts.t("Share the log of the game", "Udostępnij log gry"));
+        NbInstallUi.addMenu(menu.getMenu(), game == NB);   // New Balance installer
         menu.setOnMenuItemClickListener(item -> {
+            if (NbInstallUi.onMenu(this, item))   // New Balance installer
+                return true;
             switch (item.getItemId()) {
                 case 1:
                     askRemove(game);
