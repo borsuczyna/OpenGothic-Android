@@ -302,7 +302,7 @@ class Npc final {
     int32_t    mageCycle() const;
     bool       canSneak() const;
     int32_t    attribute (Attribute a) const;
-    void       changeAttribute(Attribute a, int32_t val, bool allowUnconscious);
+    void       changeAttribute(Attribute a, int32_t val, bool allowUnconscious, const Npc* attacker = nullptr);
     int32_t    protection(Protection p) const;
     void       changeProtection(Protection p, int32_t val);
 
@@ -644,7 +644,8 @@ class Npc final {
     void      commitDamage();
     Npc*      updateNearestEnemy();
     Npc*      updateNearestBody();
-    bool      checkHealth(bool onChange, bool forceKill);
+    bool      isScriptedSparringHit(const Npc& attacker) const;
+    bool      checkHealth(bool onChange, bool allowUnconscious);
     void      onNoHealth(bool death, HitSound sndMask);
     bool      hasAutoroll() const;
     bool      prepareTurn();

@@ -1597,16 +1597,51 @@ int32_t Npc::attribute(Attribute a) const {
   return 0;
   }
 
-void Npc::changeAttribute(Attribute a, int32_t val, bool allowUnconscious) {
+bool Npc::isScriptedSparringHit(const Npc& attacker) const {
+  if(isPlayer()==attacker.isPlayer() || !isHuman() || !attacker.isHuman())
+    return false;
+  const Npc& npc  = isPlayer() ? attacker : *this;
+  const Npc& hero = isPlayer() ? *this : attacker;
+  auto& script = owner.script();
+  // Archolos calls B_ImmediateAttackPlayer(AR_None) for staged fights.
+  // Temporary hostility starts combat; the participants are not mortal enemies.
+  if(!script.hasDma())
+    return false;
+  // Archolos marks every participant before it schedules their attacks. A
+  // group member can be hit before choosing a target, or while changing it.
+  auto* arena = script.findSymbol("AIV_ARENAFIGHT");
+  auto* running = script.findSymbol("AF_RUNNING");
+  if(arena!=nullptr && running!=nullptr && arena->type()==zenkit::DaedalusDataType::INT &&
+     running->type()==zenkit::DaedalusDataType::INT) {
+    const auto slot = uint32_t(arena->get_int());
+    if(slot<zenkit::INpc::aivar_count && running->get_int()!=0 && npc.hnpc->aivar[slot]==running->get_int())
+      return true;
+    }
+  if(npc.target()!=&hero || npc.stateName()!="ZS_ATTACK" ||
+     script.personAttitudeNoTemp(npc,hero)==ATT_HOSTILE)
+    return false;
+  auto* reason = script.findSymbol("AIV_ATTACKREASON");
+  auto* none   = script.findSymbol("AR_NONE");
+  if(reason==nullptr || none==nullptr || reason->type()!=zenkit::DaedalusDataType::INT ||
+     none->type()!=zenkit::DaedalusDataType::INT)
+    return false;
+  const uint32_t index = uint32_t(reason->get_int());
+  return index<zenkit::INpc::aivar_count && npc.hnpc->aivar[index]==none->get_int();
+  }
+
+void Npc::changeAttribute(Attribute a, int32_t val, bool allowUnconscious, const Npc* attacker) {
   if(a>=ATR_MAX || val==0)
     return;
 
   // Ikarus and LeGo mods hook oCNpc::ChangeAttribute and may change the value
+  const bool hit = attacker!=nullptr && a==ATR_HITPOINTS && val<0;
   val = owner.script().dmaChangeAttribute(*this,int(a),val);
-  if(val==0)
+  // An important NPC already at 1 HP can have the entire hit absorbed by
+  // the protection hook. It still needs to finish a scripted knockout.
+  if(val==0 && !(hit && attribute(ATR_HITPOINTS)==1))
     return;
 
-  if(val<0 && a==ATR_HITPOINTS) {
+  if((val<0 || hit) && a==ATR_HITPOINTS) {
     if(puppet && !puppetApply) {
       puppetDamage += -val;
       return;
@@ -1631,7 +1666,10 @@ void Npc::changeAttribute(Attribute a, int32_t val, bool allowUnconscious) {
     invent.invalidateCond(*this);
 
   if(a==ATR_HITPOINTS) {
-    checkHealth(true,allowUnconscious);
+    if(hit && val<=0 && attribute(ATR_HITPOINTS)<=1 && !isDown() && isScriptedSparringHit(*attacker))
+      onNoHealth(false,HS_Dead);
+    else if(val!=0)
+      checkHealth(true,allowUnconscious);
     if(aiPolicy==NpcProcessPolicy::AiFar || aiPolicy==NpcProcessPolicy::AiFar2)
       aiState.started = true;
     }
@@ -2581,10 +2619,10 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   if(!isSpell && !isDown() && hitResult.hasHit)
     owner.addWeaponHitEffect(other,b,*this).play();
 
-  if(isDown()) {
-    onNoHealth(dontKill,HS_NoSound);
+  // A damage hook can complete the knockout itself. Re-entering onNoHealth
+  // here used the nonlethal flag as the death flag and replaced ZS_Unconscious.
+  if(isDown())
     return;
-    }
 
   if(hitResult.hasHit) {
     auto state = bodyStateMasked();
@@ -2610,7 +2648,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   if(hitResult.value>0) {
     currentOther = &other;
     CombatFx::inst().onHit(*this,other,hitResult.value);
-    changeAttribute(ATR_HITPOINTS,-hitResult.value,dontKill);
+    changeAttribute(ATR_HITPOINTS,-hitResult.value,dontKill,&other);
 
     if(bMask&(COLL_APPLYVICTIMSTATE|COLL_DOEVERYTHING)) {
       owner.sendPassivePerc(*this,other,*this,PERC_ASSESSOTHERSDAMAGE);
@@ -2961,7 +2999,7 @@ void Npc::hurtBy(Npc& other, int32_t dmg) {
     }
 
   currentOther = &other;
-  changeAttribute(ATR_HITPOINTS,-dmg,true);
+  changeAttribute(ATR_HITPOINTS,-dmg,true,&other);
   }
 
 int32_t Npc::takePuppetDamage() {
