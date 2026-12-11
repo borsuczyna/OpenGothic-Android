@@ -88,8 +88,8 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
       const float peak = std::max({field[cell],field[cell+1],field[cell+stride],field[cell+stride+1]});
       // A steeper transition sharpens the edge. Keep its midpoint higher
       // on solid strokes so their visible width does not grow.
-      const float threshold = std::clamp(0.58f*peak,0.16f,0.58f);
-      const float gain = float(scale);
+      const float threshold = std::clamp(0.77f*peak,0.18f,0.77f);
+      const float gain = 1.25f*float(scale);
       const float edge = std::clamp((value-threshold)*gain+0.5f,0.f,1.f);
       const float opacity = std::min(edge,std::max(0.f,value)*gain);
       for(size_t c=0;c<3;++c)
@@ -103,7 +103,7 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
   }
 
 inline Tempest::Pixmap rasterize(const Tempest::Pixmap& source,const zenkit::Font& font,uint32_t limit) {
-  const uint32_t scale = std::min(8u, std::min(4096u,limit)/std::max(source.w(),source.h()));
+  const uint32_t scale = std::min(10u, std::min(5120u,limit)/std::max(source.w(),source.h()));
   if(scale<2)
     return source;
   Tempest::Pixmap out(source.w()*scale,source.h()*scale,Tempest::TextureFormat::RGBA8);
