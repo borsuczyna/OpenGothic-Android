@@ -11,6 +11,7 @@
 #include "world/world.h"
 #include "gothic.h"
 #include "resources.h"
+#include "utils/versioninfo.h"
 
 using namespace Tempest;
 
@@ -53,6 +54,12 @@ Sky::Sky(std::string_view wname) {
     clouds[1].lay[i] = skyTexture(name,false,i);
     }
 
+  std::string world(name);
+  for(char& c:world)
+    c = char(std::toupper(static_cast<unsigned char>(c)));
+  if(world=="WORLD" && Gothic::inst().version().game==1)
+    barrierImage = Resources::loadTextureWorld("BARRIERE.TGA");
+
   // the clouds of the rain of the original game
   {
     auto* t = Resources::loadTextureWorld("SKYRAINCLOUDS.TGA");
@@ -80,6 +87,16 @@ Sky::Sky(std::string_view wname) {
     sunImg = &Resources::fallbackBlack();
   if(moonImg==nullptr)
     moonImg = &Resources::fallbackBlack();
+  }
+
+void Sky::updateBarrier(uint64_t tick) {
+  if(barrierImage==nullptr || Gothic::settingsGetI("MOBILE","g1barrier")==0) {
+    barrierSeconds = -1.f;
+    return;
+    }
+  if(barrierSeconds<0.f || tick<barrierStart)
+    barrierStart = tick;
+  barrierSeconds = float((tick-barrierStart)%1200000)/1000.f;
   }
 
 Sky::~Sky() {

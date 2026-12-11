@@ -2093,6 +2093,10 @@ void Renderer::drawLights(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
 void Renderer::drawSky(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
   auto& scene = wview.sceneGlobals();
 
+  const auto* barrier = wview.sky().magicBarrier();
+  const float barrierTime = wview.sky().barrierTime();
+  cmd.setBinding(10,barrier!=nullptr ? *barrier : Resources::fallbackBlack(),Sampler::trillinear());
+  cmd.setPushData(&barrierTime,sizeof(barrierTime));
   cmd.setDebugMarker("Sky");
   if(sky.quality==PathTrace) {
     cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
