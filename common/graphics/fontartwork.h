@@ -11,7 +11,7 @@
 namespace FontArtwork {
 
 using RGB = std::array<float,3>;
-struct Mask { float silhouette = 0, ink = 0; };
+
 
 // Smooth cubic coverage and its derivative in units of one source pixel.
 struct Kernel {
@@ -31,8 +31,8 @@ struct Kernel {
     const std::array<float,4> derivative = {
       -0.5f+2.f*t-1.5f*t2,-5.f*t+4.5f*t2,0.5f+4.f*t-4.5f*t2,-t+1.5f*t2};
     for(size_t i=0;i<4;++i) {
-      weight[i] = 0.25f*weight[i]+0.75f*interpolated[i];
-      slope[i]  = 0.25f*slope[i]+0.75f*derivative[i];
+      weight[i] = 0.65f*weight[i]+0.35f*interpolated[i];
+      slope[i]  = 0.65f*slope[i]+0.35f*derivative[i];
       }
     }
   };
@@ -59,8 +59,8 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
     return;
   std::sort(levels.begin(),levels.end());
   const int low = levels[levels.size()/8], high = levels[(levels.size()-1)*7/8];
-  RGB paper = {}, shadow = {};
-  int brightCount = 0, darkCount = 0;
+  RGB paper = {};
+  int brightCount = 0;
   const bool outlined = high-low>48;
   for(int y=0;y<h;++y)
     for(int x=0;x<w;++x) {
@@ -71,25 +71,19 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
         for(size_t c=0;c<3;++c) paper[c]+=p[c];
         ++brightCount;
         }
-      if(light(p)<=low) {
-        for(size_t c=0;c<3;++c) shadow[c]+=p[c];
-        ++darkCount;
-        }
       }
-  for(size_t c=0;c<3;++c) {
-    paper[c] /= float(brightCount);
-    shadow[c] /= float(darkCount);
-    }
+  for(float& channel:paper)
+    channel /= float(brightCount);
 
   // Transparent guard pixels keep adjacent letters independent.
   const size_t stride = size_t(w)+4;
-  std::vector<Mask> field(stride*(size_t(h)+4));
+  std::vector<float> field(stride*(size_t(h)+4));
   for(int y=0;y<h;++y)
     for(int x=0;x<w;++x) {
       const auto* p = pixel(x,y);
       const float alpha = float(p[3])/255.f;
       const float ink = outlined ? std::clamp(float(int(light(p))-low)/float(high-low),0.f,1.f) : 1.f;
-      field[size_t(y+2)*stride+size_t(x+2)] = {alpha,alpha*ink};
+      field[size_t(y+2)*stride+size_t(x+2)] = alpha*ink;
       }
 
   const uint32_t width = uint32_t(w)*scale;
@@ -101,26 +95,22 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
     const Kernel ky((float(y)+0.5f)/float(scale)-0.5f);
     auto* out = static_cast<uint8_t*>(atlas.data())+4*(size_t(uint32_t(top)*scale+y)*atlas.w()+uint32_t(left)*scale);
     for(const Kernel& kx:across) {
-      Mask v,dx,dy;
+      float value = 0, dx = 0, dy = 0;
       for(size_t j=0;j<4;++j) {
         const auto* row = field.data()+(size_t(ky.base+2)+j)*stride+size_t(kx.base+2);
-        Mask line,slope;
+        float line = 0, slope = 0;
         for(size_t i=0;i<4;++i) {
-          line.silhouette += row[i].silhouette*kx.weight[i];
-          line.ink        += row[i].ink*kx.weight[i];
-          slope.silhouette+= row[i].silhouette*kx.slope[i];
-          slope.ink       += row[i].ink*kx.slope[i];
+          line  += row[i]*kx.weight[i];
+          slope += row[i]*kx.slope[i];
           }
-        v.silhouette += line.silhouette*ky.weight[j]; v.ink += line.ink*ky.weight[j];
-        dx.silhouette+= slope.silhouette*ky.weight[j]; dx.ink+= slope.ink*ky.weight[j];
-        dy.silhouette+= line.silhouette*ky.slope[j]; dy.ink+= line.ink*ky.slope[j];
+        value += line*ky.weight[j];
+        dx    += slope*ky.weight[j];
+        dy    += line*ky.slope[j];
         }
-      const float alpha = coverage(v.silhouette,dx.silhouette,dy.silhouette,0.46f,float(scale));
-      const float face = outlined ? coverage(v.ink,dx.ink,dy.ink,0.62f,float(scale)) : 1.f;
+      // Only the face contributes opacity. Keep edge RGB constant for texture filtering.
       for(size_t c=0;c<3;++c)
-        out[c] = uint8_t(std::lround(shadow[c]+face*(paper[c]-shadow[c])));
-      // Keep the original dark rim subtle at large interface sizes.
-      out[3] = uint8_t(std::lround(alpha*(0.30f+0.70f*face)*255.f));
+        out[c] = uint8_t(std::lround(paper[c]));
+      out[3] = uint8_t(std::lround(255.f*coverage(value,dx,dy,outlined ? 0.53f : 0.46f,float(scale))));
       out+=4;
       }
     }
