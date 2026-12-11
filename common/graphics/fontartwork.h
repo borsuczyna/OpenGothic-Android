@@ -114,6 +114,30 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
       out+=4;
       }
     }
+
+  // Inset broad strokes on the reconstructed contour. Keep half coverage
+  // on narrow ridges whose opposite edges would otherwise meet.
+  const int radius = std::max(1,int(scale)/3);
+  const int height = h*int(scale), pitch = int(width);
+  auto* origin = static_cast<uint8_t*>(atlas.data())+4*(size_t(top)*scale*atlas.w()+size_t(left)*scale);
+  std::vector<uint8_t> opacity(size_t(pitch)*size_t(height));
+  for(int y=0;y<height;++y)
+    for(int x=0;x<pitch;++x)
+      opacity[size_t(y)*width+size_t(x)] = origin[4*(size_t(y)*atlas.w()+size_t(x))+3];
+  auto sample = [&](int x,int y) -> int {
+    if(x<0 || y<0 || x>=pitch || y>=height)
+      return 0;
+    return opacity[size_t(y)*width+size_t(x)];
+    };
+  for(int y=0;y<height;++y)
+    for(int x=0;x<pitch;++x) {
+      const int center = sample(x,y);
+      const auto inset = [&](int dx,int dy) {
+        const int a = sample(x-dx,y-dy), b = sample(x+dx,y+dy);
+        return std::max(std::min(a,b),(center-std::max(a,b))/2);
+        };
+      origin[4*(size_t(y)*atlas.w()+size_t(x))+3] = uint8_t(std::min({center,inset(radius,0),inset(0,radius)}));
+      }
   }
 
 inline Tempest::Pixmap rasterize(const Tempest::Pixmap& source,const zenkit::Font& font,uint32_t limit) {
