@@ -224,17 +224,17 @@ final class NbInstallUi {
         group.setPadding(0, dp(a, 8), 0, 0);
         for (int i = 0; i < names.length; ++i) {
             RadioButton b = new RadioButton(a);
-            b.setId(i + 1);
+            b.setId(android.view.View.generateViewId());
             b.setText(names[i]);
             group.addView(b);
+            if (i == 0) group.check(b.getId());
         }
-        group.check(1);
         layout.addView(group);
         new AlertDialog.Builder(a)
                 .setTitle(inst.appName)
                 .setView(layout)
                 .setPositiveButton(NbInstaller.t("Unpack", "Wypakuj"), (d, w) ->
-                        start(a, exe, fonts[Math.max(0, Math.min(fonts.length - 1, group.getCheckedRadioButtonId() - 1))]))
+                        start(a, exe, fonts[Math.max(0, Math.min(fonts.length - 1, group.indexOfChild(group.findViewById(group.getCheckedRadioButtonId()))))]))
                 .setNegativeButton(NbInstaller.t("Cancel", "Anuluj"), null)
                 .show();
     }
