@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <limits>
 
@@ -150,6 +151,8 @@ class MoveAlgo final {
     float               mulSpeed  =1.f;
     Tempest::Vec3       fallSpeed ={};
     float               fallCount=0.f;
+    std::array<Tempest::Vec3,8> jumpVelocitySamples = {};
+    size_t              nextJumpSample = 0;
 
     uint64_t            climbStart=0;
     Tempest::Vec3       climbPos0={};

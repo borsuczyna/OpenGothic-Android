@@ -779,7 +779,10 @@ void PlayerControl::implMove(uint64_t dt) {
 
   pl.setDirectionY(rotY);
   if(pl.isFalling() || pl.isSlide() || pl.isInAir() || pl.isJump() || pl.isJumpUp()){
-    pl.setDirection(rot);
+    // The jump clip supplies local root motion. Turning it with the mobile
+    // stick after takeoff bends the trajectory around obstacles.
+    if(!pl.isJump() || Gothic::inst().version().game!=1 || pl.isCutsceneJump())
+      pl.setDirection(rot);
     runAngleDest = 0;
     return;
     }
