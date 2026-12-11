@@ -479,11 +479,9 @@ float Gothic::interfaceScale(const Tempest::Widget* w) {
     }
   if(auto window = dynamic_cast<const MainWindow*>(w)) {
 #if defined(__MOBILE_PLATFORM__)
-    // The scale of the display is limited to what fits the screen (the menus are made for 800x600), but the choice of
-    // the player goes on top of it: before, the limit was applied after the multiplication, so the setting of
-    // the GUI size did nothing for almost every value on a phone (the result was the limit anyway).
-    const float fit = std::min(float(window->w())/800.f,float(window->h())/600.f);
-    return std::min(window->uiScale(),fit) * mul;
+    // Scale the mobile interface in screen pixels independently of the 3D render target.
+    const float fit = std::min(float(window->w())/1280.f,float(window->h())/720.f);
+    return fit * mul;
 #else
     return window->uiScale() * mul;
 #endif

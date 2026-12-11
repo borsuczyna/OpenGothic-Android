@@ -9,6 +9,7 @@
 
 #include "scripting/gameapi.h"
 #include "utils/gthfont.h"
+#include "utils/androidinput.h"
 #include "utils/string_frm.h"
 #include "utils/tts.h"
 #include "world/objects/npc.h"
@@ -18,6 +19,14 @@
 #include "resources.h"
 
 using namespace Tempest;
+
+static float dialogueTextScale(const DialogMenu* menu) {
+  float scale = Gothic::interfaceScale(menu);
+#ifdef OPENGOTHIC_TOUCH_UI
+  scale *= float(AndroidInput::preferences().dialogsize)/100.f;
+#endif
+  return scale;
+  }
 
 bool DialogMenu::Pipe::output(Npc &npc, std::string_view text) {
   return owner.aiOutput(npc,text);
@@ -174,7 +183,7 @@ void DialogMenu::drawTextMultiline(Painter &p, int x, int y, int w, int h, std::
   }
 
 Size DialogMenu::processTextMultiline(Painter* p, int x, int y, int w, int h, std::string_view txt, bool /*isPl*/) {
-  const float scale = Gothic::interfaceScale(this);
+  const float scale = dialogueTextScale(this);
   const int   pdd   = int(10*scale);
 
   auto fnt = Resources::font(scale);
@@ -200,7 +209,7 @@ Size DialogMenu::processTextMultiline(Painter* p, int x, int y, int w, int h, st
     fnt.drawText(*p,x+pdd, y,
                  w-2*pdd, h, txt, Tempest::AlignHCenter);
     }
-  auto sz = fnt.textSize(w,txt);
+  auto sz = fnt.textSize(std::max(1,w-2*pdd),txt);
   ret.w  = std::max(ret.w,sz.w);
   ret.h += sz.h;
 
@@ -591,8 +600,11 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
 
   Painter p(e);
   const uint64_t da = dlgAnimation ? ANIM_TIME : 0;
-  const int      dw = std::min(w(),int(600*scale));
-  const int      dh = int(100*scale);
+#ifdef OPENGOTHIC_TOUCH_UI
+  const int dw = std::max(1,w()*4/5);
+#else
+  const int dw = std::min(w(),int(600*scale));
+#endif
 
   if(current.time>0 && trade.isOpen()==InventoryMenu::State::Closed && haveToShowSubtitles(curentIsPl)) {
     subtitleName.clear();
@@ -602,6 +614,11 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
     bool bottom = false;
     if(auto* world = Gothic::inst().world())
       world->script().dmaDialogMessage(subtitleName,subtitleColor,bottom,curentIsPl);
+    int dh = int(100*scale);
+#ifdef OPENGOTHIC_TOUCH_UI
+    const int needed = processTextMultiline(nullptr,0,0,dw,h(),current.txt,curentIsPl).h;
+    dh = std::min(std::max(1,h()-40),std::max(dh,needed+int(10*scale)));
+#endif
     const int subtitleY = bottom ? std::max(20,h()-dh-20) : 20;
     if(ambient!=nullptr) {
       int dlgW = dw;
@@ -662,11 +679,11 @@ DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
   if(choice.empty())
     return g;
 
-  const float scale = Gothic::interfaceScale(this)*std::max(1.f,float(h())/700.f);
+  const float scale = dialogueTextScale(this);
   auto        fnt   = Resources::dialogFont(scale);
   const int   padd  = std::max(6,int(float(fnt.pixelSize())*0.35f));
   const int   gap   = std::max(4,int(float(h())*0.008f));
-  const int   cw    = int(float(w())*0.5f);
+  const int   cw    = int(float(w())*0.76f);
   const int   minH  = int(float(fnt.pixelSize())*1.9f);
 
   int y = 0;

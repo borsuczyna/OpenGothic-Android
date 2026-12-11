@@ -299,14 +299,14 @@ void Controls::buildSettings(const Anchor& a) {
     "Button size", "3D resolution", "Shadow quality", "SSAO effects",
     "FPS limit", "Joystick deadzone", "Camera sensitivity", "Vibration", "GUI scale",
     "Fast forward", "HP/Mana numbers", "XP counter", "Step buttons", "Auto lock", "Water reflections", "Gamepad movement", "Rain", "Wet ground",
-    "Game in the background", "Button opacity"
+    "Game in the background", "Button opacity", "Dialogue text size", "G1 magic barrier"
     };
   // Two columns of titled groups on the whole screen (the look of the settings of the port of New Balance): one column of
   // rows shrank with every new setting until they touched
   struct Group { const char* title; int column; std::vector<int> rows; bool hud; };
   std::vector<Group> groups = {
-    {"GRAPHICS",  0, {SettingResolution,SettingShadows,SettingEffects,SettingReflections,SettingRain,SettingWetGround,SettingFps}, false},
-    {"INTERFACE", 0, {SettingButtons,SettingGui,SettingHudNumbers,SettingHudXp,SettingOpacity}, false},
+    {"GRAPHICS",  0, {SettingResolution,SettingShadows,SettingEffects,SettingReflections,SettingRain,SettingBarrier,SettingWetGround,SettingFps}, false},
+    {"INTERFACE", 0, {SettingButtons,SettingGui,SettingDialogSize,SettingHudNumbers,SettingHudXp,SettingOpacity}, false},
     {"CONTROLS",  1, {SettingDeadzone,SettingSensitivity,SettingVibration,SettingPadStyle,SettingStrafe,SettingAutoLock,SettingSpeed}, false},
     {"SYSTEM",    1, {SettingBackground}, true}   // the editor of the HUD is the last row
     };

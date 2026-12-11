@@ -59,6 +59,7 @@ struct Preferences {
   int sensitivity = 100; // percent
   int vibration   = 1;   // feedback on damage
   int opacity = 100;
+  int dialogsize = 90;
   int gui         = 100; // scale of the interface, percent
   int speed       = 200; // fast forward, percent of the normal speed
   int hudNumbers  = 0;   // 1: the numbers of life and mana (5/10) over the bars

@@ -53,7 +53,7 @@ const char* const IconFiles[AndroidInput::IconCount] = {
 
 const char* const SettingNames[Mobile::SettingCount] = {
   "buttons", "resolution", "shadows", "effects", "fps", "deadzone", "sensitivity", "vibration", "gui",
-  "speed", "hudnumbers", "hudxp", "strafe", "autolock", "reflections", "padstyle", "rain", "wetground", "background", "opacity"
+  "speed", "hudnumbers", "hudxp", "strafe", "autolock", "reflections", "padstyle", "rain", "wetground", "background", "opacity", "dialogsize", "g1barrier"
   };
 
 // Gives access to the dispatch functions of SystemApi
@@ -164,6 +164,10 @@ int nextValue(int setting, int value) {
   switch(setting) {
     case Mobile::SettingOpacity:
       return value>=100 ? 20 : value+20;
+    case Mobile::SettingDialogSize:
+      return value>=150 ? 50 : value+10;
+    case Mobile::SettingBarrier:
+      return value ? 0 : 1;
     case Mobile::SettingButtons:
       return value<60 ? 60 : value<80 ? 80 : value<100 ? 100 : value<120 ? 120 : value<140 ? 140 : 60;
     case Mobile::SettingResolution:
@@ -208,6 +212,8 @@ std::string settingText(int setting, const std::string& label, int lang) {
   auto both = [lang](const char* name, const char* val) {
     return std::string(Mobile::text(lang,name))+": "+Mobile::text(lang,val);
     };
+  if(setting==Mobile::SettingBarrier)
+    return both("G1 magic barrier",value ? "ON" : "OFF");
   if(setting==Mobile::SettingEffects)
     return both("SSAO effects",value ? "ON" : "OFF");
   if(setting==Mobile::SettingVibration)
@@ -236,7 +242,7 @@ std::string settingText(int setting, const std::string& label, int lang) {
   std::string ret = label+"   "+std::to_string(value);
   const bool percent = setting==Mobile::SettingButtons || setting==Mobile::SettingResolution ||
                        setting==Mobile::SettingDeadzone || setting==Mobile::SettingSensitivity ||
-                       setting==Mobile::SettingOpacity || setting==Mobile::SettingGui;
+                       setting==Mobile::SettingOpacity || setting==Mobile::SettingDialogSize || setting==Mobile::SettingGui;
   if(percent)
     ret += "%";
   return ret;
@@ -314,6 +320,7 @@ SettingView settingView(int setting, const std::string& label, int lang) {
     case Mobile::SettingHudXp:
     case Mobile::SettingStrafe:
     case Mobile::SettingAutoLock:
+    case Mobile::SettingBarrier:
     case Mobile::SettingBackground:
       v.toggle = Gothic::settingsGetI(Section,SettingNames[setting])!=0 ? 1 : 0;
       break;
@@ -397,6 +404,8 @@ AndroidInput::Preferences AndroidInput::readPreferences() {
     return ret;
   if(!Gothic::settingsGetS(Section,"opacity").empty())
     ret.opacity = std::clamp(Gothic::settingsGetI(Section,"opacity"),20,100);
+  if(!Gothic::settingsGetS(Section,"dialogsize").empty())
+    ret.dialogsize = std::clamp(Gothic::settingsGetI(Section,"dialogsize"),50,150);
   ret.buttons     = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingButtons]);
   ret.resolution  = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingResolution]);
   ret.shadows     = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingShadows]);
@@ -496,6 +505,8 @@ void AndroidInput::Controller::bind() {
     }
   if(Gothic::settingsGetS(Section,"opacity").empty())
     Gothic::settingsSetI(Section,"opacity",100);
+  if(Gothic::settingsGetS(Section,"dialogsize").empty())
+    Gothic::settingsSetI(Section,"dialogsize",90);
   loadHudPlaces();
 
 #ifdef __ANDROID__

@@ -90,6 +90,8 @@ enum Setting : int {
   SettingWetGround,
   SettingBackground,   // Android: the game stays when the player leaves it for a moment (the default: it ends)
   SettingOpacity,
+  SettingDialogSize,
+  SettingBarrier,
   SettingCount
   };
 

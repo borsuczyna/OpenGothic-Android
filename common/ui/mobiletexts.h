@@ -13,6 +13,8 @@ enum Language : int { English = 0, Polish = 1, Russian = 2, LanguageCount = 3 };
 inline const char* text(int lang, const char* en) {
   struct Entry { const char* en; const char* pl; const char* ru; };
   static const Entry table[] = {
+    {"G1 magic barrier", "Magiczna bariera G1", "Магический барьер G1"},
+    {"Dialogue text size", "Rozmiar tekstu dialogów", "Размер текста диалогов"},
     {"Drag to move, tap to resize, hold to hide", "Przesuń, dotknij by skalować, przytrzymaj by ukryć", "Перетащите, нажмите для размера, удерживайте для скрытия"},
     {"Exploration layout", "Układ eksploracji", "Раскладка исследования"},
     {"Combat layout", "Układ walki", "Боевая раскладка"},
