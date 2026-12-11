@@ -12,7 +12,7 @@ GthFont::GthFont(zenkit::Read& data, std::string_view ftex, const Color &cl)
   :pfnt(std::make_shared<zenkit::Font>()), color(cl) {
   pfnt->load(&data);
 #ifdef OPENGOTHIC_TOUCH_UI
-  tex = Resources::loadUpscaledTexture(ftex,false);
+  tex = Resources::loadUpscaledTexture(ftex,false,pfnt.get());
 #else
   tex = Resources::loadTexture(ftex);
 #endif

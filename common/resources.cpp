@@ -29,6 +29,7 @@
 #include "graphics/material.h"
 #include "graphics/texturequality.h"
 #include "graphics/upscaleartwork.h"
+#include "graphics/fontartwork.h"
 #include "dmusic/directmusic.h"
 #include "utils/fileext.h"
 #include "utils/gthfont.h"
@@ -1184,7 +1185,7 @@ const Texture2d* Resources::loadTexture(std::string_view name, bool forceMips) {
   return inst->implLoadTexture(name,forceMips);
   }
 
-const Texture2d* Resources::loadUpscaledTexture(std::string_view name, bool tile) {
+const Texture2d* Resources::loadUpscaledTexture(std::string_view name, bool tile, const zenkit::Font* font) {
   std::lock_guard<std::recursive_mutex> g(inst->sync);
   std::string key(name);
   auto it = inst->upscaledTexCache.find(key);
@@ -1213,8 +1214,11 @@ const Texture2d* Resources::loadUpscaledTexture(std::string_view name, bool tile
             pixels = Pixmap(original,TextureFormat::RGBA8);
           }
         }
-      if(!pixels.isEmpty())
-        texture = std::make_unique<Texture2d>(device().texture(TextureQuality::upscaleArtwork(pixels,tile),tile));
+      if(!pixels.isEmpty()) {
+        auto image = font!=nullptr ? FontArtwork::rasterize(pixels,*font,device().properties().tex2d.maxSize)
+                                   : TextureQuality::upscaleArtwork(pixels,tile);
+        texture = std::make_unique<Texture2d>(device().texture(image,true));
+        }
       }
     catch(const std::exception& e) {
       Log::e("Unable to upscale ",name,": ",e.what());
