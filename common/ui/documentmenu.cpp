@@ -1,4 +1,5 @@
 #include "documentmenu.h"
+#include <Tempest/Log>
 
 #include "world/objects/interactive.h"
 #include "world/objects/npc.h"
@@ -15,9 +16,22 @@ DocumentMenu::DocumentMenu(const KeyCodec& key)
   }
 
 void DocumentMenu::show(const DocumentMenu::Show &doc) {
+  if(doc.spriteMap) {
+    auto texture = Resources::loadTexture(doc.img);
+    if(!texture) {
+      Log::e("Missing map texture: ",doc.img);
+      return;
+      }
+    Log::i("Opening sprite map ",doc.img," (",texture->w()," x ",texture->h(),")");
+    }
   document = doc;
   active   = true;
   update();
+  }
+
+void DocumentMenu::closeSpriteMap() {
+  if(document.spriteMap)
+    close();
   }
 
 void DocumentMenu::close() {
@@ -48,6 +62,31 @@ void DocumentMenu::keyUpEvent(KeyEvent&) {
 void DocumentMenu::paintEvent(PaintEvent &e) {
   if(!active)
     return;
+
+  if(document.spriteMap) {
+    auto tex = Resources::loadTexture(document.img);
+    if(!tex)
+      return;
+    const int size = std::min(w(),h());
+    const int x = (w()-size)/2, y = (h()-size)/2;
+    Painter p(e);
+    p.setBrush(*tex);
+    p.drawRect(x,y,size,size,0,0,tex->w(),tex->h());
+    auto pl = Gothic::inst().player();
+    if(document.showPlayer && pl && cursor) {
+      const auto pos = pl->position();
+      const auto& r = document.wbounds;
+      const float u = std::clamp((pos.x-float(r.x))/float(r.w),0.f,1.f);
+      const float v = std::clamp((pos.z-float(r.y))/float(r.h),0.f,1.f);
+      p.translate(x+int(float(size)*(document.rotateMap ? 1.f-v : u)),
+                  y+int(float(size)*(document.rotateMap ? u : v)));
+      p.rotate(-pl->rotation()-90+(document.rotateMap ? 90 : 0));
+      const int arrow = std::max(12,size/45);
+      p.setBrush(*cursor);
+      p.drawRect(-arrow/2,-arrow/2,arrow,arrow,0,0,cursor->w(),cursor->h());
+      }
+    return;
+    }
 
   const float scale = Gothic::interfaceScale(this);
   float mw = 0, mh = 0;

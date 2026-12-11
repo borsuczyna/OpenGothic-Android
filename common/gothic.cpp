@@ -1073,6 +1073,24 @@ void Gothic::setupVmCommonApi(zenkit::DaedalusVm& vm) {
   vm.register_external("printdialog",      [this](int dialognr, std::string_view msg, int posx, int posy, std::string_view font, int timesec){ return printdialog(dialognr, msg, posx, posy, font, timesec); });
   vm.register_external("print",            [this](std::string_view msg){ print(msg); });
 
+  // Chronicles of Myrtana renders its inventory maps with LeGo sprites.
+  if(vm.find_symbol_by_name("SPRITEMAP_INIT.MAPTEX") && vm.find_symbol_by_name("SPRITEMAP_INIT.MAPLEVEL") &&
+     vm.find_symbol_by_name("_SPRITEMAP_SETSPRITEPOSITION")) {
+    vm.override_function("SPRITEMAP_INIT",[this](int minX,int maxY,int maxX,int minY,std::string_view texture,
+                                                 int rotate,int currentLevel,int mapLevel) {
+      DocumentMenu::Show map;
+      map.spriteMap = true;
+      map.rotateMap = rotate!=0;
+      map.img = texture;
+
+      map.showPlayer = currentLevel==mapLevel && minX!=0 && maxX!=minX && maxY!=minY;
+      map.wbounds = Rect(minX,maxY,maxX-minX,minY-maxY);
+      onShowDocument(map);
+      });
+    if(vm.find_symbol_by_name("SPRITEMAP_DESTROY"))
+      vm.override_function("SPRITEMAP_DESTROY",[this](){ onCloseSpriteMap(); });
+    }
+
   vm.register_external("doc_create",          [this](){ return doc_create(); });
   vm.register_external("doc_createmap",       [this](){ return doc_createmap(); });
   vm.register_external("doc_setpage",         [this](int handle, int page, std::string_view img, int scale){ doc_setpage(handle, page, img, scale); });
