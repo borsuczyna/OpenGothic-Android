@@ -59,6 +59,7 @@ namespace Special {
     EditHud,       // the settings: the layout of the HUD is edited on the game screen
     HudDone,       // the editor of the HUD: back to the settings
     HudReset,      // the editor of the HUD: every button goes back to its place
+    HudOpacity    = 248,
     HudProfile    = 249,
     FirstSetting  = 11,
     QuickSave     = 48,   // saves the game to the quick save slot
@@ -177,7 +178,7 @@ struct Button {
   };
 
 struct Event {
-  enum Kind { Down, Up, Look, Text, Tap, Scroll, Special, MenuTouch };
+  enum Kind { Down, Up, Look, Text, Tap, Scroll, Special, MenuTouch, Opacity };
 
   Kind     kind = Down;
   Key      key  = Key::Enter;
@@ -291,6 +292,7 @@ class Controls {
     void  buildKeyboard(const Anchor& a);
     void  buildGame(const Anchor& a);
     void  buildHudEditor();
+    void  updateOpacity(const Rect& rect,float x,bool commit);
     void  downEditor(int id, float x, float y, uint64_t now);
     void  moveEditor(Finger& f, float x, float y);
     void  upEditor(const Finger& f);

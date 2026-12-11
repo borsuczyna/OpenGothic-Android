@@ -1123,18 +1123,39 @@ void GameMenu::paintTouchLog(Painter& p) {
       }
     }
 
-  // day and time: the texts of the menu on the left, as the original has put them
+  // Keep the script's localized labels, but lay out each label with its value.
   {
-    ReadingFont fnt(textPx*0.85f);
+    std::array<const Item*,2> values = {};
     for(const auto& it:hItems) {
-      if(!it.handle || !it.visible || it.handle->type!=zenkit::MenuItemType::TEXT || it.handle->text[0].empty())
+      if(!it.visible || !it.handle)
         continue;
-      if(it.handle->pos_x>3000 || it.handle->pos_y<5000)
-        continue;
-      const int x = f.x+int(float(f.w)*float(it.handle->pos_x)/8192.f);
-      const int y = f.y+int(float(f.h)*float(it.handle->pos_y)/8192.f);
-      fnt.drawText(p,x,y+fnt.pixelSize(),v.area.x-x,0,it.handle->text[0],AlignLeft);
+      if(it.name=="MENU_ITEM_DAY") values[0] = &it;
+      if(it.name=="MENU_ITEM_TIME") values[1] = &it;
       }
+    std::array<std::string,2> rows;
+    for(const auto& it:hItems) {
+      if(!it.visible || !it.handle || it.handle->type!=zenkit::MenuItemType::TEXT ||
+         it.handle->pos_x>3000 || it.handle->pos_y<5000 || &it==values[0] || &it==values[1])
+        continue;
+      const auto distance = [&](const Item* value) {
+        return value ? std::abs(int(it.handle->pos_y)-int(value->handle->pos_y)) : std::numeric_limits<int>::max();
+        };
+      auto& row = rows[distance(values[0])<=distance(values[1]) ? 0u : 1u];
+      if(!it.handle->text[0].empty())
+        row += it.handle->text[0]+" ";
+      }
+    const auto& tab = v.tab[3];
+    const int top = tab.y+tab.h;
+    const int rowHeight = std::max(1,(f.y+int(float(f.h)*0.90f)-top)/2);
+    ReadingFont font(textPx*0.85f);
+    for(size_t i=0;i<rows.size();++i) {
+      if(values[i])
+        rows[i] += values[i]->handle->text[0];
+      while(font.pixelSize()>1 && (font.textSize(tab.w,rows[i]).h>font.pixelSize() || font.pixelSize()>rowHeight))
+        font.shrink();
+      }
+    for(size_t i=0;i<rows.size();++i)
+      font.drawText(p,tab.x,top+int(i)*rowHeight+(rowHeight+font.pixelSize())/2,tab.w,0,rows[i],AlignHCenter);
   }
 
   const auto quests = touchLogQuests();

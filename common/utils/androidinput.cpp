@@ -785,6 +785,12 @@ bool AndroidInput::Controller::update(Window& window, Mobile::Mode mode) {
 
 void AndroidInput::Controller::dispatch(Window& window, Mobile::Mode mode, const Mobile::Event& input) {
   switch(input.kind) {
+    case Mobile::Event::Opacity:
+      if(Gothic::settingsGetI(Section,"opacity")!=int(input.x))
+        Gothic::settingsSetI(Section,"opacity",int(input.x));
+      if(input.code)
+        Gothic::flushSettings();
+      break;
     case Mobile::Event::MenuTouch:
       if(menuTouch)
         menuTouch(input.x,input.y,int(input.code));
@@ -991,7 +997,7 @@ void AndroidInput::Controller::paintHotbarSlot(Painter& p, Font&, size_t index) 
   const auto& b = controls.buttons()[index];
   const auto& r = b.rect;
 
-  const float opacity = controls.editingHud() ? 1.f : float(preferences().opacity)/100.f;
+  const float opacity = float(preferences().opacity)/100.f;
   fill(p,r,Color(0.008f,0.012f,0.018f,0.88f*opacity));
   const bool selected = hud.active==int(b.key)-int(Key::One);
   paintSprite(p,controls.pressed(index) || selected ? IconInvSlotSelected : IconInvSlot,r,(b.enabled ? 0.95f : 0.65f)*opacity);
@@ -1011,6 +1017,16 @@ void AndroidInput::Controller::paintButton(Painter& p, Font& font, size_t index)
     return;
     }
 
+  if(b.special==Mobile::Special::HudOpacity) {
+    const int value = preferences().opacity;
+    fill(p,r,Color(0.06f,0.05f,0.04f,0.94f));
+    setFontSize(p,font,16*s);
+    drawCentered(p,font,{r.x,r.y,r.w,25*s},b.label+"  "+std::to_string(value)+"%");
+    const float x = r.x+12*s, y = r.y+35*s, track = r.w-24*s;
+    fill(p,{x,y-2*s,track,4*s},Color(0.55f,0.48f,0.35f));
+    disc(p,x+track*float(value-20)/80.f,y,7*s,Color(1.f,0.82f,0.45f));
+    return;
+    }
   const int icon = iconFor(b);
   if(icon==NoIcon) {
     if(game && Key::One<=b.key && b.key<=Key::Zero) {
@@ -1096,7 +1112,7 @@ void AndroidInput::Controller::paintButton(Painter& p, Font& font, size_t index)
   const bool utility = game && (b.key==Key::Escape || b.key==Key::Status || b.key==Key::Log ||
                                 b.key==Key::Map || b.key==Key::Inventory);
   // a button that is switched off is only a ghost in the editor of the HUD
-  const float ghost = b.dimmed ? 0.3f : game && !controls.editingHud() ? float(preferences().opacity)/100.f : 1.f;
+  const float ghost = b.dimmed ? 0.3f : game ? float(preferences().opacity)/100.f : 1.f;
   paintSprite(p,active ? IconButtonPressed : IconButton,{cx-rad,cy-rad,rad*2,rad*2},ghost);
 
   const float alpha = (!b.enabled ? 0.28f : active ? 1.f : 0.9f)*ghost;
@@ -1155,7 +1171,7 @@ void AndroidInput::Controller::paintStick(Painter& p) {
   const float cx     = controls.stickCenterX();
   const float cy     = controls.stickCenterY();
   const bool  active = controls.stickActive();
-  const float opacity = controls.editingHud() ? 1.f : float(preferences().opacity)/100.f;
+  const float opacity = float(preferences().opacity)/100.f;
   const float alpha  = (active ? 0.9f : 0.12f)*opacity;   // only a hint of the place until the finger is down
 
   paintSprite(p,IconJoystickBase,{cx-r.w/2,cy-r.h/2,r.w,r.h},alpha);

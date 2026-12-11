@@ -536,6 +536,7 @@ void Controls::buildHudEditor() {
   add2(width/2-231*s,y,"DONE",Special::HudDone);
   add2(width/2-75*s,y,Mobile::text(lang,editCombat ? "Combat layout" : "Exploration layout"),Special::HudProfile);
   add2(width/2+81*s,y,"RESET",Special::HudReset);
+  add(width/2-150*s,y+50*s,300,48,Mobile::text(lang,"Button opacity"),Key::Enter).special = Special::HudOpacity;
   }
 
 void Controls::buildMenu(const Anchor&) {
@@ -690,6 +691,10 @@ void Controls::move(int id, float x, float y) {
     return;
 
   auto& f = it->second;
+  if(editing && f.button>=0 && layout[size_t(f.button)].special==Special::HudOpacity) {
+    updateOpacity(layout[size_t(f.button)].rect,x,false);
+    return;
+    }
   if(f.drag) {
     moveEditor(f,x,y);
     return;
@@ -848,6 +853,10 @@ void Controls::up(int id, float x, float y) {
   fingers.erase(it);
   if(f.blocked)
     return;
+  if(editing && f.button>=0 && layout[size_t(f.button)].special==Special::HudOpacity) {
+    updateOpacity(layout[size_t(f.button)].rect,x,true);
+    return;
+    }
   if(f.drag) {
     upEditor(f);
     return;
@@ -1007,6 +1016,11 @@ void Controls::availability(uint64_t keys, bool target, bool spells, bool moveme
   }
 
 /// A finger in the editor: a button of the HUD is taken by its place, the others (DONE, RESET) are tapped as usual
+void Controls::updateOpacity(const Rect& rect,float x,bool commit) {
+  const float t = std::clamp((x-rect.x-12*scale)/(rect.w-24*scale),0.f,1.f);
+  events.push_back({Event::Opacity,Key::Enter,float(std::lround(20+80*t)),0,commit ? 1u : 0u});
+  }
+
 void Controls::downEditor(int id, float x, float y, uint64_t now) {
   Finger f;
   f.startX = f.x = x;
@@ -1015,6 +1029,8 @@ void Controls::downEditor(int id, float x, float y, uint64_t now) {
     if(!layout[i].visible || !layout[i].rect.contains(x,y))
       continue;
     f.button = int(i);
+    if(layout[i].special==Special::HudOpacity)
+      updateOpacity(layout[i].rect,x,false);
     if(!layout[i].id.empty()) {
       f.drag  = true;
       f.grabX = x-(layout[i].rect.x+layout[i].rect.w/2);
