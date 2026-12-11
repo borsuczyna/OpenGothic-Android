@@ -31,8 +31,8 @@ struct Kernel {
     const std::array<float,4> derivative = {
       -0.5f+2.f*t-1.5f*t2,-5.f*t+4.5f*t2,0.5f+4.f*t-4.5f*t2,-t+1.5f*t2};
     for(size_t i=0;i<4;++i) {
-      weight[i] = (weight[i]+interpolated[i])*0.5f;
-      slope[i]  = (slope[i]+derivative[i])*0.5f;
+      weight[i] = 0.25f*weight[i]+0.75f*interpolated[i];
+      slope[i]  = 0.25f*slope[i]+0.75f*derivative[i];
       }
     }
   };
@@ -115,11 +115,12 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
         dx.silhouette+= slope.silhouette*ky.weight[j]; dx.ink+= slope.ink*ky.weight[j];
         dy.silhouette+= line.silhouette*ky.slope[j]; dy.ink+= line.ink*ky.slope[j];
         }
-      const float alpha = coverage(v.silhouette,dx.silhouette,dy.silhouette,0.52f,float(scale));
-      const float face = outlined ? coverage(v.ink,dx.ink,dy.ink,0.55f,float(scale)) : 1.f;
+      const float alpha = coverage(v.silhouette,dx.silhouette,dy.silhouette,0.46f,float(scale));
+      const float face = outlined ? coverage(v.ink,dx.ink,dy.ink,0.62f,float(scale)) : 1.f;
       for(size_t c=0;c<3;++c)
-        out[c] = uint8_t(std::lround(shadow[c]+face*(paper[c]-shadow[c])*(0.82f+0.18f*std::clamp(v.ink,0.f,1.f))));
-      out[3] = uint8_t(std::lround(alpha*255.f));
+        out[c] = uint8_t(std::lround(shadow[c]+face*(paper[c]-shadow[c])));
+      // Keep the original dark rim subtle at large interface sizes.
+      out[3] = uint8_t(std::lround(alpha*(0.30f+0.70f*face)*255.f));
       out+=4;
       }
     }

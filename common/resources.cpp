@@ -1188,12 +1188,14 @@ const Texture2d* Resources::loadTexture(std::string_view name, bool forceMips) {
 const Texture2d* Resources::loadUpscaledTexture(std::string_view name, bool tile, const zenkit::Font* font) {
   std::lock_guard<std::recursive_mutex> g(inst->sync);
   std::string key(name);
+  if(font!=nullptr)
+    key.insert(0,"font:");
   auto it = inst->upscaledTexCache.find(key);
   if(it==inst->upscaledTexCache.end()) {
     std::unique_ptr<Texture2d> texture;
     try {
       Pixmap pixels;
-      const auto compiled = key.substr(0,key.rfind('.'))+"-C.TEX";
+      const auto compiled = std::string(name.substr(0,name.rfind('.')))+"-C.TEX";
       if(const auto* entry = vdfsIndex().find(compiled)) {
         zenkit::Texture source;
         source.load(entry->open_read().get());
