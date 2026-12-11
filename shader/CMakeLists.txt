@@ -274,6 +274,8 @@ add_shader(fog_epipolar_occlusion.comp epipolar/fog_epipolar_occlusion.comp)
 
 add_shader(sky_pathtrace.frag        sky/sky_pathtrace.frag)
 
+add_shader(barrier.vert              sky/barrier.vert)
+add_shader(barrier.frag              sky/barrier.frag)
 add_shader(sun.vert                  sky/sun.vert)
 add_shader(sun.frag                  sky/sun.frag)
 

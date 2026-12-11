@@ -84,35 +84,3 @@ vec3 textureLUT(sampler2D tex, vec3 pos, vec3 sunDir) {
   }
 
 #endif
-
-#ifdef G1_BARRIER
-layout(binding = 10) uniform sampler2D barrierMap;
-layout(push_constant) uniform BarrierParams { float seconds; } barrier;
-
-vec3 magicBarrier(vec3 camera, vec3 ray) {
-  float seconds = barrier.seconds;
-  if(seconds<0.0 || seconds>=25.5)
-    return vec3(0);
-  float fade = smoothstep(0.0,0.25,seconds)*(1.0-smoothstep(25.25,25.5,seconds));
-  if(fade==0.0)
-    return vec3(0);
-  // Ellipsoid fitted to the bounds of MAGICFRONTIER_OUT.MSH in world centimeters.
-  vec3 radius = vec3(71832,42788,54573);
-  vec3 pos = (camera-vec3(-4901,-5656,-5675))/radius;
-  vec3 dir = ray/radius;
-  float a = dot(dir,dir), b = dot(pos,dir);
-  float disc = b*b-a*(dot(pos,pos)-1.0);
-  if(disc<=0.0)
-    return vec3(0);
-  float t = (-b-sqrt(disc))/a;
-  if(t<=0.0)
-    t = (-b+sqrt(disc))/a;
-  vec3 hit = pos+t*dir;
-  if(t<=0.0 || hit.y<0.0)
-    return vec3(0);
-  vec2 uv = vec2(atan(hit.z,hit.x)/6.2831853,asin(clamp(hit.y,0.0,1.0))/3.141593);
-  uv = uv*vec2(16,8)+0.014*sin(uv.yx*52.0+seconds);
-  vec3 tex = texture(barrierMap,uv).rgb;
-  return vec3(0.19,0.46,1.0)*max(tex.r,max(tex.g,tex.b))*fade;
-  }
-#endif

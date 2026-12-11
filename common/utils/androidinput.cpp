@@ -1193,9 +1193,9 @@ void AndroidInput::Controller::paint(PaintEvent& event) {
     }
 
   if(controls.editingHud()) {
-    setFontSize(p,font,15*controls.unit());
+    setFontSize(p,font,12*controls.unit());
     const float s = controls.unit();
-    const Mobile::Rect r = {screenW*0.25f,screenH*0.5f-92*s,screenW*0.5f,60*s};
+    const Mobile::Rect r = {0,4*s,screenW,24*s};
     drawCentered(p,font,r,Mobile::text(controls.language(),"Drag to move, tap to resize, hold to hide"));
     }
   if(controls.settingsVisible())

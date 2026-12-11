@@ -2,7 +2,6 @@
 #extension GL_ARB_separate_shader_objects : enable
 #extension GL_GOOGLE_include_directive    : enable
 
-#define G1_BARRIER
 #include "sky_common.glsl"
 #include "scene.glsl"
 #include "clouds.glsl"
@@ -114,7 +113,6 @@ void main() {
   lum = lum * scene.GSunIntensity;
 
   lum *= scene.exposure;
-  lum += magicBarrier(scene.camPos,view);
   lum += dither(gl_FragCoord.xy, SKY_DITHER_TARGET_BITS);
   outColor = vec4(lum, tr);
   }

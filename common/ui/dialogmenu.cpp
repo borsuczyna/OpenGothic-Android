@@ -1,4 +1,5 @@
 #include "dialogmenu.h"
+#include "readingfont.h"
 #include "ui/cursorshape.h"
 
 #include <Tempest/Painter>
@@ -183,6 +184,28 @@ void DialogMenu::drawTextMultiline(Painter &p, int x, int y, int w, int h, std::
   }
 
 Size DialogMenu::processTextMultiline(Painter* p, int x, int y, int w, int h, std::string_view txt, bool /*isPl*/) {
+#ifdef OPENGOTHIC_TOUCH_UI
+  const float scale = dialogueTextScale(this);
+  const int width = std::max(1,w-2*int(10*scale));
+  const auto c = subtitleColor;
+  ReadingFont name(30*scale);
+  ReadingFont body(30*scale,Color(float((c>>16)&255)/255.f,float((c>>8)&255)/255.f,
+                                  float(c&255)/255.f,float(c>>24)/255.f));
+  Size title = name.textSize(width,subtitleName);
+  Size lines = body.textSize(width,txt);
+  while(h>0 && title.h+lines.h>h && body.pixelSize()>1) {
+    body.shrink();
+    name.shrink();
+    title = name.textSize(width,subtitleName);
+    lines = body.textSize(width,txt);
+    }
+  if(p!=nullptr) {
+    x += (w-width)/2;
+    name.drawText(*p,x,y+name.pixelSize(),width,title.h,subtitleName,AlignHCenter);
+    body.drawText(*p,x,y+title.h+body.pixelSize(),width,lines.h,txt,AlignHCenter);
+    }
+  return Size(std::max(title.w,lines.w),title.h+lines.h);
+#else
   const float scale = dialogueTextScale(this);
   const int   pdd   = int(10*scale);
 
@@ -214,6 +237,7 @@ Size DialogMenu::processTextMultiline(Painter* p, int x, int y, int w, int h, st
   ret.h += sz.h;
 
   return ret;
+#endif
   }
 
 void DialogMenu::clear() {
@@ -680,7 +704,7 @@ DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
     return g;
 
   const float scale = dialogueTextScale(this);
-  auto        fnt   = Resources::dialogFont(scale);
+  ReadingFont fnt(30*scale);
   const int   padd  = std::max(6,int(float(fnt.pixelSize())*0.35f));
   const int   gap   = std::max(4,int(float(h())*0.008f));
   const int   cw    = int(float(w())*0.76f);
@@ -744,7 +768,7 @@ void DialogMenu::paintTouchChoice(PaintEvent& e) {
     p.setBrush(Brush(selected ? Color(0.11f,0.085f,0.04f,0.92f) : Color(0.02f,0.025f,0.035f,0.80f)));
     p.drawRect(x+border,y+border,cw-2*border,ch-2*border);
 
-    GthFont fnt = selected ? Resources::font(Resources::FontType::Hi,geo.scale) : Resources::dialogFont(geo.scale);
+    ReadingFont fnt(30*geo.scale,selected ? Color(1.f,0.88f,0.64f) : Color(1.f));
     const int tw = cw-2*geo.padd;
     const int th = fnt.textSize(tw,choice[i].title).h;
     fnt.drawText(p,x+geo.padd,y+(ch-th)/2+fnt.pixelSize(),tw,0,choice[i].title,AlignLeft);

@@ -524,10 +524,10 @@ void Controls::buildHudEditor() {
     auto& b = add(x,y,150,44,label,Key::Enter);
     b.special = special;
     };
-  // in the middle of the screen: the corners are taken by the buttons
-  add2(width/2-75*s,height*0.5f+28*s,Mobile::text(lang,editCombat ? "Combat layout" : "Exploration layout"),Special::HudProfile);
-  add2(width/2-160*s,height*0.5f-22*s,"DONE",Special::HudDone);
-  add2(width/2+10*s, height*0.5f-22*s,"RESET",Special::HudReset);
+  const float y = 31*s;
+  add2(width/2-231*s,y,"DONE",Special::HudDone);
+  add2(width/2-75*s,y,Mobile::text(lang,editCombat ? "Combat layout" : "Exploration layout"),Special::HudProfile);
+  add2(width/2+81*s,y,"RESET",Special::HudReset);
   }
 
 void Controls::buildMenu(const Anchor&) {

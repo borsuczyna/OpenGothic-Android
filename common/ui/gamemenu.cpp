@@ -1,4 +1,6 @@
 #include "gamemenu.h"
+#include "readingfont.h"
+#include "utils/androidinput.h"
 #include "ui/cursorshape.h"
 
 #include <Tempest/Painter>
@@ -1094,7 +1096,9 @@ void GameMenu::mobileLogTap(float px, float py) {
 void GameMenu::paintTouchLog(Painter& p) {
   const auto  v  = touchLogView();
   const auto& f  = v.frame;
-  const float ms = std::min(float(f.w)/1000.f,float(f.h)/700.f)*Gothic::interfaceScale(this);
+  const float ms = std::min(float(f.w)/1000.f,float(f.h)/700.f);
+  const auto prefs = AndroidInput::preferences();
+  const float textPx = 29*ms*(float(prefs.gui)/100.f)*(float(prefs.dialogsize)/100.f);
   const int   W  = w();
   const int   H  = h();
 
@@ -1103,9 +1107,11 @@ void GameMenu::paintTouchLog(Painter& p) {
   // sections: the text is in the middle of its slot, the chosen one is bright
   const auto names = touchLogTabNames();
   for(int i=0; i<4; ++i) {
-    auto font = Resources::font(i==touchLog.tab ? Resources::FontType::Hi : Resources::FontType::Normal,ms*1.15f);
+    ReadingFont font(textPx,i==touchLog.tab ? Gold : Color(1.f));
     const auto& r  = v.tab[i];
     const int   pw = r.w-int(24*ms);
+    while(font.pixelSize()>1 && font.textSize(pw,names[size_t(i)]).h>r.h)
+      font.shrink();
     const int   th = font.textSize(pw,names[size_t(i)]).h;
     font.drawText(p,r.x+int(12*ms),r.y+(r.h-th)/2+font.pixelSize(),pw,0,names[size_t(i)],Tempest::AlignHCenter);
     if(i==touchLog.tab) {
@@ -1119,7 +1125,7 @@ void GameMenu::paintTouchLog(Painter& p) {
 
   // day and time: the texts of the menu on the left, as the original has put them
   {
-    auto fnt = Resources::font(Resources::FontType::Normal,ms*0.95f);
+    ReadingFont fnt(textPx*0.85f);
     for(const auto& it:hItems) {
       if(!it.handle || !it.visible || it.handle->type!=zenkit::MenuItemType::TEXT || it.handle->text[0].empty())
         continue;
@@ -1127,7 +1133,7 @@ void GameMenu::paintTouchLog(Painter& p) {
         continue;
       const int x = f.x+int(float(f.w)*float(it.handle->pos_x)/8192.f);
       const int y = f.y+int(float(f.h)*float(it.handle->pos_y)/8192.f);
-      fnt.drawText(p,x,y+fnt.pixelSize(),it.handle->text[0]);
+      fnt.drawText(p,x,y+fnt.pixelSize(),v.area.x-x,0,it.handle->text[0],AlignLeft);
       }
   }
 
@@ -1141,7 +1147,7 @@ void GameMenu::paintTouchLog(Painter& p) {
 
   if(!touchLog.notes) {
     // list of the quests
-    auto fnt = Resources::font(Resources::FontType::Normal,ms*1.05f);
+    ReadingFont fnt(textPx);
     touchLog.rows.clear();
     int y = 0;
     for(auto* q:quests) {
@@ -1176,8 +1182,8 @@ void GameMenu::paintTouchLog(Painter& p) {
     }
 
   // notes of the quest
-  auto head = Resources::font(Resources::FontType::Hi,ms*1.1f);
-  auto fnt  = Resources::font(Resources::FontType::Normal,ms*0.95f);
+  ReadingFont head(textPx,Gold);
+  ReadingFont fnt(textPx);
   auto& q   = *quests[size_t(touchLog.sel)];
 
   // the way back to the list
@@ -1193,6 +1199,8 @@ void GameMenu::paintTouchLog(Painter& p) {
 
   const int hx = a.x+v.back.w;
   const int hw = a.w-v.back.w-pad;
+  while(head.pixelSize()>1 && head.textSize(hw,q.name).h>a.h/3)
+    head.shrink();
   const int hh = std::max(head.textSize(hw,q.name).h,v.back.h);
   head.drawText(p,hx,a.y+(hh-head.textSize(hw,q.name).h)/2+head.pixelSize(),hw,0,q.name,Tempest::AlignLeft);
   touchDivider(p,a.x+pad,a.x+a.w-pad,a.y+hh+int(4*ms),ms,Gold,4.f);

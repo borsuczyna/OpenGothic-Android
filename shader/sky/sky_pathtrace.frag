@@ -5,7 +5,6 @@
 #extension GL_EXT_samplerless_texture_functions : enable
 
 #include "scene.glsl"
-#define G1_BARRIER
 #include "sky_common.glsl"
 #include "common.glsl"
 
@@ -135,8 +134,6 @@ void main() {
   const vec3  luminance = (DirectSunLux*sun.rgb + DirectMoonLux*moon);
 
   outColor = vec4(luminance*scene.exposure, dMax<1 ? sun.w : 0.0);
-  if(isSky)
-    outColor.rgb += magicBarrier(scene.camPos,rayDir);
   if(isnan(sun.r)) {
     // debug
     outColor = vec4(1,0,0,1);

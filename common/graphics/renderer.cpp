@@ -1031,6 +1031,16 @@ void Renderer::drawFog(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const Worl
 void Renderer::drawSunMoon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
   drawSunMoon(cmd, wview, false);
   drawSunMoon(cmd, wview, true);
+  const auto& sky = wview.sky();
+  const float params[] = {sky.barrierTime(),sky.barrierOpacity()};
+  if(params[0]>=0.f && params[1]>0.f) {
+    cmd.setBinding(0,wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+    cmd.setBinding(1,sky.barrierVertices());
+    cmd.setBinding(2,*sky.magicBarrier(),Sampler::trillinear());
+    cmd.setPushData(params,sizeof(params));
+    cmd.setPipeline(shaders.barrier);
+    cmd.draw(nullptr,0,sky.barrierVertexCount());
+    }
   }
 
 void Renderer::drawSunMoon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun) {
@@ -2093,10 +2103,6 @@ void Renderer::drawLights(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
 void Renderer::drawSky(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
   auto& scene = wview.sceneGlobals();
 
-  const auto* barrier = wview.sky().magicBarrier();
-  const float barrierTime = wview.sky().barrierTime();
-  cmd.setBinding(10,barrier!=nullptr ? *barrier : Resources::fallbackBlack(),Sampler::trillinear());
-  cmd.setPushData(&barrierTime,sizeof(barrierTime));
   cmd.setDebugMarker("Sky");
   if(sky.quality==PathTrace) {
     cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
