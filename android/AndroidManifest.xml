@@ -93,5 +93,8 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
             <meta-data android:name="android.app.lib_name" android:value="Gothic2NotrNB" />
         </activity>
+        <!-- The installer of New Balance (NewBalanceMod.exe + *.bin) unpacked on the phone (NbInstaller.java) -->
+        <service android:name="org.opengothic.app.NbInstallService" android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
