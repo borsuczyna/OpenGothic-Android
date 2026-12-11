@@ -538,7 +538,7 @@ float InventoryMenu::touchUnit() const {
   }
 
 float InventoryMenu::touchTextScale() const {
-  return std::max(0.8f,float(h())/720.f)*Gothic::interfaceScale(this);
+  return 1.3f*Gothic::interfaceScale(this);
   }
 
 Mobile::InventoryLayout InventoryMenu::touchLayout() const {
@@ -833,6 +833,9 @@ void InventoryMenu::drawSlot(Painter &p, DrawPass pass, const Inventory::Iterato
 
     if(it.count()>1) {
       string_frm vint(int(it.count()));
+#ifdef OPENGOTHIC_TOUCH_UI
+      fnt.fit(vint,slotSize().w-12,slotSize().h/2);
+#endif
       auto sz = fnt.textSize(vint);
       fnt.drawText(p,x+slotSize().w-sz.w-10,
                    y+slotSize().h-10,
@@ -1103,7 +1106,8 @@ void InventoryMenu::drawTouchHeader(Painter& p, std::string_view title, const Mo
   p.setBrush(Brush(Color(0.03f,0.10f,0.19f,0.96f)));
   p.drawRect(x+border,y+border,dw-2*border,dh-2*border);
 
-  auto& fnt = Resources::font(touchTextScale());
+  auto fnt = Resources::font(touchTextScale());
+  fnt.fit(title,dw-2*border,dh-2*border);
   const auto sz = fnt.textSize(title);
   fnt.drawText(p,x+(dw-sz.w)/2,y+dh/2+sz.h/2,title);
   }

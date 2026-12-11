@@ -18,6 +18,13 @@ class Sky final {
       const Tempest::Texture2d* lay[2] = {};
       };
 
+    void updateBarrier(uint64_t tick);
+    size_t barrierVertexCount() const { return frontierCount; }
+    const Tempest::StorageBuffer& barrierVertices() const { return frontier; }
+    float barrierOpacity() const { return float(barrierAlpha)/255.f; }
+    float barrierTime() const { return barrierSeconds; }
+    const Tempest::Texture2d* magicBarrier() const { return barrierImage; }
+
     Sky(std::string_view wname);
     ~Sky();
 
@@ -53,9 +60,17 @@ class Sky final {
     float                     rainFall() const { return rainNow; }
 
   private:
+    void loadBarrier();
     const Tempest::Texture2d*     skyTexture(std::string_view name, bool day, size_t id);
     const Tempest::Texture2d*     implSkyTexture(std::string_view name, bool day, size_t id);
 
+    const Tempest::Texture2d*     barrierImage = nullptr;
+    Tempest::StorageBuffer        frontier;
+    size_t                        frontierCount = 0;
+    uint64_t                      barrierStart = 0;
+    uint64_t                      lastAlphaTick = 0, fullAlphaTick = 0;
+    int                           barrierAlpha = 0;
+    float                         barrierSeconds = -1.f;
     LightSource                   sun;
     Tempest::Vec3                 ambient;
 

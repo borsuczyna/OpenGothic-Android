@@ -38,6 +38,7 @@ class AiQueue {
     void     pushBack (AiAction&& a);
     void     pushFront(AiAction&& a);
     AiAction pop();
+    bool     hasAction(Action act) const;
     int      aiOutputOrderId() const;
     uint32_t synchronize();
     bool     isSynchronized(uint32_t ticket) const;

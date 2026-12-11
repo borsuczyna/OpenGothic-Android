@@ -67,6 +67,7 @@ void WorldView::preFrameUpdate(const Camera& camera, uint64_t tickCount, uint8_t
   sGlobal.setViewVsm(camera.viewShadowVsm(ldir), camera.viewShadowVsmLwc(ldir));
   sGlobal.originLwc = camera.originLwc();
   sGlobal.setUnderWater(camera.isInWater());
+  gSky.updateBarrier(tickCount);
   sGlobal.setSky(gSky);
   sGlobal.setWorld(*this);
 

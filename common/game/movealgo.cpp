@@ -7,6 +7,7 @@
 #include "world/objects/interactive.h"
 #include "world/world.h"
 #include "serialize.h"
+#include "utils/versioninfo.h"
 
 const float   MoveAlgo::closeToPointThreshold = 40;
 const float   MoveAlgo::climbMove             = 55;
@@ -23,6 +24,9 @@ MoveAlgo::MoveAlgo(Npc& unit)
 void MoveAlgo::load(Serialize &fin) {
   fin.read(reinterpret_cast<uint32_t&>(flags));
   fin.read(mulSpeed,fallSpeed,fallCount,climbStart,climbPos0,climbHeight);
+  // Saves store the aggregate velocity, including older saves made mid-jump.
+  jumpVelocitySamples.fill(fallCount>0.f ? fallSpeed/fallCount : fallSpeed);
+  nextJumpSample = 0;
   fin.read(reinterpret_cast<uint8_t&>(jmp));
 
   std::string str;
@@ -204,7 +208,15 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   const bool grav  = (state==InAir || state==Falling || state==JumpUp);
   const auto bs    = npc.bodyStateMasked();
   const auto pos0  = npc.position();
-  const auto dp    = (!grav && state!=Slide) ? npcMoveSpeed(dt,moveFlg) : npcFallSpeed(dt);
+  auto dp = (!grav && state!=Slide) ? npcMoveSpeed(dt,moveFlg) : npcFallSpeed(dt);
+  const bool endOfPlayerJump = state==Jump && npc.isPlayer() && npc.world().version().game==1 &&
+                               !npc.isCutsceneJump() && !npc.isJumpStartAnim();
+  if(endOfPlayerJump) {
+    // Limit horizontal travel to the takeoff clip, also when the first landing
+    // frame plays over a drop. Gravity must still run until there is support.
+    dp.x = dp.z = 0.f;
+    fallSpeed.x = fallSpeed.z = 0.f;
+    }
   // the walk mode does not let a character step into the void, but a jump has to go off the edge, whatever the walk mode is
   // (the scripts of the mods set NPC_WALK for the whole scene)
   const bool jumping = bs==BS_JUMP || npc.isJumpAnim() || npc.isFlyAnim() || npc.isCutsceneJump();
@@ -308,6 +320,10 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   // jump animation (lift off). The transition that lands (T_JUMP_2_STAND) is not a lift off: on the ground after a jump it
   // started a second one, the player went up again with the root motion of the landing and hung in the air for a moment
   if(bs==BS_JUMP && (npc.isFlyAnim() || npc.isJumpStartAnim()) && state!=InAir && state!=Jump && state!=JumpUp) {
+    if(npc.isPlayer() && npc.world().version().game==1) {
+      jumpVelocitySamples.fill(Tempest::Vec3());
+      nextJumpSample = 0;
+      }
     setState(Jump);
     return true;
     }
@@ -318,9 +334,23 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
       npc.tryMove(Tempest::Vec3(0,-dY,0));
       }
 
-    if(npc.isJumpAnim()) {
-      fallSpeed += dp;
-      fallCount += float(dt);
+    if(npc.isJumpAnim() && !endOfPlayerJump) {
+      if(npc.isPlayer() && npc.world().version().game==1 && !npc.isCutsceneJump()) {
+        // G1 passes the model's eight most recent velocity samples to physics.
+        // Averaging the whole clip loses the downward motion at its end.
+        if(dt>0) {
+          jumpVelocitySamples[nextJumpSample] = dp/float(dt);
+          nextJumpSample = (nextJumpSample+1)%jumpVelocitySamples.size();
+          fallSpeed = {};
+          for(const auto& velocity : jumpVelocitySamples)
+            fallSpeed += velocity;
+          fallSpeed /= float(jumpVelocitySamples.size());
+          fallCount = 0.f;
+          }
+        } else {
+        fallSpeed += dp;
+        fallCount += float(dt);
+        }
       }
     else if(!dead) {
       setState(InAir);

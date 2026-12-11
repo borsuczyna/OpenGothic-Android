@@ -16,6 +16,9 @@ class GthFont final {
 
     int  pixelSize() const;
     void setScale(float s);
+    void setPixelSize(int px) { setScale(float(px)/float(std::max(1u,pfnt->height))); }
+    int advance(uint8_t ch) const { return ch<pfnt->glyphs.size() ? int(pfnt->glyphs[ch].width*scale) : 0; }
+    void fit(std::string_view text,int width,int height);
     /// the same font in another color (the letters of the texture are white)
     GthFont tinted(const Tempest::Color& c) const { GthFont f(*this); f.color = c; return f; }
 

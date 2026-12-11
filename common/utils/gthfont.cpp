@@ -11,7 +11,11 @@ GthFont::GthFont():pfnt(new zenkit::Font("", 16, {})) {
 GthFont::GthFont(zenkit::Read& data, std::string_view ftex, const Color &cl)
   :pfnt(std::make_shared<zenkit::Font>()), color(cl) {
   pfnt->load(&data);
+#ifdef OPENGOTHIC_TOUCH_UI
+  tex = Resources::loadUpscaledTexture(ftex,false,pfnt.get());
+#else
   tex = Resources::loadTexture(ftex);
+#endif
   setScale(1);
   }
 
@@ -22,6 +26,13 @@ int GthFont::pixelSize() const {
 void GthFont::setScale(float s) {
   scale     = s;
   fntHeight = uint32_t(std::max(float(pfnt->height)*scale, 1.f)); // avoid division by zero
+  }
+
+void GthFont::fit(std::string_view text,int width,int height) {
+  const auto size = textSize(text);
+  const float ratio = std::min(float(width)/float(std::max(1,size.w)),float(height)/float(std::max(1,size.h)));
+  if(ratio<1.f)
+    setPixelSize(std::max(1,int(float(pixelSize())*ratio)));
   }
 
 void GthFont::drawText(Painter &p, int bx, int by, int bw, int bh,
@@ -115,8 +126,10 @@ void GthFont::drawText(Tempest::Painter &p, int bx, int by, std::string_view txt
   float tw = float(tex->w());
   float th = float(tex->h());
 
-  for(size_t i=0;txt[i];++i) {
+  for(size_t i=0;i<txtChar.size();++i) {
     uint8_t id  = txt[i];
+    if(id>=fnt.glyphs.size())
+      continue;
     auto&   uv1 = fnt.glyphs[id].uv[0];
     auto&   uv2 = fnt.glyphs[id].uv[1];
     int     w   = int(fnt.glyphs[id].width * scale);
@@ -148,15 +161,15 @@ Size GthFont::textSize(const uint8_t* b, const uint8_t* e) const {
   int totalW = 0;
 
   for(size_t i=0;;) {
-    uint8_t id = b[i];
     if(b+i==e) {
       totalW = std::max(totalW,x);
       break;
       }
-    else if(id=='\n') {
+    const uint8_t id = b[i];
+    if(id=='\n') {
       totalW = std::max(totalW,x);
       ++i;
-      while(b[i]==' ' && b+i!=e)
+      while(b+i!=e && b[i]==' ')
         ++i;
       y+=h;
       x=0;

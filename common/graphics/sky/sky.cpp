@@ -5,12 +5,17 @@
 #include <Tempest/Platform>
 #include <Tempest/Fence>
 
+#include <algorithm>
 #include <cctype>
+#include <Tempest/Log>
+#include <zenkit/Mesh.hh>
+#include <zenkit/Stream.hh>
 
 #include "utils/string_frm.h"
 #include "world/world.h"
 #include "gothic.h"
 #include "resources.h"
+#include "utils/versioninfo.h"
 
 using namespace Tempest;
 
@@ -53,6 +58,12 @@ Sky::Sky(std::string_view wname) {
     clouds[1].lay[i] = skyTexture(name,false,i);
     }
 
+  std::string world(name);
+  for(char& c:world)
+    c = char(std::toupper(static_cast<unsigned char>(c)));
+  if(world=="WORLD" && Gothic::inst().version().game==1)
+    loadBarrier();
+
   // the clouds of the rain of the original game
   {
     auto* t = Resources::loadTextureWorld("SKYRAINCLOUDS.TGA");
@@ -80,6 +91,63 @@ Sky::Sky(std::string_view wname) {
     sunImg = &Resources::fallbackBlack();
   if(moonImg==nullptr)
     moonImg = &Resources::fallbackBlack();
+  }
+
+void Sky::loadBarrier() {
+  const auto* asset = Resources::vdfsIndex().find("MAGICFRONTIER_OUT.MSH");
+  if(asset==nullptr)
+    return;
+  try {
+    auto input = asset->open_read();
+    zenkit::Mesh mesh;
+    mesh.load(input.get(),false);
+    struct Vertex { float x,y,z,u,v,alpha; };
+    std::vector<Vertex> vertices;
+    const float top = mesh.bbox.max.y;
+    const float rim = top*0.925f;
+    for(const auto& face:mesh.geometry) {
+      for(uint32_t j=2; j<face.index_count; ++j) {
+        for(auto corner:{0u,j-1,j}) {
+          const size_t i = size_t(face.index_offset)+corner;
+          const auto& p = mesh.vertices.at(mesh.polygon_vertex_indices.at(i));
+          const auto& uv = mesh.features.at(mesh.polygon_feature_indices.at(i)).texture;
+          const float alpha = p.y>rim && top>rim ? (top-p.y)/(top-rim) : p.y/8000.f;
+          vertices.push_back({p.x,p.y,p.z,uv.x,uv.y,std::clamp(alpha,0.f,1.f)});
+          }
+        }
+      }
+    barrierImage = Resources::loadUpscaledTexture("BARRIERE.TGA",true);
+    if(!vertices.empty() && barrierImage!=nullptr && barrierImage!=&Resources::fallbackTexture()) {
+      frontier = Resources::device().ssbo(vertices);
+      frontierCount = vertices.size();
+      }
+    }
+  catch(const std::exception& e) {
+    Log::e("Failed to load Gothic barrier: ",e.what());
+    }
+  }
+
+void Sky::updateBarrier(uint64_t tick) {
+  if(frontierCount==0 || Gothic::settingsGetI("MOBILE","g1barrier")==0) {
+    barrierSeconds = -1.f;
+    return;
+    }
+  if(barrierSeconds<0.f || tick<barrierStart || tick-barrierStart>=1200000) {
+    barrierStart = tick;
+    lastAlphaTick = tick;
+    fullAlphaTick = 0;
+    barrierAlpha = 0;
+    }
+  barrierSeconds = float(tick-barrierStart)/1000.f;
+  if(tick-lastAlphaTick<=1)
+    return;
+  lastAlphaTick = tick;
+  if(fullAlphaTick==0) {
+    if(++barrierAlpha==120)
+      fullAlphaTick = tick;
+    } else if(tick-fullAlphaTick>=25000 && barrierAlpha>0) {
+    --barrierAlpha;
+    }
   }
 
 Sky::~Sky() {

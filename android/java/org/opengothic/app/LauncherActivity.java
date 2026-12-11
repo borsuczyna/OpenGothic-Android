@@ -318,6 +318,7 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        NbInstallUi.onResume(this);   // New Balance installer
         if (external == null)
             return;
         reloadSession();
@@ -1296,7 +1297,10 @@ public final class LauncherActivity extends Activity {
         // Gothic 3 has a log of its own (next to its Data folder), the other games share the one of OpenGothic
         if (game == G3 ? Gothic3Engine.hasLog(rootOf(game)) : Logs.hasLog(this))
             menu.getMenu().add(0, 3, 2, Texts.t("Share the log of the game", "Udostępnij log gry"));
+        NbInstallUi.addMenu(menu.getMenu(), game == NB);   // New Balance installer
         menu.setOnMenuItemClickListener(item -> {
+            if (NbInstallUi.onMenu(this, item))   // New Balance installer
+                return true;
             switch (item.getItemId()) {
                 case 1:
                     askRemove(game);
