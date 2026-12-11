@@ -93,5 +93,11 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
             <meta-data android:name="android.app.lib_name" android:value="Gothic2NotrNB" />
         </activity>
+        <!-- Gothic 3: the port of matixds99/Gothic-3-Android (g3/, libgothic3.so), a Tempest engine of its own, in a process of its own -->
+        <activity android:name="org.opengothic.app.Gothic3GameActivity" android:exported="false" android:process=":g3"
+            android:screenOrientation="userLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
+            <meta-data android:name="android.app.lib_name" android:value="gothic3" />
+        </activity>
     </application>
 </manifest>

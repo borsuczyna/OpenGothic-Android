@@ -100,8 +100,12 @@ public final class LauncherActivity extends Activity {
         new GameDef("Myrtana", "The Chronicles of Myrtana", "Archolos", 1467450, "covers/myrtana.webp", "TheChroniclesOfMyrtana.ini"),
         // Gothic II with the mod New Balance in a folder of its own, played with the engine of the mod (NbGameActivity); no download from Steam
         new GameDef("NewBalance", "Gothic II", "New Balance", 0, "covers/newbalance.webp", NbEngine.INI),
+        // Gothic 3 (the port of matixds99/Gothic-3-Android, the submodule g3/) is played from a folder of the PC copy on the phone: no
+        // download from Steam, no ZIP, no ini; the card has no cover file (Gothic3Engine.cover draws it)
+        new GameDef(Gothic3Engine.FOLDER, "Gothic 3", "", 0, "", "-"),
     };
     private static final int NB = 3;
+    private static final int G3 = 4;
 
     /** The names that Steam gives the languages of a game and what the player reads. */
     private static final String[][] LANGUAGES = {
@@ -554,15 +558,21 @@ public final class LauncherActivity extends Activity {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 0, 1.f);
         rp.setMargins(0, dp(14), 0, 0);
         page.addView(row, rp);
-        boolean nb = NbEngine.packaged(this);
+        // a build without the engine of New Balance (no submodule nb/) has no card for it, nor one without the engine of Gothic 3 (no g3/)
+        boolean[] shown = new boolean[GAMES.length];
+        int last = 0;
         for (int i = 0; i < GAMES.length; ++i) {
-            // a build without the engine of New Balance (no submodule nb/) has no card for it
-            if (i == NB && !nb)
+            shown[i] = !(i == NB && !NbEngine.packaged(this)) && !(i == G3 && !Gothic3Engine.packaged(this));
+            if (shown[i])
+                last = i;
+        }
+        for (int i = 0; i < GAMES.length; ++i) {
+            if (!shown[i])
                 continue;
             Card c = buildCard(i);
             cards[i] = c;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1.f);
-            lp.setMargins(i == 0 ? 0 : dp(8), 0, i == GAMES.length - 1 || (i == NB - 1 && !nb) ? 0 : dp(8), 0);
+            lp.setMargins(i == 0 ? 0 : dp(8), 0, i == last ? 0 : dp(8), 0);
             row.addView(c.root, lp);
         }
         return page;
@@ -682,7 +692,7 @@ public final class LauncherActivity extends Activity {
 
         c.cover = new ImageView(this);
         c.cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap cover = loadCover(GAMES[index].cover);
+        Bitmap cover = index == G3 ? Gothic3Engine.cover() : loadCover(GAMES[index].cover);
         if (cover != null)
             c.cover.setImageBitmap(cover);
         c.root.addView(c.cover, new FrameLayout.LayoutParams(-1, -1));
@@ -800,6 +810,11 @@ public final class LauncherActivity extends Activity {
         return GameRoots.isInstallation(dir);
     }
 
+    /** Is the folder an installation of this game (Gothic 3 has its own check: Data/_compiledMesh.pak). */
+    private static boolean isInstallation(int game, File dir) {
+        return GameRoots.isInstallation(dir, GAMES[game].folder);
+    }
+
     private boolean canDownload(int game) {
         return session != null && owned != null && owned.contains(GAMES[game].appId) && SteamBridge.available();
     }
@@ -828,7 +843,7 @@ public final class LauncherActivity extends Activity {
             if (c == null)
                 continue;
             GameDef g = GAMES[i];
-            boolean installed = isInstallation(rootOf(i));
+            boolean installed = isInstallation(i, rootOf(i));
             boolean downloading = busy != null && g.appId != 0 && busy.appId == g.appId;
             boolean importingThis = importing == i;
 
@@ -871,6 +886,10 @@ public final class LauncherActivity extends Activity {
                 setChip(c, "✓  " + Texts.t("Installed", "Zainstalowane") + (isLinked(i) ? Texts.t(" (your folder)", " (twój folder)") : ""),
                         0x331f7a4a, 0xff7fe0a0);
                 setPrimary(c, "▶  " + Texts.t("Play", "Graj"), true, !working);
+            } else if (i == G3) {
+                // only a folder of the phone: the game has no download here and is too big for a ZIP
+                setChip(c, Texts.t("No folder chosen", "Nie wskazano folderu"), 0x33415563, 0xff9fb2c0);
+                setPrimary(c, Texts.t("Choose folder", "Wskaż folder"), false, !working);
             } else {
                 setChip(c, Texts.t("Not installed", "Niezainstalowane"), 0x33415563, 0xff9fb2c0);
                 if (dl != null && dl.appId == g.appId && dl.error != null)
@@ -907,7 +926,7 @@ public final class LauncherActivity extends Activity {
             startService(SteamBridge.stopIntent(this));
             return;
         }
-        if (isInstallation(rootOf(game))) {
+        if (isInstallation(game, rootOf(game))) {
             if (GAMES[game].appId == 39510)
                 chooseEditionToPlay(game);
             else
@@ -916,6 +935,8 @@ public final class LauncherActivity extends Activity {
         }
         if (canDownload(game))
             chooseEdition(game);
+        else if (game == G3)
+            pickFolder(game);
         else
             chooseSource(game);
     }
@@ -998,7 +1019,39 @@ public final class LauncherActivity extends Activity {
                 .show();
     }
 
+    /** Gothic 3: the port gets the folder of the game in g3path.txt and runs in its own process (Gothic3GameActivity). */
+    private void playGothic3() {
+        String problem = Gothic3Engine.prepare(external, rootOf(G3));
+        if (problem == null && !hasStorageAccess()) {
+            // the folder is on the shared storage, which the port reads itself: Android has to allow it
+            problem = Texts.t("Gothic 3 reads its files from a folder of the phone, which needs the access to all the files. Allow it in the settings and come back here.",
+                    "Gothic 3 czyta pliki z folderu w telefonie, do czego potrzebny jest dostęp do wszystkich plików. Zezwól na niego w ustawieniach i wróć tutaj.");
+            new AlertDialog.Builder(this).setTitle(GAMES[G3].title).setMessage(problem)
+                    .setPositiveButton("OK", (d, w) -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                            openAllFilesSettings();
+                        else
+                            requestPermissions(new String[] {android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_STORAGE);
+                    })
+                    .setNegativeButton(Texts.t("Cancel", "Anuluj"), null).show();
+            return;
+        }
+        if (problem != null) {
+            new AlertDialog.Builder(this).setTitle(GAMES[G3].title).setMessage(problem).setPositiveButton("OK", null).show();
+            return;
+        }
+        lastPlayed = G3;
+        // no "started" mark: the launcher would show the log of OpenGothic when the game ends early, the log of Gothic 3 is its own
+        prefs.edit().putInt("game", G3).apply();
+        startActivity(new Intent(this, Gothic3GameActivity.class));
+    }
+
     private void play(int game, String ini) {
+        if (game == G3) {
+            playGothic3();
+            return;
+        }
         if (game == NB) {
             // System/GothicII.ini of the mod is written here: the player does not copy it
             String problem = NbEngine.prepare(this, rootOf(game));
@@ -1228,15 +1281,20 @@ public final class LauncherActivity extends Activity {
         if (isLinked(game)) {
             // the folder is the player's own: it is only forgotten, never deleted
             menu.getMenu().add(0, 4, 0, Texts.t("Stop using this folder", "Przestań używać tego folderu"));
-        } else if (isInstallation(rootOf(game))) {
+            if (game == G3)
+                menu.getMenu().add(0, 5, 1, Texts.t("Choose another folder", "Wskaż inny folder"));
+        } else if (isInstallation(game, rootOf(game))) {
             menu.getMenu().add(0, 1, 0, Texts.t("Remove files", "Usuń pliki"));
+        } else if (game == G3) {
+            menu.getMenu().add(0, 5, 0, Texts.t("Use a folder on the phone", "Użyj folderu z telefonu"));
         } else {
             menu.getMenu().add(0, 2, 0, Texts.t("Import from ZIP", "Importuj z ZIP"));
             menu.getMenu().add(0, 5, 1, Texts.t("Use a folder on the phone", "Użyj folderu z telefonu"));
         }
-        if (game == NB && isInstallation(rootOf(game)))
+        if (game == NB && isInstallation(game, rootOf(game)))
             menu.getMenu().add(0, 6, 1, Texts.t("Import a save from the PC", "Importuj zapis z PC"));
-        if (Logs.hasLog(this))
+        // Gothic 3 has a log of its own (next to its Data folder), the other games share the one of OpenGothic
+        if (game == G3 ? Gothic3Engine.hasLog(rootOf(game)) : Logs.hasLog(this))
             menu.getMenu().add(0, 3, 2, Texts.t("Share the log of the game", "Udostępnij log gry"));
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -1244,7 +1302,10 @@ public final class LauncherActivity extends Activity {
                     askRemove(game);
                     break;
                 case 3:
-                    Logs.share(this);
+                    if (game == G3)
+                        Gothic3Engine.shareLog(this, rootOf(game));
+                    else
+                        Logs.share(this);
                     break;
                 case 4:
                     GameRoots.unlink(this, GAMES[game].folder);
@@ -1424,7 +1485,7 @@ public final class LauncherActivity extends Activity {
                 TextView view = (TextView) super.getView(position, convert, group);
                 File f = getItem(position);
                 if (f != null)
-                    view.setText(f == parent[0] ? ".." : (isInstallation(f) ? "✓  " : "") + f.getName());
+                    view.setText(f == parent[0] ? ".." : (isInstallation(game, f) ? "✓  " : "") + f.getName());
                 return view;
             }
         };
@@ -1432,7 +1493,7 @@ public final class LauncherActivity extends Activity {
 
         final Runnable show = () -> {
             File dir = current[0];
-            path.setText(dir.getAbsolutePath() + (isInstallation(dir) ? "   ✓" : ""));
+            path.setText(dir.getAbsolutePath() + (isInstallation(game, dir) ? "   ✓" : ""));
             entries.clear();
             parent[0] = dir.getParentFile();
             if (parent[0] != null)
@@ -1462,9 +1523,13 @@ public final class LauncherActivity extends Activity {
         dialog.show();
         // the dialog stays open when the folder is not the game
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!isInstallation(current[0])) {
-                Toast.makeText(this, Texts.t("This is not an installation of the game: the Data, _work and System folders are missing.",
-                        "To nie jest instalacja gry: brakuje folderów Data, _work i System."), Toast.LENGTH_LONG).show();
+            if (!isInstallation(game, current[0])) {
+                if (game == G3)
+                    Toast.makeText(this, Texts.t("This is not a folder of Gothic 3: Data/_compiledMesh.pak is missing.",
+                            "To nie jest folder Gothic 3: brakuje Data/_compiledMesh.pak."), Toast.LENGTH_LONG).show();
+                else
+                    Toast.makeText(this, Texts.t("This is not an installation of the game: the Data, _work and System folders are missing.",
+                            "To nie jest instalacja gry: brakuje folderów Data, _work i System."), Toast.LENGTH_LONG).show();
                 return;
             }
             GameRoots.link(this, GAMES[game].folder, current[0]);

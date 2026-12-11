@@ -22,6 +22,11 @@ final class GameRoots {
                 && new File(dir, "System").isDirectory();
     }
 
+    /** Is the folder an installation of the game of this folder name: Gothic 3 is a copy of the PC (Data/_compiledMesh.pak), the others Gothic I/II. */
+    static boolean isInstallation(File dir, String folder) {
+        return Gothic3Engine.FOLDER.equals(folder) ? Gothic3Engine.isInstallation(dir) : isInstallation(dir);
+    }
+
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(SteamBridge.PREFS, Context.MODE_PRIVATE);
     }
@@ -32,7 +37,7 @@ final class GameRoots {
         if (saved == null || saved.isEmpty())
             return null;
         File dir = new File(saved);
-        return isInstallation(dir) ? dir : null;
+        return isInstallation(dir, folder) ? dir : null;
     }
 
     /** The folder that the game is played from: the chosen one, or the one of the launcher. */

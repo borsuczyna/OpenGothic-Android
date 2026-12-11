@@ -35,6 +35,8 @@ The launcher stores each game separately in the app's files (`Gothic1`, `Gothic2
 
 **Gothic II: New Balance** has its own card. Copy the New Balance installation from the PC to the phone and choose it with **A folder on the phone**; the launcher writes the `System/GothicII.ini` of the mod by itself, nothing has to be copied or edited by hand. New Balance runs on the engine of the author of its port (the `nb/` submodule), packed into the same APK; its saves and logs stay in its game folder.
 
+**Gothic 3** has its own card as well. It is not a Gothic I/II installation: copy the Gothic 3 folder from the PC (Steam, GOG; the one with `Data/_compiledMesh.pak` and the other `.pak` archives) to the phone and choose it with the button of the card (**Choose folder**). The launcher asks once for the access to all the files and writes the folder for the port; the port reads the `.pak` files from there, and its log and saves stay in `Gothic3Android/` next to `Data`. Gothic 3 runs on the engine of its own port (the `g3/` submodule), packed into the same APK; it is not OpenGothic, so none of the mods or settings of this app apply to it.
+
 When the app may access all files, saves, settings (`Gothic.ini`) and logs are kept in **`Documents/OpenGothic`**, where any file manager can reach them; the launcher asks once and copies the existing files there. Without that permission they stay in the app's internal files.
 
 ## Android features
@@ -47,6 +49,7 @@ When the app may access all files, saves, settings (`Gothic.ini`) and logs are k
 - A launcher with separate game installations, ZIP import, optional Steam downloads and update notifications.
 - JavaScript mods that can be imported from ZIP files and managed in the launcher or in-game menu, including a dialogue reader that uses the phone's speech synthesizer (`tts` API).
 - Gothic II: New Balance on the engine of its port, in the same APK.
+- Gothic 3 on the Android port of [matixds99/Gothic-3-Android](https://github.com/matixds99/Gothic-3-Android), in the same APK.
 
 The mobile defaults are 50% 3D rendering resolution, 256-pixel shadow maps, SSAO off and a 30 FPS limit. Ray tracing and mesh shading are disabled in the Android build.
 
@@ -78,7 +81,7 @@ cmake -S . -B build/android -G Ninja -DCMAKE_TOOLCHAIN_FILE=/path/to/ndk/build/c
 cmake --build build/android --target OpenGothic-apk
 ```
 
-Replace `/path/to/ndk` with your NDK installation directory. For an existing checkout, initialize dependencies with `git submodule update --init --recursive`. The `nb/` submodule is the engine of the New Balance port; it is built as a second library of the APK (`libGothic2NotrNB.so`). Without it the APK is built without New Balance and the launcher has no card for it.
+Replace `/path/to/ndk` with your NDK installation directory. For an existing checkout, initialize dependencies with `git submodule update --init --recursive`. The `nb/` submodule is the engine of the New Balance port; it is built as a second library of the APK (`libGothic2NotrNB.so`). Without it the APK is built without New Balance and the launcher has no card for it. The `g3/` submodule is the Gothic 3 port (matixds99/Gothic-3-Android, branch `dev`); it is built the same way, as `libgothic3.so`, with the Tempest of this repository (`lib/Tempest`). Without it the APK has no Gothic 3 and no card for it.
 
 The release APK is written to:
 
