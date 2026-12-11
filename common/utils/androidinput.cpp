@@ -19,6 +19,7 @@
 #include <cmath>
 
 #include "gothic.h"
+#include "utils/versioninfo.h"
 #include "resources.h"
 #include "winpad.h"
 #include "scripting/modhost.h"
@@ -694,7 +695,7 @@ void AndroidInput::Controller::applyPreferences() {
   padSensitivity = float(pref.sensitivity)/100.f;
   pad.style(pref.padStyle!=0 ? Mobile::Gamepad::Style::Touch : Mobile::Gamepad::Style::Diagonal);
   // the game is vanilla: the fast forward is on the HUD and in the settings only when a mod has asked for it
-  controls.features(Scripting::ModHost::inst().fastForwardWanted(),pref.strafe!=0);
+  controls.features(Scripting::ModHost::inst().fastForwardWanted(),pref.strafe!=0,Gothic::inst().version().game==1);
   controls.setLanguage(Gothic::settingsGetI(Section,"uiLanguage"));
 #ifdef __ANDROID__
   // off: the window going away (home, another application) ends the game, it is not left running and heating the phone
@@ -932,8 +933,11 @@ int AndroidInput::Controller::iconFor(const Mobile::Button& b) const {
       return NoIcon;
     }
 
-  if(game && b.key==Key::Action)
+  if(game && b.key==Key::Action) {
+    if(controls.editingHud())
+      return controls.editingCombat() ? IconAttack : IconInteract;
     return hud.actionIcon;
+    }
 
   if(inventory) {
     switch(b.key) {

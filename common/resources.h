@@ -115,6 +115,7 @@ class Resources final {
     static auto                      fallbackImage() -> const Tempest::StorageImage&;
     static Tempest::Texture2d        loadTextureUncached(std::string_view name, bool forceMips = false);
     static const Tempest::Texture2d* loadTexture(std::string_view name, bool forceMips = false);
+    static const Tempest::Texture2d* loadUpscaledTexture(std::string_view name, bool tile);
     static const Tempest::Texture2d* loadTextureWorld(std::string_view name);
     static void                      updateTextureQuality(float quality);
     static uint64_t                  textureGeneration();
@@ -275,7 +276,7 @@ class Resources final {
     DeleteQueue recycled[MaxFramesInFlight];
     uint8_t     recycledId = 0;
 
-    TextureCache                                                      texCache;
+    TextureCache                                                      texCache, upscaledTexCache;
     TextureCache                                                      worldTexCache;
     std::atomic<uint32_t>                                              textureMipSkip {0};
     uint64_t                                                          textureVersion = 0;

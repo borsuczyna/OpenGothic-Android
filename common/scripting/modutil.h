@@ -22,7 +22,8 @@ uint64_t              steadyMs();
 std::string           gameToUtf8(std::string_view text, bool cyrillic = false);
 /// UTF-8 -> bytes for the font of the game. Letters that the code page does not have become '?', the ones
 /// that look the same without an accent become the plain letter (e.g. the Czech ones).
-std::string           utf8ToGame(std::string_view text);
+std::string           utf8ToGame(std::string_view text, bool cyrillic = false);
+bool                  isMultibyteUtf8(std::string_view text);
 
 /// Path inside of a mod: "a/b/c.js". Paths that leave the mod are refused.
 bool        normalizePath(std::string_view path, std::string& out);

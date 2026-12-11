@@ -116,7 +116,7 @@ void Sky::loadBarrier() {
           }
         }
       }
-    barrierImage = Resources::loadTextureWorld("BARRIERE.TGA");
+    barrierImage = Resources::loadUpscaledTexture("BARRIERE.TGA",true);
     if(!vertices.empty() && barrierImage!=nullptr && barrierImage!=&Resources::fallbackTexture()) {
       frontier = Resources::device().ssbo(vertices);
       frontierCount = vertices.size();

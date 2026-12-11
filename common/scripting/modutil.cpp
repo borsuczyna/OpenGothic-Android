@@ -110,7 +110,11 @@ std::string gameToUtf8(std::string_view text, bool cyrillic) {
   return out;
   }
 
-std::string utf8ToGame(std::string_view text) {
+bool isMultibyteUtf8(std::string_view text) {
+  return std::any_of(text.begin(),text.end(),[](char c) { return uint8_t(c)>=0x80; }) && validUtf8(text);
+  }
+
+std::string utf8ToGame(std::string_view text, bool cyrillic) {
   std::string out;
   out.reserve(text.size());
   for(size_t i=0; i<text.size();) {
@@ -147,11 +151,17 @@ std::string utf8ToGame(std::string_view text) {
       continue;
       }
     char b = 0;
-    for(int k=0;k<128;++k)
-      if(Cp1250[k]==u) {
-        b = char(0x80+k);
-        break;
-        }
+    if(cyrillic && u>=0x0410 && u<=0x044f) {
+      b = char(0xc0+u-0x0410);
+      } else {
+      const auto* table = cyrillic ? Cp1251Symbols : Cp1250;
+      const int count = cyrillic ? 64 : 128;
+      for(int k=0;k<count;++k)
+        if(table[k]==u) {
+          b = char(0x80+k);
+          break;
+          }
+      }
     out += b!=0 ? b : plainLetter(u);
     }
   return out;

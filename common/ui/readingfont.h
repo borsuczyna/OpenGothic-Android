@@ -1,8 +1,8 @@
 #pragma once
 
-#include <Tempest/Painter>
+#include "utils/gthfont.h"
 
-/// Screen-resolution type for the touch journal and spoken dialogue.
+/// Wrapped Gothic text for the touch journal and spoken dialogue.
 class ReadingFont {
   public:
     explicit ReadingFont(float pixels, Tempest::Color tint = Tempest::Color(1.f));
@@ -14,7 +14,6 @@ class ReadingFont {
   private:
     Tempest::Size layout(Tempest::Painter* p,int x,int y,int width,int maxHeight,
                          std::string_view text,Tempest::AlignFlag align) const;
-    Tempest::Font font;
-    Tempest::Color color;
+    GthFont font;
     int height;
   };

@@ -131,10 +131,11 @@ void Controls::gui(float scale) {
     }
   }
 
-void Controls::features(bool speed, bool strafe) {
-  if(featureSpeed==speed && featureStrafe==strafe)
+void Controls::features(bool speed, bool strafe, bool isGothic1) {
+  if(featureSpeed==speed && featureStrafe==strafe && gothic1==isGothic1)
     return;
   cancel();
+  gothic1 = isGothic1;
   featureSpeed  = speed;
   featureStrafe = strafe;
   rebuild();
@@ -314,6 +315,8 @@ void Controls::buildSettings(const Anchor& a) {
     std::vector<int> rows;
     for(int i:g.rows) {
       // The speed is not a part of the vanilla game: its row is there only when a mod has asked for it
+      if(i==SettingBarrier && !gothic1)
+        continue;
       if(i==SettingSpeed && !featureSpeed)
         continue;
 #ifndef __ANDROID__
@@ -486,7 +489,8 @@ void Controls::buildGame(const Anchor&) {
   // step buttons, right next to the floating stick: an option of the settings. The side steps, and the arrows forward and back
   // (the back one is the jump back of the fight) over and under them: smaller, to stand between the bars of the status and the
   // upper buttons, and to leave no overlap.
-  if(featureStrafe) {
+  const bool showCombat = !editing || editCombat;
+  if(featureStrafe && showCombat) {
     icon("stepleft",    left(284), bottom(166.5f), 56, "< STEP",   Key::StrafeLeft,  true);
     icon("stepright",   left(350), bottom(166.5f), 56, "STEP >",   Key::StrafeRight, true);
     icon("stepforward", left(317), bottom(219),    44, "FORWARD",  Key::Up,          true);
@@ -494,13 +498,17 @@ void Controls::buildGame(const Anchor&) {
     }
 
   icon("action",    right(198),   bottom(221.5f), 88, "ACTION", Key::Action, true);
-  icon("hitleft",   right(285),   bottom(166.5f), 68, "< HIT",  Key::AttackLeft, true);
-  icon("hitright",  right(111),   bottom(166.5f), 68, "HIT >",  Key::AttackRight, true);
-  icon("block",     right(198),   bottom(111),    88, "BLOCK",  Key::Block, true);
+  if(showCombat) {
+    icon("hitleft",   right(285),   bottom(166.5f), 68, "< HIT",  Key::AttackLeft, true);
+    icon("hitright",  right(111),   bottom(166.5f), 68, "HIT >",  Key::AttackRight, true);
+    icon("block",     right(198),   bottom(111),    88, "BLOCK",  Key::Block, true);
+    }
   icon("jump",      right(72),    bottom(266.5f), 66, "JUMP",   Key::Jump, true);
   icon("inventory", right(62),    bottom(36.5f),  50, "INVENTORY", Key::Inventory);
-  icon("target",    right(372),   bottom(230),    56, "TARGET", Key::Enter, false, Special::Target);
-  icon("spells",    right(372),   bottom(150),    56, "SPELLS", Key::Enter, false, Special::Spell);
+  if(showCombat) {
+    icon("target",    right(372),   bottom(230),    56, "TARGET", Key::Enter, false, Special::Target);
+    icon("spells",    right(372),   bottom(150),    56, "SPELLS", Key::Enter, false, Special::Spell);
+    }
   icon("weapon",    right(300),   bottom(276),    52, "WEAPON", Key::Weapon);
   // shown only while a transformation spell is on (see MainWindow::updateMobileAvailability): turns the character back (icon human.png)
   icon("human",     right(300),   bottom(340),    52, "HUMAN",  Key::Enter);

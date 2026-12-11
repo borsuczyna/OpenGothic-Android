@@ -668,6 +668,9 @@ void settingsRows() {
   tap(c,special(c,Special::Settings).rect,2);
   c.drain();
   CHECK(c.settingsVisible());
+  CHECK(!hasSpecial(c,Special::FirstSetting+SettingBarrier));
+  c.features(false,true,true);
+  CHECK(hasSpecial(c,Special::FirstSetting+SettingBarrier));
   CHECK(!hasSpecial(c,Special::FirstSetting+SettingSpeed));
   CHECK(hasSpecial(c,Special::FirstSetting+SettingStrafe));
   CHECK(hasSpecial(c,Special::FirstSetting+SettingAutoLock));
@@ -794,6 +797,7 @@ void stepArrowsInEditor() {
   c.resetPointers();
   tap(c,special(c,Special::Settings).rect,2);
   tap(c,special(c,Special::EditHud).rect,3);
+  tap(c,special(c,Special::HudProfile).rect);
   c.drain();
   CHECK(c.editingHud());
   CHECK(byId(c,"stepforward").key==Key::Up && byId(c,"stepback").key==Key::Down);
@@ -805,13 +809,14 @@ void stepArrowsInEditor() {
   c.move(1,tx,ty);
   c.up(1,tx,ty);
   CHECK(!c.held(Key::Up));
-  CHECK(c.hudPlaces().at("stepforward").placed);
+  CHECK(c.hudPlaces().at("combat_stepforward").placed);
   CHECK(std::abs(cx(byId(c,"stepforward").rect)-tx)<=c.gridStep()/2+0.01f && std::abs(cy(byId(c,"stepforward").rect)-ty)<=c.gridStep()/2+0.01f);
 
   // a hold hides the other one; it is gone from the game, the side steps stay
   hold(c,byId(c,"stepback").rect);
-  CHECK(byId(c,"stepback").dimmed && c.hudPlaces().at("stepback").hidden);
+  CHECK(byId(c,"stepback").dimmed && c.hudPlaces().at("combat_stepback").hidden);
   tap(c,special(c,Special::HudDone).rect);
+  c.combatLayout(true);
   c.configure(2400,1080,Mode::Game);
   CHECK(hasKey(c,Key::Up) && !hasKey(c,Key::Down));
   CHECK(hasKey(c,Key::StrafeLeft) && hasKey(c,Key::StrafeRight));
@@ -820,6 +825,7 @@ void stepArrowsInEditor() {
   auto saved = c.hudPlaces();
   Controls d;
   d.configure(1280,720,Mode::Game);
+  d.combatLayout(true);
   d.hudPlaces(saved);
   CHECK(hasKey(d,Key::Up) && !hasKey(d,Key::Down));
   CHECK(std::abs(cx(button(d,Key::Up).rect)/1280.f-tx/2400.f)<0.01f);
@@ -846,6 +852,10 @@ void hudEditorCollision() {
     c.drain();
     CHECK(c.editingHud());
 
+    CHECK(!hasKey(c,Key::Block) && !hasSpecial(c,Special::Target) && !hasKey(c,Key::StrafeLeft));
+    tap(c,special(c,Special::HudProfile).rect);
+    CHECK(hasKey(c,Key::Block) && hasSpecial(c,Special::Target) && hasKey(c,Key::StrafeLeft));
+
     // dropped right on the center of another button: pushed out, not on it
     const auto target = byId(c,"target").rect;
     const auto jump   = byId(c,"jump").rect;
@@ -853,7 +863,7 @@ void hudEditorCollision() {
     c.move(1,cx(target),cy(target));
     c.up(1,cx(target),cy(target));
     noOverlap(c,"jump");
-    CHECK(c.hudPlaces().at("jump").placed);
+    CHECK(c.hudPlaces().at("combat_jump").placed);
 
     // dragged through a row of buttons: it never lies on one at any moment of the drag
     const auto  walk = byId(c,"action").rect;

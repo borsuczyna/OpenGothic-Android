@@ -197,7 +197,7 @@ class Controls {
     void  gui(float scale);
     /// What the HUD has: the button of the speed is shown only when a mod asks for it, the step buttons (the side steps and the arrows forward and back)
     /// are an option
-    void  features(bool speed, bool strafe);
+    void  features(bool speed, bool strafe, bool gothic1=false);
     bool  speedAllowed() const { return featureSpeed; }
     /// The player is dead: the button of the speed is hidden, the button that loads the newest save is shown
     void  playerDead(bool dead);
@@ -208,6 +208,7 @@ class Controls {
     /// true once after the player has moved, hidden or shown a button, or has put everything back
     bool  takeHudChanged();
     /// The editor of the HUD is open: the buttons of the game are drawn and are dragged, a tap hides or shows one
+    bool  editingCombat() const { return editing && editCombat; }
     bool  editingHud() const { return editing; }
     /// The buttons are those of the game: playing or editing the HUD
     bool  gameLayout() const { return current==Mode::Game || editing; }
@@ -342,6 +343,7 @@ class Controls {
     bool     dead          = false;   // the player is dead
     bool     editing    = false;      // the editor of the HUD
     bool     hudChanged = false;
+    bool gothic1 = false;
     bool combat = false;
     bool editCombat = false;
     std::string placeKey(std::string_view id) const {
