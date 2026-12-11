@@ -188,6 +188,13 @@ void Shaders::compileShaders() noexcept {
   sh           = shaderByName("sun.frag.sprv");
   auto fsLight = device.shader(sh.data,sh.len);
   sun          = device.pipeline(Triangles, state, vsLight, fsLight);
+
+  state.setCullFaceMode(RenderState::CullMode::NoCull);
+  state.setBlendDest(RenderState::BlendMode::One);
+  state.setZTestMode(RenderState::ZTestMode::LEqual);
+  auto vs = shaderByName("barrier.vert.sprv");
+  auto fs = shaderByName("barrier.frag.sprv");
+  barrier = device.pipeline(Triangles,state,device.shader(vs.data,vs.len),device.shader(fs.data,fs.len));
   }
 
   {

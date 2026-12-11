@@ -130,6 +130,13 @@ bool AiQueue::isSynchronized(uint32_t ticket) const {
   return int32_t(syncCompleted-ticket)>=0;
   }
 
+bool AiQueue::hasAction(Action act) const {
+  for(const auto& action : aiActions)
+    if(action.act==act)
+      return true;
+  return false;
+  }
+
 int AiQueue::aiOutputOrderId() const {
   int v = std::numeric_limits<int>::max();
   for(auto& i:aiActions)

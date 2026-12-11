@@ -19,6 +19,7 @@
 #include <cmath>
 
 #include "gothic.h"
+#include "utils/versioninfo.h"
 #include "resources.h"
 #include "winpad.h"
 #include "scripting/modhost.h"
@@ -53,7 +54,7 @@ const char* const IconFiles[AndroidInput::IconCount] = {
 
 const char* const SettingNames[Mobile::SettingCount] = {
   "buttons", "resolution", "shadows", "effects", "fps", "deadzone", "sensitivity", "vibration", "gui",
-  "speed", "hudnumbers", "hudxp", "strafe", "autolock", "reflections", "padstyle", "rain", "wetground", "background"
+  "speed", "hudnumbers", "hudxp", "strafe", "autolock", "reflections", "padstyle", "rain", "wetground", "background", "opacity", "dialogsize", "g1barrier"
   };
 
 // Gives access to the dispatch functions of SystemApi
@@ -162,6 +163,12 @@ Key translate(int32_t keyCode) {
 
 int nextValue(int setting, int value) {
   switch(setting) {
+    case Mobile::SettingOpacity:
+      return value>=100 ? 20 : value+20;
+    case Mobile::SettingDialogSize:
+      return value>=150 ? 50 : value+10;
+    case Mobile::SettingBarrier:
+      return value ? 0 : 1;
     case Mobile::SettingButtons:
       return value<60 ? 60 : value<80 ? 80 : value<100 ? 100 : value<120 ? 120 : value<140 ? 140 : 60;
     case Mobile::SettingResolution:
@@ -206,6 +213,8 @@ std::string settingText(int setting, const std::string& label, int lang) {
   auto both = [lang](const char* name, const char* val) {
     return std::string(Mobile::text(lang,name))+": "+Mobile::text(lang,val);
     };
+  if(setting==Mobile::SettingBarrier)
+    return both("G1 magic barrier",value ? "ON" : "OFF");
   if(setting==Mobile::SettingEffects)
     return both("SSAO effects",value ? "ON" : "OFF");
   if(setting==Mobile::SettingVibration)
@@ -234,7 +243,7 @@ std::string settingText(int setting, const std::string& label, int lang) {
   std::string ret = label+"   "+std::to_string(value);
   const bool percent = setting==Mobile::SettingButtons || setting==Mobile::SettingResolution ||
                        setting==Mobile::SettingDeadzone || setting==Mobile::SettingSensitivity ||
-                       setting==Mobile::SettingGui;
+                       setting==Mobile::SettingOpacity || setting==Mobile::SettingDialogSize || setting==Mobile::SettingGui;
   if(percent)
     ret += "%";
   return ret;
@@ -312,6 +321,7 @@ SettingView settingView(int setting, const std::string& label, int lang) {
     case Mobile::SettingHudXp:
     case Mobile::SettingStrafe:
     case Mobile::SettingAutoLock:
+    case Mobile::SettingBarrier:
     case Mobile::SettingBackground:
       v.toggle = Gothic::settingsGetI(Section,SettingNames[setting])!=0 ? 1 : 0;
       break;
@@ -393,6 +403,10 @@ AndroidInput::Preferences AndroidInput::readPreferences() {
   Preferences ret;
   if(Gothic::settingsGetI(Section,"version")==0)
     return ret;
+  if(!Gothic::settingsGetS(Section,"opacity").empty())
+    ret.opacity = std::clamp(Gothic::settingsGetI(Section,"opacity"),20,100);
+  if(!Gothic::settingsGetS(Section,"dialogsize").empty())
+    ret.dialogsize = std::clamp(Gothic::settingsGetI(Section,"dialogsize"),50,150);
   ret.buttons     = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingButtons]);
   ret.resolution  = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingResolution]);
   ret.shadows     = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingShadows]);
@@ -490,6 +504,10 @@ void AndroidInput::Controller::bind() {
     Gothic::settingsSetI(Section,"version",12);
     Gothic::flushSettings();
     }
+  if(Gothic::settingsGetS(Section,"opacity").empty())
+    Gothic::settingsSetI(Section,"opacity",100);
+  if(Gothic::settingsGetS(Section,"dialogsize").empty())
+    Gothic::settingsSetI(Section,"dialogsize",90);
   loadHudPlaces();
 
 #ifdef __ANDROID__
@@ -677,7 +695,7 @@ void AndroidInput::Controller::applyPreferences() {
   padSensitivity = float(pref.sensitivity)/100.f;
   pad.style(pref.padStyle!=0 ? Mobile::Gamepad::Style::Touch : Mobile::Gamepad::Style::Diagonal);
   // the game is vanilla: the fast forward is on the HUD and in the settings only when a mod has asked for it
-  controls.features(Scripting::ModHost::inst().fastForwardWanted(),pref.strafe!=0);
+  controls.features(Scripting::ModHost::inst().fastForwardWanted(),pref.strafe!=0,Gothic::inst().version().game==1);
   controls.setLanguage(Gothic::settingsGetI(Section,"uiLanguage"));
 #ifdef __ANDROID__
   // off: the window going away (home, another application) ends the game, it is not left running and heating the phone
@@ -687,38 +705,53 @@ void AndroidInput::Controller::applyPreferences() {
 
 void AndroidInput::Controller::loadHudPlaces() {
   std::map<std::string,Mobile::HudPlace> places;
-  for(const char* id:Mobile::HudIds) {
-    const std::string key = id;
-    const int x = Gothic::settingsGetI(HudSection,(key+"_x").c_str());
-    const int y = Gothic::settingsGetI(HudSection,(key+"_y").c_str());
-    const int h = Gothic::settingsGetI(HudSection,(key+"_h").c_str());
-    const int sz = Gothic::settingsGetI(HudSection,(key+"_s").c_str());   // 0: the normal size, else step+1
-    Mobile::HudPlace place;
-    if(x>0 && y>0) {
-      place.placed = true;
-      place.x      = std::clamp(float(x-1)/1000.f,0.f,1.f);
-      place.y      = std::clamp(float(y-1)/1000.f,0.f,1.f);
+  for(bool combat : {false,true}) {
+    for(const char* id:Mobile::HudIds) {
+      const std::string key = combat ? "combat_"+std::string(id) : std::string(id);
+      const int x = Gothic::settingsGetI(HudSection,(key+"_x").c_str());
+      const int y = Gothic::settingsGetI(HudSection,(key+"_y").c_str());
+      const int h = Gothic::settingsGetI(HudSection,(key+"_h").c_str());
+      const int sz = Gothic::settingsGetI(HudSection,(key+"_s").c_str());   // 0: the normal size, else step+1
+      Mobile::HudPlace place;
+      if(x>0 && y>0) {
+        place.placed = true;
+        place.x      = std::clamp(float(x-1)/1000.f,0.f,1.f);
+        place.y      = std::clamp(float(y-1)/1000.f,0.f,1.f);
+        }
+      place.hidden = h!=0;
+      if(sz>=1 && sz<=Mobile::HudSizeSteps)
+        place.size = sz-1;
+      if(place.placed || place.hidden || place.size!=Mobile::HudPlace().size)
+        places[key] = place;
       }
-    place.hidden = h!=0;
-    if(sz>=1 && sz<=Mobile::HudSizeSteps)
-      place.size = sz-1;
-    if(place.placed || place.hidden || place.size!=Mobile::HudPlace().size)
-      places[key] = place;
+    }
+  if(Gothic::settingsGetI(HudSection,"profiles")==0) {
+    for(const char* id:Mobile::HudIds) {
+      auto it = places.find(id);
+      if(it!=places.end())
+        places["combat_"+std::string(id)] = it->second;
+      }
+    controls.hudPlaces(places);
+    Gothic::settingsSetI(HudSection,"profiles",1);
+    saveHudPlaces();
+    return;
     }
   controls.hudPlaces(places);
   }
 
 void AndroidInput::Controller::saveHudPlaces() {
   const auto& places = controls.hudPlaces();
-  for(const char* id:Mobile::HudIds) {
-    const std::string key = id;
-    const auto        it  = places.find(key);
-    const bool        has = it!=places.end();
-    const auto        p   = has ? it->second : Mobile::HudPlace();
-    Gothic::settingsSetI(HudSection,(key+"_x").c_str(),has && p.placed ? int(std::lround(p.x*1000.f))+1 : 0);
-    Gothic::settingsSetI(HudSection,(key+"_y").c_str(),has && p.placed ? int(std::lround(p.y*1000.f))+1 : 0);
-    Gothic::settingsSetI(HudSection,(key+"_h").c_str(),has && p.hidden ? 1 : 0);
-    Gothic::settingsSetI(HudSection,(key+"_s").c_str(),has && p.size!=Mobile::HudPlace().size ? p.size+1 : 0);
+  for(bool combat : {false,true}) {
+    for(const char* id:Mobile::HudIds) {
+      const std::string key = combat ? "combat_"+std::string(id) : std::string(id);
+      const auto        it  = places.find(key);
+      const bool        has = it!=places.end();
+      const auto        p   = has ? it->second : Mobile::HudPlace();
+      Gothic::settingsSetI(HudSection,(key+"_x").c_str(),has && p.placed ? int(std::lround(p.x*1000.f))+1 : 0);
+      Gothic::settingsSetI(HudSection,(key+"_y").c_str(),has && p.placed ? int(std::lround(p.y*1000.f))+1 : 0);
+      Gothic::settingsSetI(HudSection,(key+"_h").c_str(),has && p.hidden ? 1 : 0);
+      Gothic::settingsSetI(HudSection,(key+"_s").c_str(),has && p.size!=Mobile::HudPlace().size ? p.size+1 : 0);
+      }
     }
   Gothic::flushSettings();
   }
@@ -752,6 +785,12 @@ bool AndroidInput::Controller::update(Window& window, Mobile::Mode mode) {
 
 void AndroidInput::Controller::dispatch(Window& window, Mobile::Mode mode, const Mobile::Event& input) {
   switch(input.kind) {
+    case Mobile::Event::Opacity:
+      if(Gothic::settingsGetI(Section,"opacity")!=int(input.x))
+        Gothic::settingsSetI(Section,"opacity",int(input.x));
+      if(input.code)
+        Gothic::flushSettings();
+      break;
     case Mobile::Event::MenuTouch:
       if(menuTouch)
         menuTouch(input.x,input.y,int(input.code));
@@ -900,8 +939,11 @@ int AndroidInput::Controller::iconFor(const Mobile::Button& b) const {
       return NoIcon;
     }
 
-  if(game && b.key==Key::Action)
+  if(game && b.key==Key::Action) {
+    if(controls.editingHud())
+      return controls.editingCombat() ? IconAttack : IconInteract;
     return hud.actionIcon;
+    }
 
   if(inventory) {
     switch(b.key) {
@@ -955,9 +997,10 @@ void AndroidInput::Controller::paintHotbarSlot(Painter& p, Font&, size_t index) 
   const auto& b = controls.buttons()[index];
   const auto& r = b.rect;
 
-  fill(p,r,Color(0.008f,0.012f,0.018f,0.88f));
+  const float opacity = float(preferences().opacity)/100.f;
+  fill(p,r,Color(0.008f,0.012f,0.018f,0.88f*opacity));
   const bool selected = hud.active==int(b.key)-int(Key::One);
-  paintSprite(p,controls.pressed(index) || selected ? IconInvSlotSelected : IconInvSlot,r,b.enabled ? 0.95f : 0.65f);
+  paintSprite(p,controls.pressed(index) || selected ? IconInvSlotSelected : IconInvSlot,r,(b.enabled ? 0.95f : 0.65f)*opacity);
   }
 
 void AndroidInput::Controller::paintButton(Painter& p, Font& font, size_t index) {
@@ -974,6 +1017,16 @@ void AndroidInput::Controller::paintButton(Painter& p, Font& font, size_t index)
     return;
     }
 
+  if(b.special==Mobile::Special::HudOpacity) {
+    const int value = preferences().opacity;
+    fill(p,r,Color(0.06f,0.05f,0.04f,0.94f));
+    setFontSize(p,font,16*s);
+    drawCentered(p,font,{r.x,r.y,r.w,25*s},b.label+"  "+std::to_string(value)+"%");
+    const float x = r.x+12*s, y = r.y+35*s, track = r.w-24*s;
+    fill(p,{x,y-2*s,track,4*s},Color(0.55f,0.48f,0.35f));
+    disc(p,x+track*float(value-20)/80.f,y,7*s,Color(1.f,0.82f,0.45f));
+    return;
+    }
   const int icon = iconFor(b);
   if(icon==NoIcon) {
     if(game && Key::One<=b.key && b.key<=Key::Zero) {
@@ -1059,7 +1112,7 @@ void AndroidInput::Controller::paintButton(Painter& p, Font& font, size_t index)
   const bool utility = game && (b.key==Key::Escape || b.key==Key::Status || b.key==Key::Log ||
                                 b.key==Key::Map || b.key==Key::Inventory);
   // a button that is switched off is only a ghost in the editor of the HUD
-  const float ghost = b.dimmed ? 0.3f : 1.f;
+  const float ghost = b.dimmed ? 0.3f : game ? float(preferences().opacity)/100.f : 1.f;
   paintSprite(p,active ? IconButtonPressed : IconButton,{cx-rad,cy-rad,rad*2,rad*2},ghost);
 
   const float alpha = (!b.enabled ? 0.28f : active ? 1.f : 0.9f)*ghost;
@@ -1118,7 +1171,8 @@ void AndroidInput::Controller::paintStick(Painter& p) {
   const float cx     = controls.stickCenterX();
   const float cy     = controls.stickCenterY();
   const bool  active = controls.stickActive();
-  const float alpha  = active ? 0.9f : 0.12f;   // only a hint of the place until the finger is down
+  const float opacity = float(preferences().opacity)/100.f;
+  const float alpha  = (active ? 0.9f : 0.12f)*opacity;   // only a hint of the place until the finger is down
 
   paintSprite(p,IconJoystickBase,{cx-r.w/2,cy-r.h/2,r.w,r.h},alpha);
 
@@ -1126,7 +1180,7 @@ void AndroidInput::Controller::paintStick(Painter& p) {
     // Arrows of the directions
     const float reach = r.w*0.40f;
     const float a     = r.w*0.028f;
-    p.setBrush(Brush(Color(1.f,1.f,1.f,0.5f)));
+    p.setBrush(Brush(Color(1.f,1.f,1.f,0.5f*opacity)));
     p.drawTriangle(cx,cy-reach-a,0.f,0.f, cx-a*1.3f,cy-reach+a,0.f,0.f, cx+a*1.3f,cy-reach+a,0.f,0.f);
     p.drawTriangle(cx,cy+reach+a,0.f,0.f, cx+a*1.3f,cy+reach-a,0.f,0.f, cx-a*1.3f,cy+reach-a,0.f,0.f);
     p.drawTriangle(cx-reach-a,cy,0.f,0.f, cx-reach+a,cy+a*1.3f,0.f,0.f, cx-reach+a,cy-a*1.3f,0.f,0.f);
@@ -1145,6 +1199,13 @@ void AndroidInput::Controller::paint(PaintEvent& event) {
   font.setBold(true);
   setFontSize(p,font,16*controls.unit());
 
+  if(controls.editingHud() && controls.gridStep()>0.f) {
+    const auto line = Color(1.f,1.f,1.f,0.23f);
+    for(float x=0; x<screenW; x+=controls.gridStep())
+      fill(p,{x,0,1,screenH},line);
+    for(float y=0; y<screenH; y+=controls.gridStep())
+      fill(p,{0,y,screenW,1},line);
+    }
   const size_t count = controls.buttons().size();
   for(size_t i=0; i<count; ++i) {
     if(controls.buttons()[i].visible)
@@ -1152,10 +1213,10 @@ void AndroidInput::Controller::paint(PaintEvent& event) {
     }
 
   if(controls.editingHud()) {
-    setFontSize(p,font,15*controls.unit());
+    setFontSize(p,font,12*controls.unit());
     const float s = controls.unit();
-    const Mobile::Rect r = {screenW*0.25f,screenH*0.5f-92*s,screenW*0.5f,60*s};
-    drawCentered(p,font,r,"Drag a button to move it, tap it to hide or show it");
+    const Mobile::Rect r = {0,4*s,screenW,24*s};
+    drawCentered(p,font,r,Mobile::text(controls.language(),"Drag to move, tap to resize, hold to hide"));
     }
   if(controls.settingsVisible())
     return;

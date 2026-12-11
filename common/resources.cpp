@@ -28,6 +28,8 @@
 #include "graphics/mesh/attachbinder.h"
 #include "graphics/material.h"
 #include "graphics/texturequality.h"
+#include "graphics/upscaleartwork.h"
+#include "graphics/fontartwork.h"
 #include "dmusic/directmusic.h"
 #include "utils/fileext.h"
 #include "utils/gthfont.h"
@@ -453,6 +455,7 @@ void Resources::unloadAll() {
   std::lock_guard<std::recursive_mutex> g(inst->sync);
   inst->gothicAssets = zenkit::Vfs();
   inst->texCache.clear();
+  inst->upscaledTexCache.clear();
   inst->worldTexCache.clear();
   inst->pixCache.clear();
   inst->aniMeshCache.clear();
@@ -1180,6 +1183,51 @@ Texture2d Resources::loadTextureUncached(std::string_view name, bool forceMips) 
 const Texture2d* Resources::loadTexture(std::string_view name, bool forceMips) {
   std::lock_guard<std::recursive_mutex> g(inst->sync);
   return inst->implLoadTexture(name,forceMips);
+  }
+
+const Texture2d* Resources::loadUpscaledTexture(std::string_view name, bool tile, const zenkit::Font* font) {
+  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::string key(name);
+  if(font!=nullptr)
+    key.insert(0,"font:");
+  auto it = inst->upscaledTexCache.find(key);
+  if(it==inst->upscaledTexCache.end()) {
+    std::unique_ptr<Texture2d> texture;
+    try {
+      Pixmap pixels;
+      const auto compiled = std::string(name.substr(0,name.rfind('.')))+"-C.TEX";
+      if(const auto* entry = vdfsIndex().find(compiled)) {
+        zenkit::Texture source;
+        source.load(entry->open_read().get());
+        if(std::max(source.width(),source.height())<=1024) {
+          pixels = Pixmap(source.width(),source.height(),TextureFormat::RGBA8);
+          const auto rgba = source.as_rgba8(0);
+          if(rgba.size()==pixels.dataSize())
+            std::memcpy(pixels.data(),rgba.data(),rgba.size());
+          else
+            pixels = Pixmap();
+          }
+        } else {
+        const auto raw = getFileData(name);
+        if(!raw.empty()) {
+          MemReader reader(raw.data(),raw.size());
+          Pixmap original(reader);
+          if(std::max(original.w(),original.h())<=1024)
+            pixels = Pixmap(original,TextureFormat::RGBA8);
+          }
+        }
+      if(!pixels.isEmpty()) {
+        auto image = font!=nullptr ? FontArtwork::rasterize(pixels,*font,device().properties().tex2d.maxSize)
+                                   : TextureQuality::upscaleArtwork(pixels,tile);
+        texture = std::make_unique<Texture2d>(device().texture(image,true));
+        }
+      }
+    catch(const std::exception& e) {
+      Log::e("Unable to upscale ",name,": ",e.what());
+      }
+    it = inst->upscaledTexCache.emplace(std::move(key),std::move(texture)).first;
+    }
+  return it->second ? it->second.get() : loadTexture(name,tile);
   }
 
 const Texture2d* Resources::loadTextureWorld(std::string_view name) {

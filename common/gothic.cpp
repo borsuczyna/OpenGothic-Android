@@ -479,11 +479,9 @@ float Gothic::interfaceScale(const Tempest::Widget* w) {
     }
   if(auto window = dynamic_cast<const MainWindow*>(w)) {
 #if defined(__MOBILE_PLATFORM__)
-    // The scale of the display is limited to what fits the screen (the menus are made for 800x600), but the choice of
-    // the player goes on top of it: before, the limit was applied after the multiplication, so the setting of
-    // the GUI size did nothing for almost every value on a phone (the result was the limit anyway).
-    const float fit = std::min(float(window->w())/800.f,float(window->h())/600.f);
-    return std::min(window->uiScale(),fit) * mul;
+    // Scale the mobile interface in screen pixels independently of the 3D render target.
+    const float fit = std::min(float(window->w())/1280.f,float(window->h())/720.f);
+    return fit * mul;
 #else
     return window->uiScale() * mul;
 #endif
@@ -1074,6 +1072,24 @@ void Gothic::setupVmCommonApi(zenkit::DaedalusVm& vm) {
   vm.register_external("printscreen",      [this](std::string_view msg, int posx, int posy, std::string_view font, int timesec){ return printscreen(msg, posx, posy, font, timesec); });
   vm.register_external("printdialog",      [this](int dialognr, std::string_view msg, int posx, int posy, std::string_view font, int timesec){ return printdialog(dialognr, msg, posx, posy, font, timesec); });
   vm.register_external("print",            [this](std::string_view msg){ print(msg); });
+
+  // Chronicles of Myrtana renders its inventory maps with LeGo sprites.
+  if(vm.find_symbol_by_name("SPRITEMAP_INIT.MAPTEX") && vm.find_symbol_by_name("SPRITEMAP_INIT.MAPLEVEL") &&
+     vm.find_symbol_by_name("_SPRITEMAP_SETSPRITEPOSITION")) {
+    vm.override_function("SPRITEMAP_INIT",[this](int minX,int maxY,int maxX,int minY,std::string_view texture,
+                                                 int rotate,int currentLevel,int mapLevel) {
+      DocumentMenu::Show map;
+      map.spriteMap = true;
+      map.rotateMap = rotate!=0;
+      map.img = texture;
+
+      map.showPlayer = currentLevel==mapLevel && minX!=0 && maxX!=minX && maxY!=minY;
+      map.wbounds = Rect(minX,maxY,maxX-minX,minY-maxY);
+      onShowDocument(map);
+      });
+    if(vm.find_symbol_by_name("SPRITEMAP_DESTROY"))
+      vm.override_function("SPRITEMAP_DESTROY",[this](){ onCloseSpriteMap(); });
+    }
 
   vm.register_external("doc_create",          [this](){ return doc_create(); });
   vm.register_external("doc_createmap",       [this](){ return doc_createmap(); });
