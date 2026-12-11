@@ -13,35 +13,17 @@ namespace FontArtwork {
 using RGB = std::array<float,3>;
 
 
-// Smooth cubic coverage and its derivative in units of one source pixel.
+// Interpolating cubic keeps the source coverage at each texel center.
 struct Kernel {
   int base;
-  std::array<float,4> weight, slope;
+  std::array<float,4> weight;
 
   explicit Kernel(float x) : base(int(std::floor(x))-1) {
-    const float t = x-std::floor(x), s = 1.f-t;
-    weight = {s*s*s/6.f, (4.f-6.f*t*t+3.f*t*t*t)/6.f,
-              (1.f+3.f*t+3.f*t*t-3.f*t*t*t)/6.f, t*t*t/6.f};
-    slope = {-s*s/2.f,-2.f*t+1.5f*t*t,0.5f+t-1.5f*t*t,t*t/2.f};
-    // Mix in an interpolating cubic to retain narrow counters and serifs.
-    const float t2 = t*t, t3 = t2*t;
-    const std::array<float,4> interpolated = {
-      -0.5f*t+t2-0.5f*t3,1.f-2.5f*t2+1.5f*t3,
-      0.5f*t+2.f*t2-1.5f*t3,-0.5f*t2+0.5f*t3};
-    const std::array<float,4> derivative = {
-      -0.5f+2.f*t-1.5f*t2,-5.f*t+4.5f*t2,0.5f+4.f*t-4.5f*t2,-t+1.5f*t2};
-    for(size_t i=0;i<4;++i) {
-      weight[i] = 0.65f*weight[i]+0.35f*interpolated[i];
-      slope[i]  = 0.65f*slope[i]+0.35f*derivative[i];
-      }
+    const float t = x-std::floor(x), t2 = t*t, t3 = t2*t;
+    weight = {-0.5f*t+t2-0.5f*t3,1.f-2.5f*t2+1.5f*t3,
+              0.5f*t+2.f*t2-1.5f*t3,-0.5f*t2+0.5f*t3};
     }
   };
-
-inline float coverage(float value,float dx,float dy,float threshold,float scale) {
-  // Estimate the distance to the contour in output pixels. Only a pixel-wide band is antialiased.
-  const float gradient = std::max(0.01f,std::abs(dx)+std::abs(dy));
-  return std::clamp(0.5f+(value-threshold)*scale/gradient,0.f,1.f);
-  }
 
 inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
                         int left,int top,int w,int h,uint32_t scale) {
@@ -95,49 +77,21 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
     const Kernel ky((float(y)+0.5f)/float(scale)-0.5f);
     auto* out = static_cast<uint8_t*>(atlas.data())+4*(size_t(uint32_t(top)*scale+y)*atlas.w()+uint32_t(left)*scale);
     for(const Kernel& kx:across) {
-      float value = 0, dx = 0, dy = 0;
+      float value = 0;
       for(size_t j=0;j<4;++j) {
         const auto* row = field.data()+(size_t(ky.base+2)+j)*stride+size_t(kx.base+2);
-        float line = 0, slope = 0;
-        for(size_t i=0;i<4;++i) {
-          line  += row[i]*kx.weight[i];
-          slope += row[i]*kx.slope[i];
-          }
-        value += line*ky.weight[j];
-        dx    += slope*ky.weight[j];
-        dy    += line*ky.slope[j];
+        for(size_t i=0;i<4;++i)
+          value += row[i]*kx.weight[i]*ky.weight[j];
         }
-      // Only the face contributes opacity. Keep edge RGB constant for texture filtering.
       for(size_t c=0;c<3;++c)
         out[c] = uint8_t(std::lround(paper[c]));
-      out[3] = uint8_t(std::lround(255.f*coverage(value,dx,dy,outlined ? 0.53f : 0.46f,float(scale))));
+      // Preserve partial coverage on fine horizontal strokes and accents.
+      out[3] = uint8_t(std::lround(255.f*std::clamp(value,0.f,1.f)));
       out+=4;
       }
     }
 
-  // Inset broad strokes on the reconstructed contour. Keep half coverage
-  // on narrow ridges whose opposite edges would otherwise meet.
-  const int radius = std::max(1,int(scale)/3);
-  const int height = h*int(scale), pitch = int(width);
-  auto* origin = static_cast<uint8_t*>(atlas.data())+4*(size_t(top)*scale*atlas.w()+size_t(left)*scale);
-  std::vector<uint8_t> opacity(size_t(pitch)*size_t(height));
-  for(int y=0;y<height;++y)
-    for(int x=0;x<pitch;++x)
-      opacity[size_t(y)*width+size_t(x)] = origin[4*(size_t(y)*atlas.w()+size_t(x))+3];
-  auto sample = [&](int x,int y) -> int {
-    if(x<0 || y<0 || x>=pitch || y>=height)
-      return 0;
-    return opacity[size_t(y)*width+size_t(x)];
-    };
-  for(int y=0;y<height;++y)
-    for(int x=0;x<pitch;++x) {
-      const int center = sample(x,y);
-      const auto inset = [&](int dx,int dy) {
-        const int a = sample(x-dx,y-dy), b = sample(x+dx,y+dy);
-        return std::max(std::min(a,b),(center-std::max(a,b))/2);
-        };
-      origin[4*(size_t(y)*atlas.w()+size_t(x))+3] = uint8_t(std::min({center,inset(radius,0),inset(0,radius)}));
-      }
+
   }
 
 inline Tempest::Pixmap rasterize(const Tempest::Pixmap& source,const zenkit::Font& font,uint32_t limit) {
