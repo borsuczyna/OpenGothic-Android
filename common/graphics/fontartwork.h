@@ -83,10 +83,16 @@ inline void rasterGlyph(const Tempest::Pixmap& source,Tempest::Pixmap& atlas,
         for(size_t i=0;i<4;++i)
           value += row[i]*kx.weight[i]*ky.weight[j];
         }
+      // Normalize against the local stroke peak so faint serifs survive contrast enhancement.
+      const size_t cell = size_t(ky.base+3)*stride+size_t(kx.base+3);
+      const float peak = std::max({field[cell],field[cell+1],field[cell+stride],field[cell+stride+1]});
+      const float threshold = std::clamp(0.45f*peak,0.12f,0.45f);
+      const float gain = std::min(float(scale),5.f);
+      const float edge = std::clamp((value-threshold)*gain+0.5f,0.f,1.f);
+      const float opacity = std::min(edge,std::max(0.f,value)*gain);
       for(size_t c=0;c<3;++c)
         out[c] = uint8_t(std::lround(paper[c]));
-      // Preserve partial coverage on fine horizontal strokes and accents.
-      out[3] = uint8_t(std::lround(255.f*std::clamp(value,0.f,1.f)));
+      out[3] = uint8_t(std::lround(255.f*opacity));
       out+=4;
       }
     }
