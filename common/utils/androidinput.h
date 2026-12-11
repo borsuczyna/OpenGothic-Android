@@ -58,6 +58,7 @@ struct Preferences {
   int deadzone    = 28;  // percent
   int sensitivity = 100; // percent
   int vibration   = 1;   // feedback on damage
+  int opacity = 100;
   int gui         = 100; // scale of the interface, percent
   int speed       = 200; // fast forward, percent of the normal speed
   int hudNumbers  = 0;   // 1: the numbers of life and mana (5/10) over the bars
@@ -104,6 +105,7 @@ class Controller {
     void  inventoryLists(bool two) { controls.inventoryLists(two); }
     void  gui(float scale) { controls.gui(scale); }
     void  keyboard(bool on) { controls.showKeyboard(on); }
+    void  combatLayout(bool armed) { controls.combatLayout(armed); }
     void  playerDead(bool on) { controls.playerDead(on); }
     void  modMenu(bool on) { controls.modMenu(on); }
 

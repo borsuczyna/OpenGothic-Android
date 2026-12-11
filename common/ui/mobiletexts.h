@@ -13,6 +13,10 @@ enum Language : int { English = 0, Polish = 1, Russian = 2, LanguageCount = 3 };
 inline const char* text(int lang, const char* en) {
   struct Entry { const char* en; const char* pl; const char* ru; };
   static const Entry table[] = {
+    {"Drag to move, tap to resize, hold to hide", "Przesuń, dotknij by skalować, przytrzymaj by ukryć", "Перетащите, нажмите для размера, удерживайте для скрытия"},
+    {"Exploration layout", "Układ eksploracji", "Раскладка исследования"},
+    {"Combat layout", "Układ walki", "Боевая раскладка"},
+    {"Button opacity", "Widoczność przycisków", "Прозрачность кнопок"},
     {"Button size",          "Rozmiar przycisków",     "Размер кнопок"},
     {"3D resolution",        "Rozdzielczość 3D",       "Разрешение 3D"},
     {"Shadow quality",       "Jakość cieni",           "Качество теней"},

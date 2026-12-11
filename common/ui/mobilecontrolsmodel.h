@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string_view>
+
 #include <array>
 #include <cstdint>
 #include <map>
@@ -57,12 +59,13 @@ namespace Special {
     EditHud,       // the settings: the layout of the HUD is edited on the game screen
     HudDone,       // the editor of the HUD: back to the settings
     HudReset,      // the editor of the HUD: every button goes back to its place
+    HudProfile    = 249,
     FirstSetting  = 11,
-    QuickSave     = 30,   // saves the game to the quick save slot
-    LoadSave      = 31,   // the player is dead: loads the newest save (above the settings, below the categories)
+    QuickSave     = 48,   // saves the game to the quick save slot
+    LoadSave      = 49,   // the player is dead: loads the newest save (above the settings, below the categories)
     Language      = 250,  // the settings: the next language of their texts (EN, PL, RU)
     Heading       = 251,  // the settings: the title of a group of rows (drawn, a touch does nothing)
-    FirstCategory = 32
+    FirstCategory = 64
     };
   }
 
@@ -86,6 +89,7 @@ enum Setting : int {
   SettingRain,
   SettingWetGround,
   SettingBackground,   // Android: the game stays when the player leaves it for a moment (the default: it ends)
+  SettingOpacity,
   SettingCount
   };
 
@@ -243,6 +247,8 @@ class Controls {
     void  modMenu(bool on);
     bool  movementAvailable() const { return availableMovement; }
     bool  held(Key key) const { return refs[size_t(key)]>0; }
+    float gridStep() const { return scale*20.f; }
+    void combatLayout(bool armed);
     float unit() const { return scale; }
     float screenWidth()  const { return width;  }
     float screenHeight() const { return height; }
@@ -334,6 +340,11 @@ class Controls {
     bool     dead          = false;   // the player is dead
     bool     editing    = false;      // the editor of the HUD
     bool     hudChanged = false;
+    bool combat = false;
+    bool editCombat = false;
+    std::string placeKey(std::string_view id) const {
+      return (editing ? editCombat : combat) ? "combat_"+std::string(id) : std::string(id);
+      }
     std::map<std::string,HudPlace> places;
     float    guiScale   = 1;
 

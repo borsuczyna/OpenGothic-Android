@@ -46,6 +46,8 @@ const Button& special(const Controls& c, int id) {
   return c.buttons()[0];
   }
 
+float snapped(float value, float step) { return (std::floor(value/step)+0.5f)*step; }
+
 float cx(const Rect& r) { return r.x+r.w/2; }
 float cy(const Rect& r) { return r.y+r.h/2; }
 
@@ -733,7 +735,7 @@ void hudEditor() {
   c.up(1,tx,ty);
   CHECK(!c.held(Key::Jump));
   const auto after = byId(c,"jump").rect;
-  CHECK(std::abs(cx(after)-tx)<1.f && std::abs(cy(after)-ty)<1.f);
+  CHECK(std::abs(cx(after)-tx)<=c.gridStep()/2+0.01f && std::abs(cy(after)-ty)<=c.gridStep()/2+0.01f);
   CHECK(c.takeHudChanged() && !c.takeHudChanged());
   CHECK(c.hudPlaces().at("jump").placed && !c.hudPlaces().at("jump").hidden);
 
@@ -804,7 +806,7 @@ void stepArrowsInEditor() {
   c.up(1,tx,ty);
   CHECK(!c.held(Key::Up));
   CHECK(c.hudPlaces().at("stepforward").placed);
-  CHECK(std::abs(cx(byId(c,"stepforward").rect)-tx)<1.f && std::abs(cy(byId(c,"stepforward").rect)-ty)<1.f);
+  CHECK(std::abs(cx(byId(c,"stepforward").rect)-tx)<=c.gridStep()/2+0.01f && std::abs(cy(byId(c,"stepforward").rect)-ty)<=c.gridStep()/2+0.01f);
 
   // a hold hides the other one; it is gone from the game, the side steps stay
   hold(c,byId(c,"stepback").rect);
@@ -884,7 +886,7 @@ void hudEditorCollision() {
       }
     }
 
-  // a button in a free place is still dragged exactly where the finger is
+  // A free drop lands at the center of the nearest grid cell.
   Controls c;
   c.configure(2400,1080,Mode::Menu);
   c.resetPointers();
@@ -894,7 +896,13 @@ void hudEditorCollision() {
   c.down(1,cx(r),cy(r),T0);
   c.move(1,1500,300);
   c.up(1,1500,300);
-  CHECK(std::abs(cx(byId(c,"map").rect)-1500)<1.f && std::abs(cy(byId(c,"map").rect)-300)<1.f);
+  const auto placed = byId(c,"map").rect;
+  CHECK(std::abs(cx(placed)-snapped(cx(placed),c.gridStep()))<0.01f);
+  CHECK(std::abs(cy(placed)-snapped(cy(placed),c.gridStep()))<0.01f);
+  tap(c,special(c,Special::HudProfile).rect);
+  CHECK(std::abs(cx(byId(c,"map").rect)-cx(r))<0.01f);
+  tap(c,special(c,Special::HudProfile).rect);
+  CHECK(std::abs(cx(byId(c,"map").rect)-1500)<=c.gridStep()/2+0.01f && std::abs(cy(byId(c,"map").rect)-300)<=c.gridStep()/2+0.01f);
   }
 
 // The language button of the settings: the owner reads the language from its settings at every frame (applyPreferences) and

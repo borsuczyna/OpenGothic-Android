@@ -2214,6 +2214,7 @@ void MainWindow::updateMobileAvailability() {
       const auto ws     = pl->weaponState();
       const bool armed  = ws!=WeaponState::NoWeapon;
       const bool ranged = ws==WeaponState::Bow || ws==WeaponState::CBow;
+      androidControls.combatLayout(armed);
       const bool melee  = armed && !ranged && ws!=WeaponState::Mage;
 
       movement = alive && active;

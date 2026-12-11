@@ -1,4 +1,5 @@
 #include "mobilecontrolsmodel.h"
+#include <limits>
 #include "mobiletexts.h"
 
 #include <algorithm>
@@ -45,45 +46,6 @@ bool hudCollides(const std::vector<Button>& layout, size_t self, float px, float
       return true;
     }
   return false;
-  }
-
-/// Moves the center (px,py) of a dragged button out of the other buttons of the HUD, along the line from their
-/// center, so the button slides around an obstacle instead of sticking to it. It stays on the screen.
-/// false: there is no free place that is near (a corner between the buttons), the caller keeps the old place.
-bool hudResolve(const std::vector<Button>& layout, size_t self, float width, float height, float gap,
-                float& px, float& py) {
-  const float r = layout[self].rect.w/2;
-  auto keep = [&]() {
-    px = std::clamp(px,r,width -r);
-    py = std::clamp(py,r,height-r);
-    };
-  keep();
-  for(int pass=0; pass<16; ++pass) {
-    bool moved = false;
-    for(size_t i=0; i<layout.size(); ++i) {
-      if(i==self || !isHudIcon(layout[i]))
-        continue;
-      const auto& o    = layout[i].rect;
-      const float ox   = o.x+o.w/2;
-      const float oy   = o.y+o.h/2;
-      const float need = r+o.w/2+gap;
-      float       dx   = px-ox;
-      float       dy   = py-oy;
-      float       d    = std::hypot(dx,dy);
-      if(d>=need-0.01f)
-        continue;
-      if(d<0.001f) {
-        dx = 1; dy = 0; d = 1;
-        }
-      px = ox+dx/d*need;
-      py = oy+dy/d*need;
-      keep();
-      moved = true;
-      }
-    if(!moved)
-      return !hudCollides(layout,self,px,py,r,gap);
-    }
-  return !hudCollides(layout,self,px,py,r,gap);
   }
 }
 
@@ -184,6 +146,16 @@ void Controls::playerDead(bool value) {
   cancel();
   dead = value;
   rebuild();
+  }
+
+void Controls::combatLayout(bool armed) {
+  if(combat==armed)
+    return;
+  combat = armed;
+  if(current==Mode::Game && !editing) {
+    cancel();
+    rebuild();
+    }
   }
 
 void Controls::hudPlaces(const std::map<std::string,HudPlace>& next) {
@@ -327,14 +299,14 @@ void Controls::buildSettings(const Anchor& a) {
     "Button size", "3D resolution", "Shadow quality", "SSAO effects",
     "FPS limit", "Joystick deadzone", "Camera sensitivity", "Vibration", "GUI scale",
     "Fast forward", "HP/Mana numbers", "XP counter", "Step buttons", "Auto lock", "Water reflections", "Gamepad movement", "Rain", "Wet ground",
-    "Game in the background"
+    "Game in the background", "Button opacity"
     };
   // Two columns of titled groups on the whole screen (the look of the settings of the port of New Balance): one column of
   // rows shrank with every new setting until they touched
   struct Group { const char* title; int column; std::vector<int> rows; bool hud; };
   std::vector<Group> groups = {
     {"GRAPHICS",  0, {SettingResolution,SettingShadows,SettingEffects,SettingReflections,SettingRain,SettingWetGround,SettingFps}, false},
-    {"INTERFACE", 0, {SettingButtons,SettingGui,SettingHudNumbers,SettingHudXp}, false},
+    {"INTERFACE", 0, {SettingButtons,SettingGui,SettingHudNumbers,SettingHudXp,SettingOpacity}, false},
     {"CONTROLS",  1, {SettingDeadzone,SettingSensitivity,SettingVibration,SettingPadStyle,SettingStrafe,SettingAutoLock,SettingSpeed}, false},
     {"SYSTEM",    1, {SettingBackground}, true}   // the editor of the HUD is the last row
     };
@@ -473,7 +445,7 @@ void Controls::buildGame(const Anchor&) {
   auto icon = [&](const char* id, float x, float y, float d, const char* label, Key key,
                   bool hold=false, int special=0) {
     HudPlace place;
-    const auto it = places.find(id);
+    const auto it = places.find(placeKey(id));
     if(it!=places.end())
       place = it->second;
     const bool hidden = place.hidden && std::string(id)!="menu";
@@ -553,6 +525,7 @@ void Controls::buildHudEditor() {
     b.special = special;
     };
   // in the middle of the screen: the corners are taken by the buttons
+  add2(width/2-75*s,height*0.5f+28*s,Mobile::text(lang,editCombat ? "Combat layout" : "Exploration layout"),Special::HudProfile);
   add2(width/2-160*s,height*0.5f-22*s,"DONE",Special::HudDone);
   add2(width/2+10*s, height*0.5f-22*s,"RESET",Special::HudReset);
   }
@@ -632,7 +605,7 @@ void Controls::down(int id, float x, float y, uint64_t now) {
   Finger f;
   f.startX = f.x = x;
   f.startY = f.y = y;
-  for(size_t i=0; i<layout.size(); ++i) {
+  for(size_t i=layout.size(); i-->0;) {
     if(layout[i].visible && layout[i].enabled && layout[i].rect.contains(x,y)) {
       f.button = int(i);
       break;
@@ -793,9 +766,16 @@ void Controls::activate(Button button) {
     // the settings give the screen to the HUD: the buttons are dragged where they should be
     cancel();
     settingsOpen = false;
+    editCombat   = combat;
     editing      = true;
     rebuild();
     events.push_back({Event::Special,Key::Enter,0,0,uint32_t(button.special)});
+    return;
+    }
+  if(button.special==Special::HudProfile) {
+    cancel();
+    editCombat = !editCombat;
+    rebuild();
     return;
     }
   if(button.special==Special::HudDone) {
@@ -808,7 +788,8 @@ void Controls::activate(Button button) {
     }
   if(button.special==Special::HudReset) {
     cancel();
-    places.clear();
+    for(const char* id:HudIds)
+      places.erase(placeKey(id));
     hudChanged = true;
     rebuild();
     return;
@@ -946,7 +927,7 @@ void Controls::tick(uint64_t now) {
       if(id.empty() || id=="menu")
         continue;
       f.held = true;
-      auto& place = places[id];
+      auto& place = places[placeKey(id)];
       place.hidden = !place.hidden;
       hudChanged = true;
       rebuild();
@@ -1022,7 +1003,7 @@ void Controls::downEditor(int id, float x, float y, uint64_t now) {
   Finger f;
   f.startX = f.x = x;
   f.startY = f.y = y;
-  for(size_t i=0; i<layout.size(); ++i) {
+  for(size_t i=layout.size(); i-->0;) {
     if(!layout[i].visible || !layout[i].rect.contains(x,y))
       continue;
     f.button = int(i);
@@ -1053,17 +1034,30 @@ void Controls::moveEditor(Finger& f, float x, float y) {
   auto&       b  = layout[size_t(f.button)];
   float       cx = x-f.grabX;
   float       cy = y-f.grabY;
-  if(!hudResolve(layout,size_t(f.button),width,height,HudGap*scale,cx,cy))
+  const float step = gridStep();
+  if(step<=0.f)
     return;
-  b.rect.x = cx-b.rect.w/2;
-  b.rect.y = cy-b.rect.h/2;
+  const float r = b.rect.w/2;
+  float best = std::numeric_limits<float>::max();
+  for(float gy=step/2; gy<=height-r; gy+=step) {
+    if(gy<r)
+      continue;
+    for(float gx=step/2; gx<=width-r; gx+=step) {
+      const float dist = (gx-cx)*(gx-cx)+(gy-cy)*(gy-cy);
+      if(gx<r || dist>=best || hudCollides(layout,size_t(f.button),gx,gy,r,HudGap*scale))
+        continue;
+      b.rect.x = gx-r;
+      b.rect.y = gy-r;
+      best = dist;
+      }
+    }
   }
 
 void Controls::upEditor(const Finger& f) {
   if(f.button<0 || size_t(f.button)>=layout.size())
     return;
   const auto& b = layout[size_t(f.button)];
-  auto&       p = places[b.id];
+  auto&       p = places[placeKey(b.id)];
   if(f.moved) {
     p.placed = true;
     p.x      = (b.rect.x+b.rect.w/2)/width;
