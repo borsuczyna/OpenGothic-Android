@@ -330,6 +330,40 @@ if(ANDROID)
     file(APPEND "${CMAKE_BINARY_DIR}/OpenGothic-apk/build.gradle"
       "\n// Gothic II New Balance (CMakeLists.txt, nb-engine)\nandroid.sourceSets.main.jniLibs.srcDirs += ['${NB_JNI}']\n")
   endif()
+
+  # Gothic 3: the Android port of matixds99/Gothic-3-Android (the submodule g3/, branch dev). It is a Tempest engine of its own that
+  # reads the .pak files of Gothic 3, not an OpenGothic: it has its own main() and classes (World, Viewer, ...) that would clash with
+  # ours in one library, so it is built as a project of its own (as New Balance above) and goes into the APK as libgothic3.so
+  # (android/java/.../Gothic3GameActivity.java, a process of its own). It uses our Tempest (lib/Tempest, the same commit that the port
+  # names, already patched by cmake/tempestpatch.cmake), so Tempest is not cloned a second time. Without the submodule
+  # (git submodule update --init g3) the APK has no Gothic 3 and the launcher no card for it.
+  if(NOT TEMPEST_ANDROID_GRADLE_BUILD AND TARGET OpenGothic-apk AND EXISTS "${CMAKE_SOURCE_DIR}/g3/CMakeLists.txt")
+    include(ExternalProject)
+    set(G3_JNI "${CMAKE_BINARY_DIR}/g3-jni")
+    ExternalProject_Add(g3-engine
+      SOURCE_DIR "${CMAKE_SOURCE_DIR}/g3"
+      BINARY_DIR "${CMAKE_BINARY_DIR}/g3"
+      CMAKE_GENERATOR "${CMAKE_GENERATOR}"
+      CMAKE_ARGS
+        "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+        "-DANDROID_ABI=${ANDROID_ABI}"
+        "-DANDROID_PLATFORM=${ANDROID_PLATFORM}"
+        "-DANDROID_STL=c++_static"
+        "-DCMAKE_BUILD_TYPE=Release"
+        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+        "-DGLSLANGVALIDATOR=${GLSLANGVALIDATOR}"
+        "-DG3_TEMPEST_DIR=${CMAKE_SOURCE_DIR}/lib/Tempest"
+        "-DG3_TEMPEST_PATCHED=ON"
+        # only the library: the APK is ours (add_android_apk of the port stops at the options of the link)
+        "-DTEMPEST_ANDROID_GRADLE_BUILD=ON"
+      BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target gothic3
+      INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy <BINARY_DIR>/gothic3/libgothic3.so "${G3_JNI}/${ANDROID_ABI}/libgothic3.so"
+      BUILD_ALWAYS ON
+      USES_TERMINAL_BUILD ON)
+    add_dependencies(OpenGothic-apk g3-engine)
+    file(APPEND "${CMAKE_BINARY_DIR}/OpenGothic-apk/build.gradle"
+      "\n// Gothic 3 (CMakeLists.txt, g3-engine)\nandroid.sourceSets.main.jniLibs.srcDirs += ['${G3_JNI}']\n")
+  endif()
 endif()
 
 # installation
