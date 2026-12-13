@@ -547,7 +547,8 @@ void Controls::buildMenu(const Anchor&) {
     }
   round(fromRight(62), fromTop(36),     50,"SETTINGS",Key::Enter).special = Special::Settings;
   round(fromRight(70), fromBottom(70),  66,"BACK",    Key::Escape);
-  round(fromRight(150),fromBottom(70),  66,"KEYBOARD",Key::Enter).special = Special::Keyboard;
+  if(keyboard)
+    round(fromRight(150),fromBottom(70),  66,"KEYBOARD",Key::Enter).special = Special::Keyboard;
   }
 
 void Controls::buildInventory() {
