@@ -4032,6 +4032,14 @@ bool Npc::isAmbientAnimalState() const {
 void Npc::tickRoutine() {
   tickLooseWeapon();
 
+  // A camera sequence can teleport a seated actor and queue the next action
+  // several frames later. Do not send the actor back to the seat in that gap.
+  if(displacedFromMob) {
+    if((owner.currentCs()!=nullptr || owner.script().dmaInCamera()) && isInRoutine(aiState.funcIni))
+      return;
+    displacedFromMob = false;
+    }
+
   if(!aiState.funcIni.isValid() && !isPlayer()) {
     auto r = currentRoutine();
     if(r.callback.isValid()) {
@@ -5643,6 +5651,14 @@ bool Npc::setInteraction(Interactive *id, bool quick) {
     }
 
   return false;
+  }
+
+void Npc::detachForScriptTeleport() {
+  if(currentInteract!=nullptr && setInteraction(nullptr,true)) {
+    displacedFromMob = true;
+    setAnim(Anim::Idle);
+    }
+  clearGoTo();
   }
 
 void Npc::quitInteraction() {

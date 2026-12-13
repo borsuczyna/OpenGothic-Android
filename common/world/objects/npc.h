@@ -510,6 +510,7 @@ class Npc final {
     void      attachToPoint(const WayPoint* p);
     GoToHint  moveHint() const { return go2.flag; }
     void      clearGoTo();
+    void      detachForScriptTeleport();
     void      stopWalking();
 
     bool      canSeeNpc(const Npc& oth, bool freeLos) const;
@@ -759,6 +760,7 @@ class Npc final {
     uint32_t                       aiWatchSync = 0;
     uint64_t                       aiWatchTime = 0;
     Tempest::Vec3                  jumpFrom = {};
+    bool                           displacedFromMob = false;
     uint64_t                       jumpUntil = 0;     // the jump of a cutscene lasts until then (ms of the world)     // where a jump of a cutscene started (AI_ForceFall)
     uint64_t                       goStuckTime=0;     // how long a walking character has not moved (the scenes of the mods)
     Tempest::Vec3                  goStuckPos = {};
