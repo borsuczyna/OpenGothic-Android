@@ -443,6 +443,8 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
 void Npc::postValidate() {
   if(currentInteract!=nullptr && !currentInteract->isAttached(*this))
     currentInteract = nullptr;
+  if(visual.pose().isInAnim("S_LEAN"))
+    alignLeanPosition();
   }
 
 void Npc::saveAiState(Serialize& fout) const {
@@ -539,7 +541,7 @@ bool Npc::performOutput(const AiQueue::AiAction &act) {
     return false;
   if(act.act==AI_Output && act.s0.empty())
     return true; // no text, no sound: only the place in the order of the lines (TRIA_Start of LeGo)
-  if(aiPolicy>=NpcProcessPolicy::AiFar)
+  if(aiPolicy>=NpcProcessPolicy::AiFar && outputPipe==owner.script().openAiOuput())
     return true; // don't waste CPU on far-away svm-talks
   //if(act.act!=AI_OutputSvmOverlay && bodyStateMasked()!=BS_STAND)
   //  return false;
@@ -1238,7 +1240,30 @@ void Npc::setScale(float x, float y, float z) {
   }
 
 const Animation::Sequence* Npc::playAnimByName(std::string_view name, BodyState bs) {
-  return visual.startAnimAndGet(*this,name,calcAniComb(),bs);
+  auto seq = visual.startAnimAndGet(*this,name,calcAniComb(),bs);
+  if(seq!=nullptr && (name=="T_STAND_2_LEAN" || name=="S_LEAN"))
+    alignLeanPosition();
+  return seq;
+  }
+
+void Npc::alignLeanPosition() {
+  if(!currentFp || !currentFp->isFreePoint() || !currentFp->checkName("LEAN") || currentInteract)
+    return;
+  const auto prev = position();
+  auto p = currentFp->position();
+  const auto floor = owner.physic()->ray(p+Vec3(0,20,0),p-Vec3(0,150,0));
+  if(!floor.hasCol || (p-prev).quadLength()>300.f*300.f)
+    return;
+  p.y = floor.v.y;
+  // The animation faces away from the support. Try the authored point first.
+  for(int step=0;step<=5;++step) {
+    setPosition(p + currentFp->direction()*float(step*8));
+    if(!hasCollision()) {
+      updateTransform();
+      return;
+      }
+    }
+  setPosition(prev);
   }
 
 static std::string upperName(std::string_view name) {
@@ -3205,6 +3230,11 @@ void Npc::tick(uint64_t dt) {
               hnpc->attribute[ATR_REGENERATEMANA],dt);
     }
 
+  if(!isDown()) {
+    implLookAtNpc(dt);
+    implLookAtWp(dt);
+    }
+
   if(waitTime>=owner.tickCount() || aniWaitTime>=owner.tickCount() || outWaitTime>owner.tickCount()) {
     if(!isPlayer() && go2.flag!=GT_Flee && faiWaitTime<owner.tickCount() && currentTarget!=nullptr) {
       implTurnToFai(*currentTarget,dt);
@@ -3214,9 +3244,6 @@ void Npc::tick(uint64_t dt) {
     }
 
   if(!isDown()) {
-    implLookAtNpc(dt);
-    implLookAtWp(dt);
-
     if(implAttack(dt))
       return;
 
@@ -3283,10 +3310,11 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         queue.pushFront(std::move(act));
         break;
         }
-      // Not looking quite correct in dialogs, when npc turns around
-      // Example: Esteban dialog
-      // currentLookAt    = nullptr;
-      // currentLookAtNpc = nullptr;
+      if(act.target!=nullptr && (currentLookAt || (currentLookAtNpc && currentLookAtNpc!=act.target))) {
+        currentLookAt = nullptr;
+        currentLookAtNpc = nullptr;
+        visual.setHeadRotation(0,0);
+        }
       break;
       }
     case AI_WhirlToNpc: {
@@ -3336,6 +3364,17 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
           attachToPoint(wpoint);
           } else
         if(owner.script().hasDma() && !MoveAlgo::isClose(*this,*act.point)) {
+          // A routine can move an off-screen character between disconnected
+          // parts of the waynet (Fabio from the ship to the cave).
+          if(aiPolicy==NpcProcessPolicy::AiFar2 && currentRoutine().point==act.point &&
+             isInRoutine(aiState.funcIni) && !isDown() && !isTalk()) {
+            clearGoTo();
+            setPosition(act.point->groundPos);
+            setDirection(act.point->direction());
+            attachToPoint(act.point);
+            updateTransform();
+            break;
+            }
           // the way net has no path (the points of a scene on a ship are not connected): the scene of a mod still needs the character
           // at the point, so he walks to it straight
           Log::d("[",displayName().data(),"] AI_GotoWP: no path to '",act.point->name,"', goes straight");
@@ -3397,10 +3436,15 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       if(act.s0.find("T_PET")==0 || act.s0.find("CALL ")==0 || act.s0=="T_NO")
         Log::d("AI_PlayAni: ", act.s0, " (", isPlayer() ? "player" : "npc", ")");
       owner.script().eventPlayAni(*this, act.s0);
+      const bool sceneJump = act.s0.compare(0,14,"T_CUTSCENEJUMP")==0 && owner.script().hasDma();
+      if(sceneJump && currentInteract && !setInteraction(nullptr,true)) {
+        queue.pushFront(std::move(act));
+        break;
+        }
       if(auto sq = playAnimByName(act.s0,BS_NONE)) {
         implAniWait(uint64_t(sq->totalTime()));
         implFaiWait(uint64_t(sq->totalTime()));
-        if(owner.script().hasDma() && act.s0.size()>=17 && std::strncmp(act.s0.c_str(),"T_CUTSCENEJUMP",14)==0) {
+        if(sceneJump) {
           Log::i("[",displayName().data(),"] plays ",act.s0," (",sq->totalTime()," ms) at ",position().x," ",position().y," ",position().z);
           jumpFrom  = position();
           jumpUntil = owner.tickCount() + uint64_t(sq->totalTime()) + 2000;
@@ -3755,6 +3799,11 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       }
       break;
     case AI_StopProcessInfo:
+      if(currentOther && currentOther!=this && currentOther->outputPipe==outputPipe &&
+         outputPipe!=owner.script().openAiOuput() && currentOther->aiOutputOrderId()<act.i0) {
+        queue.pushFront(std::move(act));
+        break;
+        }
       if(outputPipe->close()) {
         outputPipe = owner.script().openAiOuput();
         if(currentOther!=nullptr)
@@ -5312,6 +5361,10 @@ bool Npc::tickCast(uint64_t dt) {
     case SpellCode::SPL_DONTINVEST:
     case SpellCode::SPL_SENDCAST:
     case SpellCode::SPL_SENDSTOP: {
+      if(code==SPL_SENDSTOP && owner.version().game==2) {
+        castLevel = CS_Finalize;
+        return true;
+        }
       if(code==SPL_DONTINVEST && isPlayer())
         return true;
       endCastSpell();

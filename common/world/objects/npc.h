@@ -481,6 +481,7 @@ class Npc final {
     bool      whirlTo(float dx, float dz, float step, uint64_t dt);
     bool      isRotationAllowed() const;
     auto      playAnimByName(std::string_view name, BodyState bs) -> const Animation::Sequence*;
+    void      alignLeanPosition();
 
     /// Mdl_ApplyRandomAni / Mdl_ApplyRandomAniFreq: while the animation `base` plays, one of its random animations
     /// is started from time to time (the average distance is `seconds`); they have to lead back to `base`.

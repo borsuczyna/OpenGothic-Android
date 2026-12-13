@@ -152,6 +152,8 @@ void DialogMenu::tick(uint64_t dt) {
       }
     }
 
+  if(current.time>0 && current.time<=dt && !currentSnd.isEmpty() && !currentSnd.isFinished())
+    current.time = dt+1;
   if(current.time<=dt){
     current.time = 0;
     if(dlgTrade && !haveToWaitOutput()) {
