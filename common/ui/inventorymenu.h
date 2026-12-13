@@ -74,6 +74,7 @@ class InventoryMenu : public Tempest::Widget {
 #endif
     int   category() const;
     bool  hasSelectedItem();
+    bool  canAssignHotbar();
     /// for the checks of the mods console (debug.uiInventory): the state, the category and the items of both lists (JSON)
     std::string debugState() const;
     void  mobileScroll(float dy);

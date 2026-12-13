@@ -450,6 +450,8 @@ class Npc final {
     bool      columnBlocked(const Tempest::Vec3& at, float from, float to, bool objectsOnly) const;
     void      onWldItemRemoved(const Item& itm);
     void      delItem    (size_t id, uint32_t amount);
+    uint8_t   quickSlotFor(size_t item) const;
+    Item*     quickConsumable(uint8_t slot);
     void      useItem    (size_t item);
     void      useItem    (size_t item, uint8_t slotHint, bool force);
     void      equipItem  (size_t item);
@@ -730,6 +732,7 @@ class Npc final {
 
     // inventory
     Inventory                      invent;
+    uint32_t                       quickItems[8] = {}; // item symbol + 1; zero is unbound
     bool                           invTorch = false;
 
     // last hit

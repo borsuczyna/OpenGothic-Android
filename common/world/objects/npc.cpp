@@ -266,6 +266,10 @@ void Npc::save(Serialize &fout, size_t id, std::string_view directory) {
   fout.setEntry("worlds/",fout.worldName(),directory,id,"/inventory");
   if(!invent.isEmpty() || id==size_t(-1))
     invent.save(fout);
+  if(std::any_of(std::begin(quickItems),std::end(quickItems),[](uint32_t item){ return item!=0; })) {
+    fout.setEntry("worlds/",fout.worldName(),directory,id,"/quick-items");
+    fout.write(quickItems);
+    }
   if(!walkStopChasmEnabled) {
     fout.setEntry("worlds/",fout.worldName(),directory,id,"/compat-movement");
     fout.write(uint8_t(1),walkStopChasmEnabled);
@@ -369,6 +373,10 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
 
   if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/inventory"))
     invent.load(fin,*this);
+
+  std::fill(std::begin(quickItems),std::end(quickItems),0u);
+  if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/quick-items"))
+    fin.read(quickItems);
 
   walkStopChasmEnabled = true;
   if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/compat-movement")) {
@@ -4938,7 +4946,39 @@ void Npc::useItem(size_t item) {
   }
 
 void Npc::useItem(size_t item, uint8_t slotHint, bool force) {
+  if(slotHint>=3 && slotHint<=10) {
+    auto* it = invent.getItem(item);
+    if(it!=nullptr && (it->mainFlag()&(ITM_CAT_FOOD|ITM_CAT_POTION))) {
+      const auto binding = uint32_t(item)+1;
+      const bool remove = quickItems[slotHint-3]==binding;
+      for(auto& id:quickItems)
+        if(id==binding)
+          id = 0;
+      if(!remove)
+        quickItems[slotHint-3] = binding;
+      return;
+      }
+    }
   invent.use(item,*this,slotHint,force);
+  if(slotHint>=3 && slotHint<=10) {
+    auto spell = invent.currentSpell(uint8_t(slotHint-3));
+    if(spell!=nullptr && spell->clsId()==item)
+      quickItems[slotHint-3] = 0;
+    }
+  }
+
+uint8_t Npc::quickSlotFor(size_t item) const {
+  for(uint8_t i=0;i<8;++i)
+    if(quickItems[i]!=0 && quickItems[i]-1==item)
+      return uint8_t(i+3);
+  return Item::NSLOT;
+  }
+
+Item* Npc::quickConsumable(uint8_t slot) {
+  if(slot<3 || slot>10 || quickItems[slot-3]==0)
+    return nullptr;
+  auto it = invent.getItem(quickItems[slot-3]-1);
+  return it!=nullptr && (it->mainFlag()&(ITM_CAT_FOOD|ITM_CAT_POTION)) ? it : nullptr;
   }
 
 void Npc::equipItem(size_t item) {

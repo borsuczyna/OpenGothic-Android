@@ -842,10 +842,13 @@ void InventoryMenu::drawSlot(Painter &p, DrawPass pass, const Inventory::Iterato
                    vint);
       }
 
-    if(it.slot()!=Item::NSLOT) {
+    auto number = it.slot();
+    if(player!=nullptr && page.is(&player->inventory()) && number==Item::NSLOT)
+      number = player->quickSlotFor(it->clsId());
+    if(number!=Item::NSLOT) {
       fnt = Resources::font(Resources::FontType::Red, scale);
 
-      string_frm vint(int(it.slot()));
+      string_frm vint(int(number%10));
       auto sz = fnt.textSize(vint);
       fnt.drawText(p,x+10,
                    y+slotSize().h/2+sz.h/2,
@@ -1264,6 +1267,13 @@ void InventoryMenu::mobileScroll(float dy) {
     moveUp();
   adjustScroll();
   update();
+  }
+
+bool InventoryMenu::canAssignHotbar() {
+  if(state!=State::Equip || !hasSelectedItem())
+    return false;
+  auto it = activePage().get(activePageSel().sel);
+  return it.isValid() && ((it->mainFlag()&(ITM_CAT_FOOD|ITM_CAT_POTION)) || it->isSpellOrRune());
   }
 
 bool InventoryMenu::hasSelectedItem() {
