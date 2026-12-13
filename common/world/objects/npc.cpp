@@ -1788,7 +1788,7 @@ bool Npc::implPointAt(const Tempest::Vec3& to) {
 bool Npc::implLookAtWp(uint64_t dt) {
   if(currentLookAt==nullptr)
     return false;
-  auto dvec = currentLookAt->position();
+  auto dvec = currentLookAt->position()-mapHeadBone();
   return implLookAt(dvec.x,dvec.y,dvec.z,dt);
   }
 
@@ -5173,7 +5173,7 @@ Npc::BeginCastResult Npc::beginCastSpell() {
     return BeginCastResult::BC_No;
 
   auto bs = bodyStateMasked();
-  if(bs!=BS_STAND)
+  if(bs!=BS_STAND && !(owner.version().game==2 && bs==BS_SNEAK))
     return BeginCastResult::BC_No;
 
   auto active=invent.activeWeapon();
@@ -5673,7 +5673,12 @@ void Npc::excRoutine(size_t callback) {
     clearGoTo();
     clearState(false);
     }
-  // aiState.eTime = gtime();
+  // Archolos reads C_NPC.WP immediately after changing the routine (Rolf's cliff scene).
+  if(!isPlayer() && owner.script().hasDma()) {
+    auto wp = currentRoutine().wayPointName();
+    if(!wp.empty())
+      hnpc->wp = wp;
+    }
   }
 
 void Npc::multSpeed(float s) {
