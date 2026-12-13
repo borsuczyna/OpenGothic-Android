@@ -5638,8 +5638,13 @@ bool Npc::perceptionProcess(Npc &pl) {
 
 bool Npc::perceptionProcess(Npc &pl, Npc* victim, float quadDist, PercType perc) {
   if(!aiState.started && aiState.funcIni.isValid()) {
-    // avoid ugly soft-lock (ZS_MM_Attack <-> B_MM_AssessWarn) for the orks near ramp
-    return false;
+    // Avoid ugly soft-lock (ZS_MM_Attack <-> B_MM_AssessWarn) for the orks near ramp.
+    // Only block perception for the specific states involved in the soft-lock,
+    // not for routine states or other states. This fixes monsters freezing after
+    // combat ends and not re-engaging when the player approaches again.
+    if(strcmp(aiState.hint, "ZS_MM_Attack") == 0 || strcmp(aiState.hint, "B_MM_AssessWarn") == 0) {
+      return false;
+    }
     }
 
   float r = float(world().script().percRanges().at(perc, hnpc->senses_range));
