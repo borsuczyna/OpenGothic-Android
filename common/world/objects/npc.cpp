@@ -1249,7 +1249,7 @@ void Npc::setScale(float x, float y, float z) {
 
 const Animation::Sequence* Npc::playAnimByName(std::string_view name, BodyState bs) {
   auto seq = visual.startAnimAndGet(*this,name,calcAniComb(),bs);
-  if(seq!=nullptr && (name=="T_STAND_2_LEAN" || name=="S_LEAN"))
+  if(seq!=nullptr && seq->name=="S_LEAN")
     alignLeanPosition();
   return seq;
   }
@@ -1258,14 +1258,48 @@ void Npc::alignLeanPosition() {
   if(!currentFp || !currentFp->isFreePoint() || !currentFp->checkName("LEAN") || currentInteract)
     return;
   const auto prev = position();
-  auto p = currentFp->position();
-  const auto floor = owner.physic()->ray(p+Vec3(0,20,0),p-Vec3(0,150,0));
-  if(!floor.hasCol || (p-prev).quadLength()>300.f*300.f)
+  const auto point = currentFp->position();
+  if((point-prev).quadLength()>300.f*300.f)
     return;
-  p.y = floor.v.y;
-  // The animation faces away from the support. Try the authored point first.
-  for(int step=0;step<=5;++step) {
-    setPosition(p + currentFp->direction()*float(step*8));
+
+  auto dir = currentFp->direction();
+  dir.y = 0;
+  if(dir.quadLength()<0.0001f)
+    return;
+  dir = Vec3::normalize(dir);
+  const Vec3 side(-dir.z,0,dir.x);
+  const auto world = owner.physic();
+  const auto base = world->ray(point+Vec3(0,20,0),point-Vec3(0,150,0));
+  if(!base.hasCol)
+    return;
+
+  // Desired distance from the actor origin to the supporting wall (cm at normal scale).
+  // Probe from the room towards the wall so even an embedded marker can be corrected.
+  constexpr float leanWallDistanceCm = 26.f;
+  const float back = leanWallDistanceCm*sz[2];
+  // Allow a short move behind the free point when the wall is recessed.
+  const float reachBehind = 24.f*sz[2];
+  float offset = -reachBehind;
+  bool foundWall = false;
+  for(float height : {90.f,145.f}) {
+    for(float lateral : {-20.f,0.f,20.f}) {
+      const auto probe = base.v + Vec3(0,height*sz[1],0) + side*(lateral*sz[0]);
+      const auto wall  = world->ray(probe+dir*60.f,probe-dir*(back+reachBehind));
+      if(wall.hasCol) {
+        foundWall = true;
+        offset = std::max(offset,Vec3::dotProduct(wall.v-probe,dir)+back);
+        }
+      }
+    }
+
+  if(!foundWall)
+    offset = 0.f;
+  for(int step=0;step<=40;step+=2) {
+    const auto p = base.v + dir*(offset+float(step));
+    const auto floor = world->ray(p+Vec3(0,20,0),p-Vec3(0,20,0));
+    if(!floor.hasCol)
+      continue;
+    setPosition(floor.v);
     if(!hasCollision()) {
       updateTransform();
       return;
@@ -3151,7 +3185,12 @@ void Npc::tickPuppet(uint64_t dt) {
 void Npc::tickAnimationTags() {
   Animation::EvCount ev;
   const bool hasEvents = visual.processEvents(owner,lastEventTime,ev);
+  // T_STAND_2_LEAN moves the actor backwards. Align when its automatic
+  // successor starts, after the transition has finished moving the root.
+  const bool enteringLean = currentFp && visual.pose().isInAnim("T_STAND_2_LEAN");
   visual.processLayers(owner);
+  if(enteringLean && visual.pose().isInAnim("S_LEAN"))
+    alignLeanPosition();
   visual.setNpcEffect(owner,*this,hnpc->effect,hnpc->flags);
   if(!hasEvents)
     return;
