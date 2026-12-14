@@ -152,9 +152,14 @@ void DialogMenu::tick(uint64_t dt) {
       }
     }
 
+  if(current.time>0 && current.time<=dt && !currentSnd.isEmpty() && !currentSnd.isFinished())
+    current.time = dt+1;
   if(current.time<=dt){
     current.time = 0;
-    if(dlgTrade && !haveToWaitOutput()) {
+    if(state==State::AwaitScriptCalls) {
+      onDoneText();
+      }
+    else if(dlgTrade && !haveToWaitOutput()) {
       startTrade();
       }
     else if(choice.size()==0 && state!=State::Idle && !haveToWaitOutput() && !haveToWaitQueues()) {
@@ -472,9 +477,20 @@ void DialogMenu::onDoneText() {
   for(auto guest : guests)
     closing = closing || guest->hasPendingDialogClose();
   if(closing) {
+    state = State::Active;
     choice.clear();
     return;
     }
+  // LeGo AI_Function can queue more dialogue actions, including a close.
+  // Evaluate the next info only after those callbacks have run.
+  if(pl->world().script().hasDma() &&
+     (pl->hasPendingDialogCall() || other->hasPendingDialogCall() ||
+      std::any_of(guests.begin(),guests.end(),[](Npc* g){ return g->hasPendingDialogCall(); }))) {
+    state = State::AwaitScriptCalls;
+    choice.clear();
+    return;
+    }
+  state = State::Active;
   choice = Gothic::inst().updateDialog(selected,*pl,*other);
   dlgSel = 0;
 #ifdef OPENGOTHIC_TOUCH_UI

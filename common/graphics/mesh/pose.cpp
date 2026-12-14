@@ -184,6 +184,7 @@ void Pose::load(Serialize &fin, const AnimationSolver& solver) {
   modelClock.clear();
   lay           = std::move(layers);
   lastUpdate    = lastUpdateLd;
+  lastEffects   = lastUpdateLd;
   combo         = comboLd;
   rotation      = rotationLd;
   itemUseSt     = itemUseStLd;
@@ -725,22 +726,17 @@ bool Pose::hasLayerEvents(const Pose::Layer& l) {
       l.seq->data->gfx.size()>0;
   }
 
-void Pose::processSfx(Npc &npc, uint64_t tickCount) {
-  tickCount = modelTime(tickCount);
-  for(auto& i:lay)
-    i.seq->processSfx(lastUpdate,i.sAnim,tickCount,&npc,nullptr);
-  }
-
-void Pose::processSfx(Interactive& mob, uint64_t tickCount) {
-  tickCount = modelTime(tickCount);
-  for(auto& i:lay)
-    i.seq->processSfx(lastUpdate,i.sAnim,tickCount,nullptr,&mob);
-  }
-
-void Pose::processPfx(MdlVisual& visual, World& world, uint64_t tickCount) {
-  tickCount = modelTime(tickCount);
-  for(auto& i:lay)
-    i.seq->processPfx(lastUpdate,i.sAnim,tickCount,visual,world);
+void Pose::processEffects(Npc* npc, Interactive* mob, MdlVisual& visual, World& world,
+                          uint64_t tickCount, bool sound, bool particles) {
+  const uint64_t now = modelTime(tickCount);
+  // Off-screen skeletons may skip bone updates while their sound is still audible.
+  for(const auto& layer:lay) {
+    if(sound && (npc || mob))
+      layer.seq->processSfx(lastEffects,layer.sAnim,now,npc,mob);
+    if(particles)
+      layer.seq->processPfx(lastEffects,layer.sAnim,now,visual,world);
+    }
+  lastEffects = now;
   }
 
 bool Pose::processEvents(uint64_t &barrier, uint64_t now, Animation::EvCount &ev) const {

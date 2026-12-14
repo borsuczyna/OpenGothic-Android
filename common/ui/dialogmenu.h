@@ -114,7 +114,8 @@ class DialogMenu : public Tempest::Widget {
     enum class State : uint8_t {
       Idle    =0,
       PreStart=1,
-      Active  =2
+      Active  =2,
+      AwaitScriptCalls
       };
 
     struct Entry {

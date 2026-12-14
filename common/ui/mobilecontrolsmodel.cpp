@@ -547,7 +547,8 @@ void Controls::buildMenu(const Anchor&) {
     }
   round(fromRight(62), fromTop(36),     50,"SETTINGS",Key::Enter).special = Special::Settings;
   round(fromRight(70), fromBottom(70),  66,"BACK",    Key::Escape);
-  round(fromRight(150),fromBottom(70),  66,"KEYBOARD",Key::Enter).special = Special::Keyboard;
+  if(keyboard)
+    round(fromRight(150),fromBottom(70),  66,"KEYBOARD",Key::Enter).special = Special::Keyboard;
   }
 
 void Controls::buildInventory() {
@@ -564,6 +565,13 @@ void Controls::buildInventory() {
   static const char* categories[CategoryCount] = {
     "ALL", "WEAPONS", "ARMOR", "JEWELRY", "MAGIC", "FOOD", "POTIONS", "DOCUMENTS", "OTHER"
     };
+  if(!twoLists) {
+    constexpr const char* labels[] = {"3","4","5","6","7","8","9","0"};
+    const float cell = std::min(l.info.w/8.f,l.side);
+    for(int i=0;i<8;++i)
+      tile({l.info.x+cell*float(i),l.info.y+l.info.h+0.02f*height,cell*0.94f,cell*0.8f},
+           labels[i],Key(int(Key::Three)+i));
+    }
   tile(l.close,"CLOSE",Key::Escape);
   for(int i=0; i<CategoryCount; ++i)
     tile(l.tab[i],categories[i],Key::Enter,Special::FirstCategory+i);

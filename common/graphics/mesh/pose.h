@@ -76,9 +76,7 @@ class Pose final {
     bool               processEvents(uint64_t& barrier, uint64_t now, Animation::EvCount &ev) const;
 
     Tempest::Vec3      animMoveSpeed(uint64_t tickCount, uint64_t dt) const;
-    void               processSfx(Npc &npc, uint64_t tickCount);
-    void               processSfx(Interactive& mob, uint64_t tickCount);
-    void               processPfx(MdlVisual& visual, World& world, uint64_t tickCount);
+    void               processEffects(Npc* npc, Interactive* mob, MdlVisual& visual, World& world, uint64_t tickCount, bool sound, bool particles);
     bool               isDefParWindow(uint64_t tickCount) const;
     bool               isDefWindow(uint64_t tickCount) const;
     bool               isDefence(uint64_t tickCount) const;
@@ -179,6 +177,7 @@ class Pose final {
     float                           trY=0;
     Flags                           flag=NoFlags;
     uint64_t                        lastUpdate=0;
+    uint64_t                        lastEffects=0;
     ComboState                      combo;
     bool                            needToUpdate = true;
     uint8_t                         hasEvents = 0;

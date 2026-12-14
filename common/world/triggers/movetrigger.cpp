@@ -8,6 +8,10 @@
 
 using namespace Tempest;
 
+// zCMover.moveSpeed of a turn on the spot under this value is not taken as turns per second, see scaleRotSpeed
+static const float lowRotSpeed   = 0.006f;
+static const float boatRotFactor = 7.f;
+
 MoveTrigger::MoveTrigger(Vob* parent, World& world, const zenkit::VMover& mover, Flags flags)
   :AbstractTrigger(parent,world,mover,flags) {
   moverKeyFrames  = mover.keyframes;
@@ -28,6 +32,11 @@ MoveTrigger::MoveTrigger(Vob* parent, World& world, const zenkit::VMover& mover,
   meshVisual = visType==zenkit::VisualType::MESH || visType==zenkit::VisualType::MULTI_RESOLUTION_MESH ||
                visType==zenkit::VisualType::MODEL || visType==zenkit::VisualType::MORPH_MESH;
   pfxVisual  = visType==zenkit::VisualType::PARTICLE_EFFECT;
+  // zCVob.showVisual: the original does not draw a mover with it off. Drawn here, it stayed in the place of the closed door
+  // without a collision (CoM: SQ313_BROKENDOOR_01/02/03); a script shows it later (CHANGEVOBCOLLISION)
+  hidden     = meshVisual && !mover.show_visual;
+  if(hidden)
+    Log::i("mover \"",mover.vob_name,"\": showVisual=0, not drawn");
   if(meshVisual && (mover.cd_dynamic || mover.cd_static)) {
     if(auto mesh = Resources::loadMesh(mover.visual->name))
       physic = PhysicMesh(*mesh,*world.physic(),true);
@@ -35,7 +44,9 @@ MoveTrigger::MoveTrigger(Vob* parent, World& world, const zenkit::VMover& mover,
 
   const float speed = mover.speed;
   keyframes.resize(moverKeyFrames.size());
-  for(size_t i=0; i<moverKeyFrames.size(); ++i) {
+
+  // the way (cm) and the turn (degrees) from the keyframe to the next one
+  const auto keyStep = [this](size_t i, float& len, float& angle) {
     auto& f0 = moverKeyFrames[i];
     auto& f1 = moverKeyFrames[(i+1)%moverKeyFrames.size()];
     auto  dx = (f1.position.x-f0.position.x);
@@ -43,8 +54,24 @@ MoveTrigger::MoveTrigger(Vob* parent, World& world, const zenkit::VMover& mover,
     auto  dz = (f1.position.z-f0.position.z);
 
     float theta = 2.f*std::pow(f1.rotation.x*f0.rotation.x + f1.rotation.y*f0.rotation.y + f1.rotation.z*f0.rotation.z + f1.rotation.w*f0.rotation.w, 2.f) - 1.f;
-    float angle = float(std::acos(std::clamp(theta, -1.f, 1.f))*180.0/M_PI);
-    float len   = Vec3(dx,dy,dz).length();
+    angle = float(std::acos(std::clamp(theta, -1.f, 1.f))*180.0/M_PI);
+    len   = Vec3(dx,dy,dz).length();
+    };
+
+  float maxLen = 0, maxAngle = 0;
+  for(size_t i=0; i<moverKeyFrames.size(); ++i) {
+    float len = 0, angle = 0;
+    keyStep(i,len,angle);
+    maxLen   = std::max(maxLen,len);
+    maxAngle = std::max(maxAngle,angle);
+    }
+  // A slow loop of small turns almost on the spot is a sway, as of a boat on the water. With the factor of the other slow
+  // rotations (300) it shook: 3 degrees in 55 ms at speed 0.0005 (CoM: a boat in the harbor)
+  const bool sway = behavior==zenkit::MoverBehavior::LOOP && speed>0 && speed<lowRotSpeed && maxLen<=50.f && maxAngle<=30.f;
+
+  for(size_t i=0; i<moverKeyFrames.size(); ++i) {
+    float len = 0, angle = 0;
+    keyStep(i,len,angle);
 
     if(speed>0) {
       /*
@@ -55,12 +82,18 @@ MoveTrigger::MoveTrigger(Vob* parent, World& world, const zenkit::VMover& mover,
       static const float rotationThreshold = 0.01f;
 
       uint64_t ticks = 0;
+      if(sway)
+        ticks = uint64_t(std::max(len/speed, (angle/360.f) * 1000.f/(boatRotFactor*speed))); else
       if(len>rotationThreshold)
         ticks = uint64_t(len/speed); else
         ticks = uint64_t((angle/360.f) * 1000.f/scaleRotSpeed(speed));
       keyframes[i].ticks = std::max<uint64_t>(1,ticks);
       }
     }
+
+  if(behavior==zenkit::MoverBehavior::LOOP && !keyframes.empty())
+    Log::i("mover \"",mover.vob_name,"\" (",visualName,"): loop, speed ",speed,", steps up to ",maxAngle," deg and ",maxLen,
+           " cm, ",int(keyframes[0].ticks)," ms",sway ? ", sway" : "");
 
   auto tr = transform();
   if(frame<moverKeyFrames.size())
@@ -116,11 +149,9 @@ float MoveTrigger::scaleRotSpeed(float speed) const {
 
   // Use a general scaling factor and specialize for boats only where low speed is intended.
   const float sFactor     = 300;
-  const float sFactorBoat = 7;
-  const float lowSpeed    = 0.006f;
   if(world.name()=="newworld.zen" && vobName.starts_with("NW_HARBOUR_BOAT_"))
-    return sFactorBoat*speed;
-  if(speed<lowSpeed)
+    return boatRotFactor*speed;
+  if(speed<lowRotSpeed)
     return sFactor*speed;
   return speed;
   }

@@ -320,6 +320,9 @@ bool Animation::Sequence::extractFrames(uint64_t& frameA,uint64_t& frameB,bool& 
   if(numFrames==0)
     return false;
 
+  if(now<=sTime || now<=barrier)
+    return false;
+  barrier = std::max(barrier,sTime);
   float fpsRate = d.fpsRate;
   frameA  = uint64_t(float(barrier-sTime)*fpsRate/1000.f);
   frameB  = uint64_t(float(now    -sTime)*fpsRate/1000.f);
@@ -356,7 +359,7 @@ void Animation::Sequence::processSfx(uint64_t barrier, uint64_t sTime, uint64_t 
   auto& d = *data;
   for(auto& i:d.sfx) {
     uint64_t fr = frameClamp(i.frame,d.firstFrame,d.numFrames,d.lastFrame);
-    if(((frameA<=fr && fr<frameB) ^ invert) || i.frame==int32_t(d.lastFrame)) {
+    if((frameA<=fr && fr<frameB) ^ invert) {
       if(npc!=nullptr)
         npc->emitSoundEffect(i.name,i.range,i.empty_slot);
       if(mob!=nullptr)

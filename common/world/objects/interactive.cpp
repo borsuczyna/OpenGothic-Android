@@ -475,10 +475,13 @@ Tempest::Vec3 Interactive::displayPosition() const {
   }
 
 std::string_view Interactive::displayName() const {
-  if(focName.empty())
-    return "";
-
   string_frm strId(focName);
+  if(focName.empty()) {
+    // The SQ221 repair points have no focus name in the world archive.
+    if(onStateFunc!="BRIDGEREPAIR")
+      return "";
+    strId = string_frm("ITEMNAME_ITMIS_SQ206_WOOD");
+    }
   if(world.script().findSymbolIndex(strId)==size_t(-1))
     strId = string_frm("MOBNAME_",strId);
 
@@ -618,6 +621,8 @@ bool Interactive::canSeeNpc(const Npc& npc, bool freeLos) const {
     auto pos = nodePosition(&npc,i);
     if(npc.canRayHitPoint(pos,freeLos))
       return true;
+    if(onStateFunc=="BRIDGEREPAIR" && i.isAttachPoint() && npc.canRayHitPoint(pos+Tempest::Vec3(0,80,0),freeLos))
+      return true;
     }
 
   // graves
@@ -746,7 +751,8 @@ bool Interactive::checkUseConditions(Npc& npc) {
 
     if(!useWithItem.empty()) {
       size_t it = sc.findSymbolIndex(useWithItem);
-      if(it!=size_t(-1) && npc.itemCount(it)==0) {
+      const auto& torch = npc.torchItem();
+      if(it!=size_t(-1) && npc.itemCount(it)==0 && !(torch && torch->symbol_index()==it)) {
         sc.printMobMissingItem(npc);
         return false;
         }
@@ -885,7 +891,7 @@ bool Interactive::attach(Npc &npc) {
 
 bool Interactive::detach(Npc &npc, bool quick) {
   for(auto& i:attPos) {
-    if(i.user==&npc && i.attachMode) {
+    if(i.user==&npc && (i.attachMode || quick)) {
       if(quick || canQuitAtState(*i.user,state)) {
         if(!quick) {
           auto sq = npc.setAnimAngGet(Npc::Anim::InteractToStand);

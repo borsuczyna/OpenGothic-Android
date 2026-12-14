@@ -27,6 +27,8 @@ struct Cached {
   bool                            valid = false;
   };
 
+std::map<std::string,Cached> cache;
+
 /// "save_slot_" or "thechroniclesofmyrtana_save_slot_": the name of the file of the quick save without the number
 std::string filePrefix() {
   std::string name = Gothic::inst().saveFileName(0);
@@ -100,8 +102,6 @@ bool readEntry(SaveStore::Entry& e) {
 }
 
 std::vector<SaveStore::Entry> SaveStore::list() {
-  static std::map<std::string,Cached> cache;
-
   std::vector<Entry> ret;
   const std::string  prefix = filePrefix();
   const std::string  qprefix = quickPrefix();
@@ -274,6 +274,7 @@ bool SaveStore::rename(const Entry& e, std::string_view name) {
     {
     std::ofstream fout(tmp,std::ios::binary|std::ios::trunc);
     fout.write(static_cast<const char*>(buf),std::streamsize(sz));
+    fout.close();
     ok = bool(fout);
     }
     std::error_code ec;
@@ -284,7 +285,10 @@ bool SaveStore::rename(const Entry& e, std::string_view name) {
     if(!ok)
       std::filesystem::remove(std::filesystem::path(tmp),ec);
     }
+  mz_free(buf);
   mz_zip_writer_end(&wr);
+  if(ok)
+    cache.erase(e.file);
   return ok;
   }
 

@@ -1018,6 +1018,12 @@ void Inventory::equipArmor(int32_t cls, Npc &owner) {
   if(it==nullptr)
     return;
   if(uint32_t(it->mainFlag()) & ITM_CAT_ARMOR){
+    // Archolos equips the fishing rod through AI_EquipArmor and removes it
+    // from the inventory at the end of the scene. The prop uses a static mesh.
+    if(it->handle().visual_change=="KM_fishing_rod_01.3ds") {
+      putToSlot(owner,size_t(cls),"ZS_RIGHTHAND");
+      return;
+      }
     if(!it->isEquipped())
       use(size_t(cls),owner,Item::NSLOT,true);
     }

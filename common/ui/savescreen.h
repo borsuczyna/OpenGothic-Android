@@ -105,6 +105,9 @@ class SaveScreen final {
     /// "Quick save 3": the quick save has several files, the number tells which one it is
     std::string           quickTitle(const SaveStore::Entry& e) const {
       std::string t = tr("Quick save","Szybki zapis");
+      const auto original = e.quick>0 ? "Quick save "+std::to_string(e.quick) : std::string("Quick save");
+      if(!e.hdr.name.empty() && e.hdr.name!=original && e.hdr.name!="QuickSave")
+        return e.hdr.name;
       if(e.quick>0)
         t += " "+std::to_string(e.quick);
       return t;

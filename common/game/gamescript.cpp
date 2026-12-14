@@ -1121,7 +1121,7 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
 
   if(!npc.hasCollision()) {
     auto ray = dyn.ray(pos0+Vec3(0,100,0), pos0+Vec3(0,-200,0));
-    if(ray.hasCol && std::abs(pos0.y-ray.v.y) < 10.f) {
+    if(ray.hasCol && std::abs(pos0.y-ray.v.y) < 10.f && !isInsideSolid(dyn,pos0)) {
       npc.updateTransform();
       return;
       }
@@ -1149,7 +1149,10 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
         float d = float(r)+distBias;
         auto  p = pos0+Vec3(std::cos(a)*d, 0, std::sin(a)*d);
 
-        auto ray = dyn.ray(p+Vec3(0,100,0), p+Vec3(0,-1000,0));
+        auto from = p+Vec3(0,100,0);
+        if(pass==0)
+          from.y = ground0+20.f;
+        auto ray = dyn.ray(from, p+Vec3(0,-1000,0));
         if(!ray.hasCol)
           continue;
         p.y = ray.v.y;
@@ -1173,7 +1176,8 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
       }
     }
 
-  // npc.setPosition(pos0);
+  npc.setPosition(pos0);
+  npc.updateTransform();
   }
 
 void GameScript::eventPlayAni(Npc& npc, std::string_view ani) {
@@ -1560,10 +1564,10 @@ void GameScript::invokeItem(Npc *npc, ScriptFn fn, Item* itm) {
   ScopeVar self(*vm.global_self(), npc->handlePtr());
   if(itm!=nullptr) {
     ScopeVar item(*vm.global_item(), itm->handlePtr());
-    vm.call_function<void>(functionSymbol);
+    vm.call_function(functionSymbol);
     return;
     }
-  vm.call_function<void>(functionSymbol);
+  vm.call_function(functionSymbol);
   }
 
 int GameScript::invokeMana(Npc &npc, Npc* target, int mana) {

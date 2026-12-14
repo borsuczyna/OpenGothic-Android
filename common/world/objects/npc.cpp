@@ -266,6 +266,10 @@ void Npc::save(Serialize &fout, size_t id, std::string_view directory) {
   fout.setEntry("worlds/",fout.worldName(),directory,id,"/inventory");
   if(!invent.isEmpty() || id==size_t(-1))
     invent.save(fout);
+  if(std::any_of(std::begin(quickItems),std::end(quickItems),[](uint32_t item){ return item!=0; })) {
+    fout.setEntry("worlds/",fout.worldName(),directory,id,"/quick-items");
+    fout.write(quickItems);
+    }
   if(!walkStopChasmEnabled) {
     fout.setEntry("worlds/",fout.worldName(),directory,id,"/compat-movement");
     fout.write(uint8_t(1),walkStopChasmEnabled);
@@ -370,6 +374,10 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
   if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/inventory"))
     invent.load(fin,*this);
 
+  std::fill(std::begin(quickItems),std::end(quickItems),0u);
+  if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/quick-items"))
+    fin.read(quickItems);
+
   walkStopChasmEnabled = true;
   if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/compat-movement")) {
     uint8_t version = 0;
@@ -443,6 +451,8 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
 void Npc::postValidate() {
   if(currentInteract!=nullptr && !currentInteract->isAttached(*this))
     currentInteract = nullptr;
+  if(visual.pose().isInAnim("S_LEAN"))
+    alignLeanPosition();
   }
 
 void Npc::saveAiState(Serialize& fout) const {
@@ -539,7 +549,7 @@ bool Npc::performOutput(const AiQueue::AiAction &act) {
     return false;
   if(act.act==AI_Output && act.s0.empty())
     return true; // no text, no sound: only the place in the order of the lines (TRIA_Start of LeGo)
-  if(aiPolicy>=NpcProcessPolicy::AiFar)
+  if(aiPolicy>=NpcProcessPolicy::AiFar && outputPipe==owner.script().openAiOuput())
     return true; // don't waste CPU on far-away svm-talks
   //if(act.act!=AI_OutputSvmOverlay && bodyStateMasked()!=BS_STAND)
   //  return false;
@@ -1238,7 +1248,64 @@ void Npc::setScale(float x, float y, float z) {
   }
 
 const Animation::Sequence* Npc::playAnimByName(std::string_view name, BodyState bs) {
-  return visual.startAnimAndGet(*this,name,calcAniComb(),bs);
+  auto seq = visual.startAnimAndGet(*this,name,calcAniComb(),bs);
+  if(seq!=nullptr && seq->name=="S_LEAN")
+    alignLeanPosition();
+  return seq;
+  }
+
+void Npc::alignLeanPosition() {
+  if(!currentFp || !currentFp->isFreePoint() || !currentFp->checkName("LEAN") || currentInteract)
+    return;
+  const auto prev = position();
+  const auto point = currentFp->position();
+  if((point-prev).quadLength()>300.f*300.f)
+    return;
+
+  auto dir = currentFp->direction();
+  dir.y = 0;
+  if(dir.quadLength()<0.0001f)
+    return;
+  dir = Vec3::normalize(dir);
+  const Vec3 side(-dir.z,0,dir.x);
+  const auto world = owner.physic();
+  const auto base = world->ray(point+Vec3(0,20,0),point-Vec3(0,150,0));
+  if(!base.hasCol)
+    return;
+
+  // Desired distance from the actor origin to the supporting wall (cm at normal scale).
+  // Probe from the room towards the wall so even an embedded marker can be corrected.
+  constexpr float leanWallDistanceCm = 26.f;
+  const float back = leanWallDistanceCm*sz[2];
+  // Allow a short move behind the free point when the wall is recessed.
+  const float reachBehind = 24.f*sz[2];
+  float offset = -reachBehind;
+  bool foundWall = false;
+  for(float height : {90.f,145.f}) {
+    for(float lateral : {-20.f,0.f,20.f}) {
+      const auto probe = base.v + Vec3(0,height*sz[1],0) + side*(lateral*sz[0]);
+      const auto wall  = world->ray(probe+dir*60.f,probe-dir*(back+reachBehind));
+      if(wall.hasCol) {
+        foundWall = true;
+        offset = std::max(offset,Vec3::dotProduct(wall.v-probe,dir)+back);
+        }
+      }
+    }
+
+  if(!foundWall)
+    offset = 0.f;
+  for(int step=0;step<=40;step+=2) {
+    const auto p = base.v + dir*(offset+float(step));
+    const auto floor = world->ray(p+Vec3(0,20,0),p-Vec3(0,20,0));
+    if(!floor.hasCol)
+      continue;
+    setPosition(floor.v);
+    if(!hasCollision()) {
+      updateTransform();
+      return;
+      }
+    }
+  setPosition(prev);
   }
 
 static std::string upperName(std::string_view name) {
@@ -1788,7 +1855,7 @@ bool Npc::implPointAt(const Tempest::Vec3& to) {
 bool Npc::implLookAtWp(uint64_t dt) {
   if(currentLookAt==nullptr)
     return false;
-  auto dvec = currentLookAt->position();
+  auto dvec = currentLookAt->position()-mapHeadBone();
   return implLookAt(dvec.x,dvec.y,dvec.z,dt);
   }
 
@@ -3118,7 +3185,12 @@ void Npc::tickPuppet(uint64_t dt) {
 void Npc::tickAnimationTags() {
   Animation::EvCount ev;
   const bool hasEvents = visual.processEvents(owner,lastEventTime,ev);
+  // T_STAND_2_LEAN moves the actor backwards. Align when its automatic
+  // successor starts, after the transition has finished moving the root.
+  const bool enteringLean = currentFp && visual.pose().isInAnim("T_STAND_2_LEAN");
   visual.processLayers(owner);
+  if(enteringLean && visual.pose().isInAnim("S_LEAN"))
+    alignLeanPosition();
   visual.setNpcEffect(owner,*this,hnpc->effect,hnpc->flags);
   if(!hasEvents)
     return;
@@ -3205,6 +3277,11 @@ void Npc::tick(uint64_t dt) {
               hnpc->attribute[ATR_REGENERATEMANA],dt);
     }
 
+  if(!isDown()) {
+    implLookAtNpc(dt);
+    implLookAtWp(dt);
+    }
+
   if(waitTime>=owner.tickCount() || aniWaitTime>=owner.tickCount() || outWaitTime>owner.tickCount()) {
     if(!isPlayer() && go2.flag!=GT_Flee && faiWaitTime<owner.tickCount() && currentTarget!=nullptr) {
       implTurnToFai(*currentTarget,dt);
@@ -3214,9 +3291,6 @@ void Npc::tick(uint64_t dt) {
     }
 
   if(!isDown()) {
-    implLookAtNpc(dt);
-    implLookAtWp(dt);
-
     if(implAttack(dt))
       return;
 
@@ -3283,10 +3357,11 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         queue.pushFront(std::move(act));
         break;
         }
-      // Not looking quite correct in dialogs, when npc turns around
-      // Example: Esteban dialog
-      // currentLookAt    = nullptr;
-      // currentLookAtNpc = nullptr;
+      if(act.target!=nullptr && (currentLookAt || (currentLookAtNpc && currentLookAtNpc!=act.target))) {
+        currentLookAt = nullptr;
+        currentLookAtNpc = nullptr;
+        visual.setHeadRotation(0,0);
+        }
       break;
       }
     case AI_WhirlToNpc: {
@@ -3336,6 +3411,17 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
           attachToPoint(wpoint);
           } else
         if(owner.script().hasDma() && !MoveAlgo::isClose(*this,*act.point)) {
+          // A routine can move an off-screen character between disconnected
+          // parts of the waynet (Fabio from the ship to the cave).
+          if(aiPolicy==NpcProcessPolicy::AiFar2 && currentRoutine().point==act.point &&
+             isInRoutine(aiState.funcIni) && !isDown() && !isTalk()) {
+            clearGoTo();
+            setPosition(act.point->groundPos);
+            setDirection(act.point->direction());
+            attachToPoint(act.point);
+            updateTransform();
+            break;
+            }
           // the way net has no path (the points of a scene on a ship are not connected): the scene of a mod still needs the character
           // at the point, so he walks to it straight
           Log::d("[",displayName().data(),"] AI_GotoWP: no path to '",act.point->name,"', goes straight");
@@ -3397,10 +3483,15 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       if(act.s0.find("T_PET")==0 || act.s0.find("CALL ")==0 || act.s0=="T_NO")
         Log::d("AI_PlayAni: ", act.s0, " (", isPlayer() ? "player" : "npc", ")");
       owner.script().eventPlayAni(*this, act.s0);
+      const bool sceneJump = act.s0.compare(0,14,"T_CUTSCENEJUMP")==0 && owner.script().hasDma();
+      if(sceneJump && currentInteract && !setInteraction(nullptr,true)) {
+        queue.pushFront(std::move(act));
+        break;
+        }
       if(auto sq = playAnimByName(act.s0,BS_NONE)) {
         implAniWait(uint64_t(sq->totalTime()));
         implFaiWait(uint64_t(sq->totalTime()));
-        if(owner.script().hasDma() && act.s0.size()>=17 && std::strncmp(act.s0.c_str(),"T_CUTSCENEJUMP",14)==0) {
+        if(sceneJump) {
           Log::i("[",displayName().data(),"] plays ",act.s0," (",sq->totalTime()," ms) at ",position().x," ",position().y," ",position().z);
           jumpFrom  = position();
           jumpUntil = owner.tickCount() + uint64_t(sq->totalTime()) + 2000;
@@ -3755,6 +3846,11 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       }
       break;
     case AI_StopProcessInfo:
+      if(currentOther && currentOther!=this && currentOther->outputPipe==outputPipe &&
+         outputPipe!=owner.script().openAiOuput() && currentOther->aiOutputOrderId()<act.i0) {
+        queue.pushFront(std::move(act));
+        break;
+        }
       if(outputPipe->close()) {
         outputPipe = owner.script().openAiOuput();
         if(currentOther!=nullptr)
@@ -3982,6 +4078,14 @@ bool Npc::isAmbientAnimalState() const {
 
 void Npc::tickRoutine() {
   tickLooseWeapon();
+
+  // A camera sequence can teleport a seated actor and queue the next action
+  // several frames later. Do not send the actor back to the seat in that gap.
+  if(displacedFromMob) {
+    if((owner.currentCs()!=nullptr || owner.script().dmaInCamera()) && isInRoutine(aiState.funcIni))
+      return;
+    displacedFromMob = false;
+    }
 
   if(!aiState.funcIni.isValid() && !isPlayer()) {
     auto r = currentRoutine();
@@ -4881,7 +4985,39 @@ void Npc::useItem(size_t item) {
   }
 
 void Npc::useItem(size_t item, uint8_t slotHint, bool force) {
+  if(slotHint>=3 && slotHint<=10) {
+    auto* it = invent.getItem(item);
+    if(it!=nullptr && (it->mainFlag()&(ITM_CAT_FOOD|ITM_CAT_POTION))) {
+      const auto binding = uint32_t(item)+1;
+      const bool remove = quickItems[slotHint-3]==binding;
+      for(auto& id:quickItems)
+        if(id==binding)
+          id = 0;
+      if(!remove)
+        quickItems[slotHint-3] = binding;
+      return;
+      }
+    }
   invent.use(item,*this,slotHint,force);
+  if(slotHint>=3 && slotHint<=10) {
+    auto spell = invent.currentSpell(uint8_t(slotHint-3));
+    if(spell!=nullptr && spell->clsId()==item)
+      quickItems[slotHint-3] = 0;
+    }
+  }
+
+uint8_t Npc::quickSlotFor(size_t item) const {
+  for(uint8_t i=0;i<8;++i)
+    if(quickItems[i]!=0 && quickItems[i]-1==item)
+      return uint8_t(i+3);
+  return Item::NSLOT;
+  }
+
+Item* Npc::quickConsumable(uint8_t slot) {
+  if(slot<3 || slot>10 || quickItems[slot-3]==0)
+    return nullptr;
+  auto it = invent.getItem(quickItems[slot-3]-1);
+  return it!=nullptr && (it->mainFlag()&(ITM_CAT_FOOD|ITM_CAT_POTION)) ? it : nullptr;
   }
 
 void Npc::equipItem(size_t item) {
@@ -5173,7 +5309,7 @@ Npc::BeginCastResult Npc::beginCastSpell() {
     return BeginCastResult::BC_No;
 
   auto bs = bodyStateMasked();
-  if(bs!=BS_STAND)
+  if(bs!=BS_STAND && !(owner.version().game==2 && bs==BS_SNEAK))
     return BeginCastResult::BC_No;
 
   auto active=invent.activeWeapon();
@@ -5312,6 +5448,10 @@ bool Npc::tickCast(uint64_t dt) {
     case SpellCode::SPL_DONTINVEST:
     case SpellCode::SPL_SENDCAST:
     case SpellCode::SPL_SENDSTOP: {
+      if(code==SPL_SENDSTOP && owner.version().game==2) {
+        castLevel = CS_Finalize;
+        return true;
+        }
       if(code==SPL_DONTINVEST && isPlayer())
         return true;
       endCastSpell();
@@ -5537,8 +5677,13 @@ bool Npc::perceptionProcess(Npc &pl) {
 
 bool Npc::perceptionProcess(Npc &pl, Npc* victim, float quadDist, PercType perc) {
   if(!aiState.started && aiState.funcIni.isValid()) {
-    // avoid ugly soft-lock (ZS_MM_Attack <-> B_MM_AssessWarn) for the orks near ramp
-    return false;
+    // Avoid ugly soft-lock (ZS_MM_Attack <-> B_MM_AssessWarn) for the orks near ramp.
+    // Only block perception for the specific states involved in the soft-lock,
+    // not for routine states or other states. This fixes monsters freezing after
+    // combat ends and not re-engaging when the player approaches again.
+    if(strcmp(aiState.hint, "ZS_MM_Attack") == 0 || strcmp(aiState.hint, "B_MM_AssessWarn") == 0) {
+      return false;
+    }
     }
 
   float r = float(world().script().percRanges().at(perc, hnpc->senses_range));
@@ -5590,6 +5735,14 @@ bool Npc::setInteraction(Interactive *id, bool quick) {
     }
 
   return false;
+  }
+
+void Npc::detachForScriptTeleport() {
+  if(currentInteract!=nullptr && setInteraction(nullptr,true)) {
+    displacedFromMob = true;
+    setAnim(Anim::Idle);
+    }
+  clearGoTo();
   }
 
 void Npc::quitInteraction() {
@@ -5673,7 +5826,12 @@ void Npc::excRoutine(size_t callback) {
     clearGoTo();
     clearState(false);
     }
-  // aiState.eTime = gtime();
+  // Archolos reads C_NPC.WP immediately after changing the routine (Rolf's cliff scene).
+  if(!isPlayer() && owner.script().hasDma()) {
+    auto wp = currentRoutine().wayPointName();
+    if(!wp.empty())
+      hnpc->wp = wp;
+    }
   }
 
 void Npc::multSpeed(float s) {

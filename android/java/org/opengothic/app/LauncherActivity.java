@@ -44,6 +44,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -166,7 +167,6 @@ public final class LauncherActivity extends Activity {
         reloadSession();
         refresh();
         checkUpdate();
-        askWorkDir();
         WorkDir.prepare(this);
         ui.postDelayed(this::tick, 600);
     }
@@ -544,6 +544,13 @@ public final class LauncherActivity extends Activity {
         LinearLayout.LayoutParams savesParams = new LinearLayout.LayoutParams(-2, -2);
         savesParams.setMargins(dp(6), 0, 0, 0);
         header.addView(saves, savesParams);
+
+        // where the saves and the logs of Gothic 1, Gothic II and the Chronicles of Myrtana are (WorkDir.forGame)
+        TextView location = chip(Texts.t("Location", "Lokalizacja"));
+        location.setOnClickListener(v -> showLocations());
+        LinearLayout.LayoutParams locParams = new LinearLayout.LayoutParams(-2, -2);
+        locParams.setMargins(dp(6), 0, 0, 0);
+        header.addView(location, locParams);
 
         accountButton = chip("");
         accountButton.setMaxWidth(dp(120));
@@ -1074,7 +1081,7 @@ public final class LauncherActivity extends Activity {
         // The engine of New Balance takes only a full path, and works in the folder of the game (its saves and logs are there).
         String path = game == NB ? rootOf(game).getAbsolutePath() : GameRoots.gameTxt(this, GAMES[game].folder);
         try {
-            GameRoots.writeGameTxt(external, path, ini, game == NB ? rootOf(game) : WorkDir.choose(this));
+            GameRoots.writeGameTxt(external, path, ini, game == NB ? rootOf(game) : WorkDir.forGame(this, GAMES[game].folder, rootOf(game)));
         } catch (IOException ignored) {
             // the engine takes Gothic II then
         }
@@ -1152,6 +1159,45 @@ public final class LauncherActivity extends Activity {
     }
 
     /** A single panel for importing and exporting game saves. */
+    /** The place of the saves and the logs of each game: the private folder of the application or the folder of the game. */
+    private void showLocations() {
+        final int[] games = {0, 1, 2};
+        final String[] names = new String[games.length];
+        for (int i = 0; i < games.length; ++i) {
+            GameDef g = GAMES[games[i]];
+            String title = g.subtitle.isEmpty() ? g.title : g.title + " " + g.subtitle;
+            names[i] = title + "\n   " + locationName(WorkDir.mode(this, g.folder));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Saves and logs", "Zapisy i logi"))
+                .setItems(names, (d, which) -> chooseLocation(games[which]))
+                .setNegativeButton(Texts.t("Close", "Zamknij"), null)
+                .show();
+    }
+
+    private String locationName(String mode) {
+        return WorkDir.GAME.equals(mode) ? Texts.t("Game folder", "Folder z grą") : Texts.t("Internal storage", "Pamięć wewnętrzna");
+    }
+
+    private void chooseLocation(final int game) {
+        final GameDef g = GAMES[game];
+        final String[] modes = {WorkDir.INTERNAL, WorkDir.GAME};
+        final String[] names = {locationName(modes[0]), locationName(modes[1])};
+        int sel = WorkDir.GAME.equals(WorkDir.mode(this, g.folder)) ? 1 : 0;
+        new AlertDialog.Builder(this)
+                .setTitle(g.subtitle.isEmpty() ? g.title : g.title + " " + g.subtitle)
+                .setSingleChoiceItems(names, sel, (d, which) -> {
+                    WorkDir.setMode(this, g.folder, modes[which]);
+                    d.dismiss();
+                    Toast.makeText(this, Texts.t("Saves and logs: ", "Zapisy i logi: ") + names[which] + ". "
+                            + Texts.t("The saves are copied there at the next start of the game.",
+                                      "Zapisy zostaną tam skopiowane przy następnym uruchomieniu gry."), Toast.LENGTH_LONG).show();
+                    showLocations();
+                })
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                .show();
+    }
+
     private void showSavePanel() {
         new AlertDialog.Builder(this)
                 .setTitle(Texts.t("Save management", "Zarządzanie zapisami"))
@@ -1611,7 +1657,7 @@ public final class LauncherActivity extends Activity {
                     if (!out.getCanonicalPath().startsWith(prefix))
                         throw new IOException("Unsafe ZIP path");
 
-                    if (entry.isDirectory()) {
+                    if (entry.isDirectory() || entry.getName().endsWith("\\")) {
                         makeDirs(out);
                         continue;
                     }
@@ -1632,20 +1678,40 @@ public final class LauncherActivity extends Activity {
         }
     }
 
-    /** The installation is either at the root of the archive or in a single enclosing folder. */
     private static File findInstallation(File staging) throws IOException {
-        if (isInstallation(staging))
-            return staging;
+        ArrayDeque<File> pending = new ArrayDeque<>();
+        pending.add(staging);
         File found = null;
-        File[] children = staging.listFiles();
-        if (children == null)
-            return null;
-        for (File child : children) {
-            if (!isInstallation(child))
+        String[] names = {"Data", "_work", "System"};
+        while (!pending.isEmpty()) {
+            File dir = pending.removeLast();
+            File[] children = dir.listFiles(File::isDirectory);
+            if (children == null)
+                throw new IOException("Cannot read imported folder: " + dir.getName());
+            File[] matches = new File[names.length];
+            boolean ambiguous = false;
+            for (File child : children) {
+                for (int i = 0; i < names.length; ++i) {
+                    if (child.getName().equalsIgnoreCase(names[i])) {
+                        ambiguous |= matches[i] != null;
+                        matches[i] = child;
+                    }
+                }
+            }
+            if (matches[0] == null || matches[1] == null || matches[2] == null) {
+                for (File child : children)
+                    if (!child.getName().equals("__MACOSX"))
+                        pending.add(child);
                 continue;
-            if (found != null)
-                throw new IOException("ZIP contains multiple installations");
-            found = child;
+            }
+            if (found != null || ambiguous)
+                throw new IOException("ZIP contains ambiguous game folders");
+            for (int i = 0; i < names.length; ++i) {
+                File target = new File(dir, names[i]);
+                if (!target.isDirectory() && !matches[i].renameTo(target))
+                    throw new IOException("Cannot prepare imported folder: " + names[i]);
+            }
+            found = dir;
         }
         return found;
     }

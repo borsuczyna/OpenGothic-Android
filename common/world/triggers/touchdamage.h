@@ -12,9 +12,12 @@ class TouchDamage : public AbstractTrigger {
     void onTrigger(const TriggerEvent &evt) override;
     void onIntersect(Npc& n) override;
     void tick(uint64_t dt) override;
+    void moveEvent() override;
     void takeDamage(Npc& npc, int32_t val, int32_t prot);
 
     uint64_t repeatTimeout = 0;
+    uint64_t movedAt       = 0;
+    bool     onMover       = false;
     bool     barrier = false;
     bool     blunt = false;
     bool     edge = false;

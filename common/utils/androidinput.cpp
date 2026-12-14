@@ -1162,7 +1162,15 @@ void AndroidInput::Controller::paintInventoryButton(Painter& p, Font& font, size
     }
 
   frame(p,r,border,active,b.enabled);
-  const Icon id = b.key==Key::Enter ? IconInvUse : b.key==Key::Weapon ? (hud.inventoryTransfer ? IconInvTransfer : IconInvDrop) : IconInvStack;
+  // Hotbar assignment buttons (keys 3-0 = slots 3-10): draw their number labels instead of icons
+  if(b.key>=Key::Three && b.key<=Key::Zero) {
+    setFontSize(p,font,std::min(24.f*s,r.h*0.7f));
+    drawCentered(p,font,r,b.label,Color(0.88f,0.92f,0.95f,alpha));
+    return;
+    }
+  const Icon id = b.key==Key::Enter ? IconInvUse :
+                  b.key==Key::Weapon ? (hud.inventoryTransfer ? IconInvTransfer : IconInvDrop) :
+                  IconInvStack;
   glyph(id,r,0.68f);
   }
 

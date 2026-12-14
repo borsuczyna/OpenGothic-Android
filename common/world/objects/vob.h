@@ -42,6 +42,8 @@ class Vob {
     virtual bool  setMobState(std::string_view scheme, int32_t st);
 
     virtual bool  isDynamic() const;
+    /// A child (direct or not) of a zCMover: it travels together with the mover
+    bool          isMoverChild() const;
 
     /// zCVob.showVisual and the dynamic collision, a script of a mod changes them (CHANGEVOBCOLLISION of CoM)
     virtual void  setVobVisual(bool show, bool collideDynamic);

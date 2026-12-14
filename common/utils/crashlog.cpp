@@ -88,15 +88,35 @@ static void crtDeath(const char* what) {
 static volatile int       faultCode = 0;
 static volatile uintptr_t faultAddr = 0;
 
+// alternate stack for the signal handler so it can run even when the main stack is exhausted
+static stack_t sigStack = {};
+static bool    sigStackReady = false;
+
 static void writeFault(std::ostream& out) {
   if(faultCode==0)
     return;
   out << "fault: si_code=" << int(faultCode) << " si_addr=0x" << std::hex << uintptr_t(faultAddr) << std::dec << std::endl;
   }
+
+static void setupSigStack() {
+  if(sigStackReady)
+    return;
+  constexpr size_t sz = 64 * 1024; // 64 KiB should be enough for the trace and file write
+  void* mem = std::malloc(sz);
+  if(mem==nullptr)
+    return;
+  sigStack.ss_sp    = mem;
+  sigStack.ss_size  = sz;
+  sigStack.ss_flags = 0;
+  if(sigaltstack(&sigStack, nullptr)!=0) {
+    std::free(mem);
+    return;
+    }
+  sigStackReady = true;
+  }
 #endif
 
 static void signalHandler(int sig) {
-  std::signal(sig, SIG_DFL);
   const char* sname = nullptr;
   char buf[16]={};
   if(sig==SIGSEGV)
@@ -113,7 +133,9 @@ static void signalHandler(int sig) {
     }
 
   CrashLog::dumpStack(sname, nullptr);
-  std::raise(sig);
+  // do not re-raise: the alternate stack and non-resetting handler let dumpStack finish;
+  // terminate the process directly to avoid a second signal with a reset handler
+  _exit(128 + sig);
   }
 
 [[noreturn]]
@@ -175,6 +197,7 @@ void CrashLog::setup() {
 
 #if defined(__ANDROID__)
   {
+    setupSigStack();
     struct sigaction sa = {};
     sa.sa_sigaction = [](int sig, siginfo_t* info, void*) {
       if(info!=nullptr) {
@@ -184,7 +207,7 @@ void CrashLog::setup() {
       signalHandler(sig);
       };
     sigemptyset(&sa.sa_mask);
-    sa.sa_flags = int(SA_SIGINFO | SA_RESETHAND);
+    sa.sa_flags = int(SA_SIGINFO | SA_ONSTACK); // use alternate stack, do NOT reset handler
     sigaction(SIGSEGV, &sa, nullptr);
     sigaction(SIGBUS,  &sa, nullptr);
   }

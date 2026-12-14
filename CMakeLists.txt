@@ -29,7 +29,7 @@ if(MSVC)
 endif()
 
 if(NOT MSVC)
-  target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wconversion -Wno-strict-aliasing -Werror)
+  target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wconversion -Wno-strict-aliasing -Werror -Wno-error=unused-private-field)
   if(CMAKE_COMPILER_IS_GNUCC AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "8.0")
     target_compile_options(${PROJECT_NAME} PRIVATE -Wno-class-memaccess)
   endif()
@@ -275,8 +275,8 @@ if(ANDROID)
   add_android_apk(OpenGothic-apk
     PACKAGE_NAME org.opengothic.mobile
     # The version that the launcher compares with the release of the repository (UpdateCheck.java); the code grows with every release
-    VERSION_CODE 97
-    VERSION_NAME "0.9.7"
+    VERSION_CODE 98
+    VERSION_NAME "0.9.8"
     CODE Gothic2Notr
     MANIFEST android/AndroidManifest.xml
     JAVA_DIRS android/java

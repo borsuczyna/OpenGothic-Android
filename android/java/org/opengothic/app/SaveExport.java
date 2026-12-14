@@ -39,7 +39,7 @@ final class SaveExport {
                 zip.write(gameId.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 zip.closeEntry();
                 // the folder that the engine works in (WorkDir: Documents/OpenGothic or the files of the application)
-                File work = WorkDir.choose(context);
+                File work = WorkDir.forGame(context, WorkDir.folderOfSaveId(gameId));
                 addTree(work, work, "saves/internal", 0, zip, entries, count, gameId);
 
                 // Also check the app-specific external directory in case a build or mod stored saves there.
@@ -176,7 +176,12 @@ final class SaveExport {
     /** The names of all the save files of the application, in the folders that the export reads. */
     static List<String> listSaveNames(Context context) {
         List<String> ret = new ArrayList<>();
-        collectNames(WorkDir.choose(context), 0, ret);
+        java.util.Set<String> dirs = new java.util.HashSet<>();
+        for (String folder : new String[] {"Gothic1", "Gothic2", "Myrtana"}) {
+            File dir = WorkDir.forGame(context, folder);
+            if (dirs.add(dir.getAbsolutePath()))
+                collectNames(dir, 0, ret);
+        }
         File external = context.getExternalFilesDir(null);
         if (external != null)
             collectNames(external, 0, ret);

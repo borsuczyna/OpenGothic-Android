@@ -31,7 +31,7 @@ final class SaveImport {
     }
 
     static int read(Context context, Uri source, int mode, String gameId) throws IOException {
-        File internal = WorkDir.choose(context).getCanonicalFile();
+        File internal = WorkDir.forGame(context, WorkDir.folderOfSaveId(gameId)).getCanonicalFile();
         File external = context.getExternalFilesDir(null);
         if (external != null)
             external = external.getCanonicalFile();

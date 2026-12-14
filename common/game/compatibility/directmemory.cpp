@@ -253,6 +253,7 @@ DirectMemory::DirectMemory(GameScript& owner, zenkit::DaedalusVm& vm) : gameScri
     const float drop = wp->position().y-wp->groundPos.y;
     if(drop>0.f && drop<200.f)
       pos = wp->groundPos;
+    npc.detachForScriptTeleport();
     npc.setPosition (pos);
     npc.setDirection(wp->direction());
     });

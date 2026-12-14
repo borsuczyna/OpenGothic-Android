@@ -450,6 +450,8 @@ class Npc final {
     bool      columnBlocked(const Tempest::Vec3& at, float from, float to, bool objectsOnly) const;
     void      onWldItemRemoved(const Item& itm);
     void      delItem    (size_t id, uint32_t amount);
+    uint8_t   quickSlotFor(size_t item) const;
+    Item*     quickConsumable(uint8_t slot);
     void      useItem    (size_t item);
     void      useItem    (size_t item, uint8_t slotHint, bool force);
     void      equipItem  (size_t item);
@@ -481,6 +483,7 @@ class Npc final {
     bool      whirlTo(float dx, float dz, float step, uint64_t dt);
     bool      isRotationAllowed() const;
     auto      playAnimByName(std::string_view name, BodyState bs) -> const Animation::Sequence*;
+    void      alignLeanPosition();
 
     /// Mdl_ApplyRandomAni / Mdl_ApplyRandomAniFreq: while the animation `base` plays, one of its random animations
     /// is started from time to time (the average distance is `seconds`); they have to lead back to `base`.
@@ -509,6 +512,7 @@ class Npc final {
     void      attachToPoint(const WayPoint* p);
     GoToHint  moveHint() const { return go2.flag; }
     void      clearGoTo();
+    void      detachForScriptTeleport();
     void      stopWalking();
 
     bool      canSeeNpc(const Npc& oth, bool freeLos) const;
@@ -530,6 +534,7 @@ class Npc final {
     void      setOther(Npc* ot);
     void      setVictim(Npc* ot);
 
+    bool      hasPendingDialogCall() const { return aiQueue.hasScriptCall(); }
     bool      hasPendingDialogClose() const { return aiQueue.hasAction(AI_StopProcessInfo); }
     bool      haveOutput() const;
     void      setAiOutputBarrier(uint64_t dt, bool overlay);
@@ -728,6 +733,7 @@ class Npc final {
 
     // inventory
     Inventory                      invent;
+    uint32_t                       quickItems[8] = {}; // item symbol + 1; zero is unbound
     bool                           invTorch = false;
 
     // last hit
@@ -758,6 +764,7 @@ class Npc final {
     uint32_t                       aiWatchSync = 0;
     uint64_t                       aiWatchTime = 0;
     Tempest::Vec3                  jumpFrom = {};
+    bool                           displacedFromMob = false;
     uint64_t                       jumpUntil = 0;     // the jump of a cutscene lasts until then (ms of the world)     // where a jump of a cutscene started (AI_ForceFall)
     uint64_t                       goStuckTime=0;     // how long a walking character has not moved (the scenes of the mods)
     Tempest::Vec3                  goStuckPos = {};

@@ -137,6 +137,13 @@ bool AiQueue::hasAction(Action act) const {
   return false;
   }
 
+bool AiQueue::hasScriptCall() const {
+  for(const auto& action : aiActions)
+    if(action.act==AI_PlayAnim && action.s0.compare(0,5,"CALL ")==0)
+      return true;
+  return false;
+  }
+
 int AiQueue::aiOutputOrderId() const {
   int v = std::numeric_limits<int>::max();
   for(auto& i:aiActions)

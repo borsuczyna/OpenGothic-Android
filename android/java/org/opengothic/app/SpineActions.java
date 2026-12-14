@@ -173,7 +173,8 @@ final class SpineActions {
         try {
             // the files of the mod go to the folder of the game until the game is over
             SpineActivation.activate(store.root, rootOf(a, external, game), mod);
-            GameRoots.writeGameTxt(external, GameRoots.gameTxt(a, GAME_FOLDERS[game]), mod.ini, WorkDir.choose(a));
+            GameRoots.writeGameTxt(external, GameRoots.gameTxt(a, GAME_FOLDERS[game]), mod.ini,
+                    WorkDir.forGame(a, GAME_FOLDERS[game], rootOf(a, external, game)));
         } catch (IOException e) {
             SpineActivation.restore(store.root);
             new AlertDialog.Builder(a).setMessage(e.getMessage()).setPositiveButton("OK", null).show();

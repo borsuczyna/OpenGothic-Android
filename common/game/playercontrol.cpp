@@ -117,6 +117,12 @@ void PlayerControl::onKeyPressed(KeyCodec::Action a, Tempest::KeyEvent::KeyType 
 
     if(a>=Action::WeaponMage3 && a<=Action::WeaponMage10) {
       int id = (a-Action::WeaponMage3+3);
+      if(auto item = pl->quickConsumable(uint8_t(id))) {
+        if(!pl->isDown() && !pl->isInAir() && !pl->isTalk() && !pl->interactive() &&
+           !pl->isAttackAnim() && !pl->hasState(BS_ITEMINTERACT))
+          pl->useItem(item->clsId());
+        return;
+        }
       if(ws==WeaponState::Mage && slot==id)
         wctrl[WeaponClose] = true; else
         wctrl[id         ] = true;
