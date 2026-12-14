@@ -113,6 +113,13 @@ bool Vob::setMobState(std::string_view scheme, int32_t st) {
 void Vob::moveEvent() {
   }
 
+bool Vob::isMoverChild() const {
+  for(auto p=parent; p!=nullptr; p=p->parent)
+    if(p->vobType==zenkit::VirtualObjectType::zCMover)
+      return true;
+  return false;
+  }
+
 bool Vob::isDynamic() const {
   return false;
   }
