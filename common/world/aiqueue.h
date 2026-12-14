@@ -39,6 +39,7 @@ class AiQueue {
     void     pushFront(AiAction&& a);
     AiAction pop();
     bool     hasAction(Action act) const;
+    bool     hasScriptCall() const;
     int      aiOutputOrderId() const;
     uint32_t synchronize();
     bool     isSynchronized(uint32_t ticket) const;

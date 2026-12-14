@@ -534,6 +534,7 @@ class Npc final {
     void      setOther(Npc* ot);
     void      setVictim(Npc* ot);
 
+    bool      hasPendingDialogCall() const { return aiQueue.hasScriptCall(); }
     bool      hasPendingDialogClose() const { return aiQueue.hasAction(AI_StopProcessInfo); }
     bool      haveOutput() const;
     void      setAiOutputBarrier(uint64_t dt, bool overlay);
