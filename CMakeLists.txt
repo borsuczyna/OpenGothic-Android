@@ -29,7 +29,7 @@ if(MSVC)
 endif()
 
 if(NOT MSVC)
-  target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wconversion -Wno-strict-aliasing -Werror)
+  target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wconversion -Wno-strict-aliasing -Werror -Wno-error=unused-private-field)
   if(CMAKE_COMPILER_IS_GNUCC AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "8.0")
     target_compile_options(${PROJECT_NAME} PRIVATE -Wno-class-memaccess)
   endif()

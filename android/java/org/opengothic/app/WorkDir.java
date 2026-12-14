@@ -68,6 +68,107 @@ final class WorkDir {
         }
     }
 
+    // ---- the place of the saves and the logs of each game (the launcher, chip "Location"): the private folder of the application
+    // (the default) or the folder of the game. Gothic 1, Gothic II and the Chronicles of Myrtana have a choice each.
+    static final String INTERNAL = "internal";
+    static final String GAME     = "game";
+    private static final String KEY  = "saveLoc_";
+    private static final String LAST = "saveLocPath_";
+
+    private static android.content.SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("workdir", Context.MODE_PRIVATE);
+    }
+
+    static String mode(Context c, String folder) {
+        return GAME.equals(prefs(c).getString(KEY + folder, INTERNAL)) ? GAME : INTERNAL;
+    }
+
+    static void setMode(Context c, String folder, String mode) {
+        prefs(c).edit().putString(KEY + folder, GAME.equals(mode) ? GAME : INTERNAL).apply();
+    }
+
+    /** The folder of the game of a save id of the launcher (SaveExport, SaveImport). */
+    static String folderOfSaveId(String id) {
+        if ("gothic1".equals(id))
+            return "Gothic1";
+        if ("myrtana".equals(id))
+            return "Myrtana";
+        return "Gothic2";
+    }
+
+    /** The folder for the saves and the logs of the game when it starts, with its root (GameRoots.of). */
+    static File forGame(Context c, String folder) {
+        File external = c.getExternalFilesDir(null);
+        return forGame(c, folder, GameRoots.of(c, external, folder));
+    }
+
+    /**
+     * The folder for the saves and the logs of the game. When the place has changed (or the first time: the saves were in
+     * Documents/OpenGothic or in the files of the application) the saves and the settings that the new place does not have yet
+     * are copied there; the old ones stay.
+     */
+    static File forGame(Context c, String folder, File gameRoot) {
+        synchronized (LOCK) {
+            File dir = c.getFilesDir();
+            if (GAME.equals(mode(c, folder)) && gameRoot != null) {
+                if ((gameRoot.isDirectory() || gameRoot.mkdirs()) && gameRoot.canWrite())
+                    dir = gameRoot;
+                else
+                    LifecycleLog.note("the folder of the game " + gameRoot + " cannot be written, the saves go to the files of the application");
+            }
+            String last = prefs(c).getString(LAST + folder, null);
+            File from;
+            if (last != null)
+                from = new File(last);
+            else if (canUsePublic(c) && publicDir().isDirectory())
+                from = publicDir();
+            else
+                from = c.getFilesDir();
+            if (!sameDir(from, dir)) {
+                try {
+                    copySaves(from, dir);
+                } catch (IOException e) {
+                    LifecycleLog.note("the copy of the saves " + from + " -> " + dir + " failed: " + e);
+                }
+            }
+            prefs(c).edit().putString(LAST + folder, dir.getAbsolutePath()).apply();
+            return dir;
+        }
+    }
+
+    private static boolean sameDir(File a, File b) {
+        try {
+            return a.getCanonicalPath().equals(b.getCanonicalPath());
+        } catch (IOException e) {
+            return a.getAbsolutePath().equals(b.getAbsolutePath());
+        }
+    }
+
+    /** The saves (*.sav) and the settings (*.ini) that the other folder does not have yet. */
+    private static void copySaves(File from, File to) throws IOException {
+        File[] files = from.listFiles();
+        if (files == null)
+            return;
+        byte[] buf = new byte[256 * 1024];
+        for (File f : files) {
+            String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+            if (!f.isFile() || !(n.endsWith(".sav") || n.endsWith(".ini")))
+                continue;
+            File out = new File(to, f.getName());
+            if (out.exists())
+                continue;
+            File tmp = new File(to, f.getName() + ".copy");
+            try (InputStream in = new FileInputStream(f); OutputStream os = new FileOutputStream(tmp)) {
+                int k;
+                while ((k = in.read(buf)) > 0)
+                    os.write(buf, 0, k);
+            }
+            if (!tmp.renameTo(out))
+                throw new IOException("rename " + tmp);
+            out.setLastModified(f.lastModified());
+        }
+    }
+
     /** Starts the copy in the background (the launcher, at its start), so that the first game does not wait for it. */
     static void prepare(final Context c) {
         if (!canUsePublic(c) || new File(c.getFilesDir(), MOVED).isFile())
