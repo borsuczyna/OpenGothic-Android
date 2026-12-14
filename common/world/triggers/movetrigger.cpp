@@ -28,6 +28,11 @@ MoveTrigger::MoveTrigger(Vob* parent, World& world, const zenkit::VMover& mover,
   meshVisual = visType==zenkit::VisualType::MESH || visType==zenkit::VisualType::MULTI_RESOLUTION_MESH ||
                visType==zenkit::VisualType::MODEL || visType==zenkit::VisualType::MORPH_MESH;
   pfxVisual  = visType==zenkit::VisualType::PARTICLE_EFFECT;
+  // zCVob.showVisual: the original does not draw a mover with it off. Drawn here, it stayed in the place of the closed door
+  // without a collision (CoM: SQ313_BROKENDOOR_01/02/03); a script shows it later (CHANGEVOBCOLLISION)
+  hidden     = meshVisual && !mover.show_visual;
+  if(hidden)
+    Log::i("mover \"",mover.vob_name,"\": showVisual=0, not drawn");
   if(meshVisual && (mover.cd_dynamic || mover.cd_static)) {
     if(auto mesh = Resources::loadMesh(mover.visual->name))
       physic = PhysicMesh(*mesh,*world.physic(),true);
