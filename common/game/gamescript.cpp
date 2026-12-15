@@ -3593,6 +3593,9 @@ void GameScript::ai_startstate(std::shared_ptr<zenkit::INpc> selfRef, int func, 
   if(self!=nullptr && func>0) {
     Npc*  oth = findNpc(vm.global_other());
     Npc*  vic = findNpc(vm.global_victim());
+    // The frame functions of the cutscenes (LeGo _FF_Hook) start ZS_TALK with no OTHER set: the character talks with the hero.
+    if(oth==nullptr && !self->isPlayer() && size_t(func)==ZS_Talk)
+      oth = owner.player();
     auto& st  = aiState(size_t(func));
     // Who starts a fight with whom and why (the reason is the script variable AIV_ATTACKREASON, the AR_* constants of B_Attack): this is what
     // the log needs when a group of characters joins a fight, see B_AssessFightSound and the scripts that call B_Attack.
