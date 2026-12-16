@@ -1,28 +1,93 @@
+<div align="center">
+
 # OpenGothic Android
 
-An Android-focused fork of [OpenGothic](https://github.com/Try/OpenGothic), the open-source reimplementation of Gothic II: Night of the Raven.
+**The world of Gothic, in your pocket.**
 
-This fork brings the engine to Android with an ARM64 APK, a game library launcher, touch controls, game-file import and optional Steam downloads. Development focuses on the mobile experience and compatibility with Gothic, Gothic II and The Chronicles of Myrtana: Archolos. Compatibility work is ongoing; a game appearing in the launcher does not guarantee that every quest or mod works correctly.
+One native Android app for Gothic, Gothic II, The Chronicles of Myrtana: Archolos, New Balance and Gothic 3.
 
-[Download APK](https://github.com/borsuczyna/OpenGothic-Android/releases/tag/release) · [Report an issue](https://github.com/borsuczyna/OpenGothic-Android/issues) · [Android documentation](android/README.md)
+[![Download APK](https://img.shields.io/badge/Download-APK-2e7d32?style=for-the-badge&logo=android&logoColor=white)](https://github.com/borsuczyna/OpenGothic-Android/releases/tag/release)
+[![GitHub Stars](https://img.shields.io/github/stars/borsuczyna/OpenGothic-Android?style=for-the-badge&logo=github)](https://github.com/borsuczyna/OpenGothic-Android/stargazers)
+[![Issues](https://img.shields.io/github/issues/borsuczyna/OpenGothic-Android?style=for-the-badge)](https://github.com/borsuczyna/OpenGothic-Android/issues)
 
-## Requirements
+![Android 7+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)
+![ARM64](https://img.shields.io/badge/ABI-ARM64-555555)
+![Vulkan](https://img.shields.io/badge/Vulkan-1.1%2B-A41E22?logo=vulkan)
+[![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-- A 64-bit ARM Android device (`arm64-v8a`).
-- Android 7.0 (API 24) or newer and Vulkan 1.1 support. Steam integration requires Android 8.0 or newer.
-- A legally owned copy of the game you want to play. **The APK does not include game assets or scripts.** For Gothic II, use the Night of the Raven / Gold Edition installation.
-- Enough free storage for the game files and, when importing, the ZIP archive.
+[Supported games](#supported-games) · [Installation](#getting-started) · [Features](#features) · [Mods](#modding) · [Build](#building-from-source) · [Documentation](#documentation)
 
-## Install and play
+</div>
 
-1. Download the APK from this fork's [release page](https://github.com/borsuczyna/OpenGothic-Android/releases/tag/release) and install it on your Android device. Allow APK installation from the browser or file manager when Android prompts you.
-2. Open OpenGothic. Sign in to Steam to download games available to your account, or choose **Continue without an account** to import your own installation.
-3. Select Gothic, Gothic II or The Chronicles of Myrtana in the library:
-   - **Download** retrieves the game files from Steam; choose the language before downloading.
-   - **Import** opens a ZIP archive containing an existing game installation.
-4. Once the files are ready, tap **Play** on the game's card.
+---
 
-For ZIP import, put `Data`, `_work` and `System` at the archive root, or inside a single enclosing folder:
+OpenGothic Android brings the classic Gothic games and community projects to Android through native engine ports, with a unified game library, mobile-friendly controls and graphics settings. Based on [OpenGothic](https://github.com/Try/OpenGothic), it combines three engines in a single APK rather than relying on a Windows emulator or cloud streaming.
+
+Bring your own game files, install a mod, and explore Khorinis, the Valley of Mines, Archolos or Myrtana directly on your phone.
+
+## Supported games
+
+| Game / mod | Engine | Installation |
+| :--- | :--- | :--- |
+| **Gothic** (2001) | OpenGothic | Steam, ZIP, existing folder |
+| **Gothic II: Night of the Raven** / Gold Edition | OpenGothic | Steam, ZIP, existing folder |
+| **The Chronicles of Myrtana: Archolos** (Kroniki Myrtany) | OpenGothic | Steam, ZIP, existing folder |
+| **Gothic II: New Balance** | Dedicated New Balance port | Existing folder, ZIP, on-device installer unpacking |
+| **Gothic 3** | Dedicated Gothic 3 port | Existing game folder |
+
+Each title has its own library entry. The full Gradle-built APK includes the dedicated New Balance and Gothic 3 engines when their submodules are present.
+
+> [!NOTE]
+> Supported means the app provides an engine and installation/launch path for the title. Development and compatibility work are ongoing. This is not a guarantee of full campaign completion, perfect rendering or compatibility with every mod. New Balance and Gothic 3 use their own engines; OpenGothic-specific features and settings should not be assumed to apply to them.
+
+## Features
+
+| | |
+| :--- | :--- |
+| **Native Android gaming** | ARM64 builds with Vulkan rendering; runs locally on your device. |
+| **Unified game library** | Separate game installations, individual launch cards, file import and built-in update notifications. |
+| **Touch-first gameplay** | Virtual movement stick, swipe camera, contextual actions, touch menus and inventory management. |
+| **Mobile graphics settings** | Adjustable 3D resolution, shadows, effects, FPS limit and interface scaling in the OpenGothic engine. |
+| **Steam integration** | Optional account sign-in, game downloads, language selection and resumable downloads. |
+| **Mod library** | Browse and install Gothic I/II community mods from Spine and Sefaris, subject to compatibility. |
+| **JavaScript modding** | Import ZIP mods, manage them in the launcher or in-game, and use the built-in developer console. |
+| **Save management** | On-screen keyboard, save renaming, overwriting and deletion; accessible save locations where supported. |
+| **Mobile conveniences** | Adjustable touch controls, vibration, optional background mode and English, Polish and Russian mobile settings. |
+
+Feature availability depends on the selected engine and APK build.
+
+## Getting started
+
+### Requirements
+
+- Android **7.0 (API 24)** or newer; Android 8.0+ for Steam integration.
+- A 64-bit ARM device (`arm64-v8a`) with **Vulkan 1.1** support.
+- Original game files from a legitimate installation or an authorized download.
+- Enough free storage for the game, any mods and temporary extraction files.
+
+> [!IMPORTANT]
+> The APK does not contain the original game data or scripts. You must provide the game files separately. For Gothic II, use the Night of the Raven / Gold Edition installation.
+
+### 1. Install the app
+
+Download the APK from the [release page](https://github.com/borsuczyna/OpenGothic-Android/releases/tag/release), open it on your device and approve the Android installation prompt. Android may ask you to allow installation from your browser or file manager.
+
+### 2. Add your games
+
+Open the app and either sign in to Steam or select **Continue without an account**. Pick a game in the library and follow the relevant instructions below.
+
+<details open>
+<summary><b>Gothic / Gothic II / The Chronicles of Myrtana: Archolos</b></summary>
+
+<br>
+
+Choose one of the following:
+
+- **Download** — download the supported game files from Steam using your account, and select the language.
+- **Import** — select a ZIP containing your existing game installation.
+- **A folder on the phone** — select an existing unpacked installation without copying the entire game into app-specific storage.
+
+For ZIP imports, place the installation folders at the root of the archive or inside a single enclosing folder:
 
 ```text
 Gothic2.zip
@@ -31,76 +96,251 @@ Gothic2.zip
 └── System/
 ```
 
-The launcher stores each game separately in the app's files (`Gothic1`, `Gothic2`, `Myrtana`). ZIP import uses Android's file picker and does not require broad storage access. See [manual installation with ADB](android/README.md#game-files) for another way to copy game data.
+The same structure applies to Gothic and Archolos installations. After the import or download, tap **Play**.
 
-**Gothic II: New Balance** has its own card. Copy the New Balance installation from the PC to the phone and choose it with **A folder on the phone**; the launcher writes the `System/GothicII.ini` of the mod by itself, nothing has to be copied or edited by hand. Without a PC, the menu of the card has **Unpack the installer (.exe)**: it unpacks the files of the mod from `NewBalanceMod.exe` and its `.bin` files on the phone ([docs/NB_INSTALLER.md](docs/NB_INSTALLER.md)). New Balance runs on the engine of the author of its port (the `nb/` submodule), packed into the same APK; its saves and logs stay in its game folder.
+</details>
 
-**Gothic 3** has its own card as well. It is not a Gothic I/II installation: copy the Gothic 3 folder from the PC (Steam, GOG; the one with `Data/_compiledMesh.pak` and the other `.pak` archives) to the phone and choose it with the button of the card (**Choose folder**). The launcher asks once for the access to all the files and writes the folder for the port; the port reads the `.pak` files from there, and its log and saves stay in `Gothic3Android/` next to `Data`. Gothic 3 runs on the engine of its own port (the `g3/` submodule), packed into the same APK; it is not OpenGothic, so none of the mods or settings of this app apply to it.
+<details>
+<summary><b>Gothic II: New Balance</b></summary>
 
-When the app may access all files, saves, settings (`Gothic.ini`) and logs are kept in **`Documents/OpenGothic`**, where any file manager can reach them; the launcher asks once and copies the existing files there. Without that permission they stay in the app's internal files.
+<br>
 
-## Android features
+**Already installed on a PC?**
 
-- Touch controls: a left movement stick, camera rotation by dragging the right side, and context-sensitive action buttons.
-- Touch menus, inventory categories and buttons for using, dropping and transferring items.
-- A mobile settings page with graphics, interface, controls and system groups (rendering resolution, shadows, effects, FPS limit, button size, joystick deadzone, camera sensitivity, vibration and more), in English, Polish and Russian.
-- An optional **Game in the background** switch (off by default): leaving the game for a moment does not close it.
-- Save management with an on-screen keyboard, renaming, overwriting and deleting saves.
-- A launcher with separate game installations, ZIP import, optional Steam downloads and update notifications.
-- JavaScript mods that can be imported from ZIP files and managed in the launcher or in-game menu, including a dialogue reader that uses the phone's speech synthesizer (`tts` API).
-- Gothic II: New Balance on the engine of its port, in the same APK.
-- Gothic 3 on the Android port of [matixds99/Gothic-3-Android](https://github.com/matixds99/Gothic-3-Android), in the same APK.
+1. Copy your complete Gothic II + New Balance installation to your Android device, or import it as a ZIP.
+2. On the New Balance card, choose **A folder on the phone** (or the ZIP import option).
+3. Select the folder containing the game and the mod's `Data/AB_*.vdf` archives.
+4. Tap **Play**. The launcher generates the required `System/GothicII.ini` automatically.
 
-The mobile defaults are 50% 3D rendering resolution, 256-pixel shadow maps, SSAO off and a 30 FPS limit. Ray tracing and mesh shading are disabled in the Android build.
+**Installing without a PC?**
 
-## Compatibility and limitations
+1. Put `NewBalanceMod.exe` and its matching `NewBalanceMod-1.bin` through `NewBalanceMod-4.bin` files in the same folder.
+2. Open the New Balance card menu → **Unpack the installer (.exe)**.
+3. Select the installer, choose a font and start unpacking.
+4. Merge the extracted `NewBalance_mod` files into an existing Gothic II installation.
+5. Select the resulting game folder on the New Balance card and tap **Play**.
 
-The project is under active development. Performance and rendering depend on the device and its Vulkan driver. By default the game closes when Android destroys its rendering surface (switching apps, locking the screen), so save before that, or turn on **Game in the background** in the settings. Uninstalling the app removes the game files in the app's storage; saves and settings in `Documents/OpenGothic` stay.
+The unpacker verifies extracted files and can resume interrupted extraction. Allow sufficient storage (the extracted mod alone is roughly 10 GB). New Balance also supports importing a PC save through its card menu.
 
-Gothic II: Night of the Raven is the engine's original target. This fork also includes launcher entries and compatibility work for Gothic and Archolos. Ikarus and LeGo support is incomplete; see the [compatibility notes](docs/IKARUS.md) and [Archolos testing notes](docs/ARCHOLOS_TESTING.md) for details.
+See the [New Balance installer guide](docs/NB_INSTALLER.md) for details and current testing limitations.
 
-Windows engine extensions such as Union, Ninja, AST and the Gothic DX11 Renderer are not supported on Android.
+</details>
 
-For this fork's JavaScript mod format and API, see [Mods in JavaScript](docs/MODS.md). The launcher's **Mods → Add a mod (.zip)** action installs these JavaScript mods.
+<details>
+<summary><b>Gothic 3</b></summary>
 
-## Build the Android APK
+<br>
 
-The Android CI configuration uses:
+1. Copy your existing Gothic 3 installation (for example, from Steam or GOG) to your Android device.
+2. Open the Gothic 3 card and tap **Choose folder**.
+3. Grant the storage access required to read the installation.
+4. Select the installation folder containing `Data/_compiledMesh.pak` and the remaining game archives.
+5. Tap **Play**.
 
-- JDK 17 and Gradle 8.9.
-- CMake 3.22.1 and Ninja.
-- Android SDK platform 35, build-tools 35.0.0 and NDK 27.0.12077973.
-- A host Vulkan SDK with `glslangValidator`.
+```text
+Gothic3/
+└── Data/
+    ├── _compiledMesh.pak
+    └── ... other original game archives
+```
 
-Set `JAVA_HOME`, `ANDROID_HOME` and `VULKAN_SDK`. Add Gradle, Ninja and the host Vulkan SDK's `glslangValidator` to `PATH`. Vulkan headers come from the host SDK; Android links the NDK's Vulkan loader.
+The dedicated engine reads the original PAK archives directly. Gothic 3 currently uses folder selection rather than ZIP import or in-app Steam downloads. Its saves and logs are stored in `Gothic3Android/` next to the game data.
+
+</details>
+
+## Controls & performance
+
+The OpenGothic mobile interface is designed for landscape play.
+
+| Control | Action |
+| :--- | :--- |
+| Left virtual stick | Move the hero |
+| Drag on the right side | Rotate the camera |
+| Context-sensitive buttons | Interact, fight and perform available actions |
+| Touch inventory | Select categories, use, drop or transfer items |
+| Settings menu | Customize graphics, interface, controls and system options |
+
+The mobile graphics defaults prioritize performance:
+
+| Setting | Default |
+| :--- | :--- |
+| 3D rendering resolution | 50% |
+| Shadow map resolution | 256 px |
+| Screen-space ambient occlusion (SSAO) | Off |
+| FPS limit | 30 FPS |
+
+Lowering the internal rendering resolution reduces GPU load while keeping the interface sharp. Performance varies depending on your device and its Vulkan driver. Ray tracing and mesh shading are disabled in the OpenGothic Android build.
+
+By default, the OpenGothic game may close when Android destroys its rendering surface (for example, when switching apps or locking the screen). Enable **Game in the background** under System settings if you want to keep it running across these transitions, subject to Android's process management.
+
+## Modding
+
+### Community mods: Spine & Sefaris
+
+Browse Gothic and Gothic II mods directly from the launcher through its **Spine/Sefaris** entry.
+
+| Catalog | What it offers |
+| :--- | :--- |
+| [Spine](https://github.com/ClockworkOrigins/Spine) | Gothic I/II mod catalog, descriptions, screenshots, compatibility checks, downloads and launch integration. |
+| [Sefaris](https://sefaris.eu) | Polish and other community mods and translations, with supported download sources and local archive/folder imports. |
+
+Install the required base game first. Mod availability in a catalog does not mean that it is compatible with OpenGothic.
+
+Read the [Spine guide](docs/SPINE.md) and [Sefaris guide](docs/SEFARIS.md) for supported formats and installation details.
+
+### JavaScript mods
+
+OpenGothic includes a JavaScript runtime powered by [QuickJS-ng](https://github.com/quickjs-ng/quickjs). Mods can access gameplay APIs, listen for events, work with characters and items, register console commands and store persistent data.
+
+- Install a mod through **Mods → Add a mod (.zip)**.
+- Enable or disable automatic loading in the launcher.
+- Use the in-game **MODS** menu to start, stop or reset scripts and access the console.
+- An optional dialogue reader uses Android text-to-speech.
+
+See the [JavaScript modding API](docs/MODS.md) for manifests, examples and the available APIs.
+
+### Compatibility limitations
+
+- Ikarus and LeGo support is incomplete. Mods depending on these libraries may be blocked or may not work correctly.
+- Windows-specific engine extensions such as Union, Ninja, AST and the Gothic DX11 Renderer are not supported by the OpenGothic Android engine.
+- New Balance and Gothic 3 use separate ports, with their own compatibility and feature sets.
+- See [Ikarus compatibility notes](docs/IKARUS.md) and [Archolos testing notes](docs/ARCHOLOS_TESTING.md) for known limitations.
+
+## Game files, saves & updates
+
+| Data | Location |
+| :--- | :--- |
+| Imported Gothic / Gothic II / Archolos installations | App-specific storage: `Gothic1/`, `Gothic2/`, `Myrtana/` |
+| OpenGothic saves, settings and logs | `Documents/OpenGothic/` with storage permission; otherwise app-internal files |
+| New Balance saves and logs | New Balance game folder |
+| Gothic 3 saves | `Gothic3Android/saves/` next to the game data |
+| Gothic 3 log | `Gothic3Android/Gothic3-log.txt` (with a fallback in Downloads) |
+
+The launcher can play from an existing folder on the phone without duplicating all the game files. Android may require **All files access** for direct folder selection and shared save storage. ZIP import through the Android file picker does not require this broad permission.
+
+Uninstalling the app removes app-specific files. Shared folders such as `Documents/OpenGothic/` and external game folders are not removed automatically. Back up your saves before uninstalling or changing builds.
+
+When a new release is available, the launcher can offer an APK update through Android's package installer. Updates require your confirmation and a matching APK signing key.
+
+## Building from source
+
+The full APK is built with CMake and Gradle.
+
+<details open>
+<summary><b>Build dependencies</b></summary>
+
+<br>
+
+| Dependency | Version used by the Android build |
+| :--- | :--- |
+| JDK | 17 |
+| Gradle | 8.9 |
+| CMake | 3.22.1 |
+| Build system | Ninja |
+| Android SDK | Platform 35 |
+| Android build-tools | 35.0.0 |
+| Android NDK | 27.0.12077973 |
+| Host Vulkan SDK | With `glslangValidator` |
+
+Set `JAVA_HOME`, `ANDROID_HOME` and `VULKAN_SDK`. Add Gradle, Ninja and the host Vulkan SDK's `glslangValidator` to `PATH`.
+
+</details>
+
+Clone the repository with all submodules:
 
 ```sh
 git clone --recurse-submodules https://github.com/borsuczyna/OpenGothic-Android.git
 cd OpenGothic-Android
+```
+
+For an existing checkout, run `git submodule update --init --recursive`.
+
+Configure and build the release APK (replace `/path/to/ndk` with your NDK path):
+
+```sh
 cmake -S . -B build/android -G Ninja -DCMAKE_TOOLCHAIN_FILE=/path/to/ndk/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
 cmake --build build/android --target OpenGothic-apk
 ```
 
-Replace `/path/to/ndk` with your NDK installation directory. For an existing checkout, initialize dependencies with `git submodule update --init --recursive`. The `nb/` submodule is the engine of the New Balance port; it is built as a second library of the APK (`libGothic2NotrNB.so`). Without it the APK is built without New Balance and the launcher has no card for it. The `g3/` submodule is the Gothic 3 port (matixds99/Gothic-3-Android, branch `dev`); it is built the same way, as `libgothic3.so`, with the Tempest of this repository (`lib/Tempest`). Without it the APK has no Gothic 3 and no card for it.
-
-The release APK is written to:
+Output:
 
 ```text
 build/android/OpenGothic-apk/build/outputs/apk/release/OpenGothic-apk-release.apk
 ```
 
-Use `-DCMAKE_BUILD_TYPE=Debug` for a debuggable build. The alternative [`android/build-apk.sh`](android/build-apk.sh) script packages an APK without Gradle and omits Steam integration. Detailed build instructions, ADB commands and log locations are in [android/README.md](android/README.md).
+Use `-DCMAKE_BUILD_TYPE=Debug` for a debuggable build.
 
-## Bug reports
+### Engine architecture
 
-Report Android issues in [this fork's issue tracker](https://github.com/borsuczyna/OpenGothic-Android/issues). Include the app version, device model, Android version, game or mod, steps to reproduce and relevant logs. For a debug APK, retrieve the engine log with:
+```mermaid
+flowchart TD
+    L["Android launcher"] --> A["OpenGothic"]
+    L --> B["New Balance port · nb/"]
+    L --> C["Gothic 3 port · g3/"]
+    A --> D["Gothic / Gothic II / Archolos"]
+    B --> E["Gothic II: New Balance"]
+    C --> F["Gothic 3"]
+```
+
+The New Balance engine (`libGothic2NotrNB.so`) and Gothic 3 engine (`libgothic3.so`) are bundled as separate native libraries and run in separate Android processes. Gothic 3 is built using this repository's Tempest dependency. Missing engine submodules result in the corresponding game cards being omitted.
+
+The alternative [android/build-apk.sh](android/build-apk.sh) script packages the core OpenGothic engine without Gradle, Steam integration or the dedicated New Balance/Gothic 3 engines.
+
+See the [Android developer guide](android/README.md) for detailed build, ADB and logging instructions.
+
+## Reporting issues
+
+Found a crash, rendering problem or broken quest? Open an [issue](https://github.com/borsuczyna/OpenGothic-Android/issues) with:
+
+- App version, device model, GPU and Android version.
+- Game or mod name and version.
+- Steps to reproduce, expected and actual behavior.
+- Relevant logs, screenshots or a short video.
+
+For OpenGothic, when using shared storage:
+
+```sh
+adb shell cat /sdcard/Documents/OpenGothic/log.txt
+```
+
+For a debug APK using internal storage:
 
 ```sh
 adb shell run-as org.opengothic.mobile cat files/log.txt
 ```
 
-## Upstream and license
+For Gothic 3, use **Share the log of the game** from its library card menu.
 
-The engine is based on [Try/OpenGothic](https://github.com/Try/OpenGothic). Credit goes to the original project and its contributors. For desktop releases and documentation, visit the upstream repository; Android releases for this fork are linked above.
+## Documentation
 
-OpenGothic is distributed under the [MIT License](LICENSE). Original game assets remain the property of their respective owners and must be supplied separately.
+| Guide | Description |
+| :--- | :--- |
+| [Android developer guide](android/README.md) | Build, launcher, game data, controls, storage and troubleshooting |
+| [New Balance installer](docs/NB_INSTALLER.md) | Extract the mod installer without Windows |
+| [Spine integration](docs/SPINE.md) | Mod downloads and compatibility checks |
+| [Sefaris integration](docs/SEFARIS.md) | Mod sources, formats and imports |
+| [JavaScript modding](docs/MODS.md) | Mod format, runtime and API |
+| [Ikarus compatibility](docs/IKARUS.md) | Engine extension limitations |
+| [Archolos testing](docs/ARCHOLOS_TESTING.md) | Compatibility work and manual verification notes |
+
+## Credits & license
+
+This project builds on the work of the Gothic community and the contributors to:
+
+- [Try/OpenGothic](https://github.com/Try/OpenGothic) — the original open-source engine reimplementation.
+- [Try/Tempest](https://github.com/Try/Tempest) — rendering and platform framework.
+- [matixds99/OpenGothic-Android](https://github.com/matixds99/OpenGothic-Android) — dedicated New Balance engine port.
+- [matixds99/Gothic-3-Android](https://github.com/matixds99/Gothic-3-Android) — dedicated Gothic 3 engine port.
+- [Clockwork Origins / Spine](https://github.com/ClockworkOrigins/Spine) and [Sefaris](https://sefaris.eu) — community mod catalogs.
+
+OpenGothic is distributed under the [MIT License](LICENSE). Bundled dependencies and external ports retain their respective licenses. Gothic game assets, scripts and trademarks belong to their respective owners; this is an unofficial community project and does not distribute the original game files.
+
+---
+
+<div align="center">
+
+**See you in the Colony.**
+
+[Download OpenGothic Android](https://github.com/borsuczyna/OpenGothic-Android/releases/tag/release) · [Report a bug](https://github.com/borsuczyna/OpenGothic-Android/issues) · [Upstream OpenGothic](https://github.com/Try/OpenGothic)
+
+</div>
