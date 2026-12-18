@@ -3451,6 +3451,19 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         }
       break;
     case AI_StartState: {
+      // The scripts send a character that is in its daily routine to a new state. When it has just reached the way point of the
+      // routine, but the routine still has to take it to the free point where it stands, the new state would keep it at the way
+      // point (the militia vow of Chronicles: Roderich stopped behind the tower of the lookout, out of the cutscene camera).
+      // Let the loop of the routine run once more: it queues the walk to the free point, and the new state waits behind it.
+      if(&queue==&aiQueue && queue.size()==0 && isInRoutine(aiState.funcIni) &&
+         currentFp!=nullptr && !currentFp->isFreePoint() && aiState.loopNextTime<=owner.tickCount()) {
+        const ScriptFn st = aiState.funcIni;
+        tickRoutine();
+        if(aiState.funcIni==st && queue.size()>0) {
+          queue.pushBack(std::move(act));
+          break;
+          }
+        }
       // NOTE: a new state can be stater within a daly routiine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
       // In such cases it's important to preserve aiState.eTime.
       // The mods of Ikarus queue the commands after the one that starts a state (the lines of a character of a trialog after
