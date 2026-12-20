@@ -127,7 +127,10 @@ public final class LauncherActivity extends Activity {
         TextView menu;
     }
 
+    private static final String PREF_HIDDEN_TILES = "hiddenTiles";
+
     private final Card[] cards = new Card[GAMES.length];
+    private LinearLayout cardsRow;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private SteamStore store;
@@ -491,6 +494,46 @@ public final class LauncherActivity extends Activity {
                 .show();
     }
 
+    /** The tiles on the screen: the player chooses which games are shown; the choice is kept between starts. */
+    private void showTilesDialog() {
+        final int[] games = new int[GAMES.length];
+        int count = 0;
+        for (int i = 0; i < GAMES.length; ++i)
+            if (cardAvailable(i))
+                games[count++] = i;
+        final String[] names = new String[count];
+        final boolean[] checked = new boolean[count];
+        final Set<String> hidden = hiddenTiles();
+        for (int k = 0; k < count; ++k) {
+            GameDef g = GAMES[games[k]];
+            names[k] = g.subtitle.isEmpty() ? g.title : g.title + " \u2014 " + g.subtitle;
+            checked[k] = !hidden.contains(g.folder);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Tiles on the screen", "Kafelki na ekranie"))
+                .setMultiChoiceItems(names, checked, (d, which, on) -> checked[which] = on)
+                .setPositiveButton("OK", (d, w) -> {
+                    final Set<String> hide = new HashSet<>();
+                    boolean any = false;
+                    for (int k = 0; k < checked.length; ++k) {
+                        if (checked[k])
+                            any = true;
+                        else
+                            hide.add(GAMES[games[k]].folder);
+                    }
+                    if (!any) {
+                        Toast.makeText(this, Texts.t("At least one tile must stay on the screen.",
+                                "Przynajmniej jeden kafelek musi zostać na ekranie."), Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    prefs.edit().putStringSet(PREF_HIDDEN_TILES, hide).apply();
+                    layoutCards();
+                    refresh();
+                })
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                .show();
+    }
+
     private View buildUi() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -537,6 +580,12 @@ public final class LauncherActivity extends Activity {
         mp0.setMargins(dp(6), 0, 0, 0);
         header.addView(mods, mp0);
 
+        TextView tiles = chip(Texts.t("Tiles", "Kafelki"));
+        tiles.setOnClickListener(v -> showTilesDialog());
+        LinearLayout.LayoutParams tp0 = new LinearLayout.LayoutParams(-2, -2);
+        tp0.setMargins(dp(6), 0, 0, 0);
+        header.addView(tiles, tp0);
+
         // Keep save tools in one compact panel so the promotional game banner keeps
         // the same flexible width it had before the save-import feature was added.
         TextView saves = chip(Texts.t("Saves", "Zapisy"));
@@ -566,13 +615,48 @@ public final class LauncherActivity extends Activity {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 0, 1.f);
         rp.setMargins(0, dp(14), 0, 0);
         page.addView(row, rp);
-        // a build without the engine of New Balance (no submodule nb/) has no card for it, nor one without the engine of Gothic 3 (no g3/)
+        cardsRow = row;
+        layoutCards();
+        return page;
+    }
+
+    /** The game has its card in this build (New Balance and Gothic 3 need their engine in the APK). */
+    private boolean cardAvailable(int game) {
+        return !(game == NB && !NbEngine.packaged(this)) && !(game == G3 && !Gothic3Engine.packaged(this));
+    }
+
+    private Set<String> hiddenTiles() {
+        Set<String> saved = prefs.getStringSet(PREF_HIDDEN_TILES, null);
+        return saved != null ? new HashSet<>(saved) : new HashSet<>();
+    }
+
+    /** The cards of the games on the screen: a tile hidden in the Tiles dialog has no card. */
+    private void layoutCards() {
+        if (cardsRow == null)
+            return;
+        cardsRow.removeAllViews();
+        for (int i = 0; i < cards.length; ++i)
+            cards[i] = null;
         boolean[] shown = new boolean[GAMES.length];
-        int last = 0;
+        int count = 0;
+        int first = -1;
+        int last = -1;
+        Set<String> hidden = hiddenTiles();
         for (int i = 0; i < GAMES.length; ++i) {
-            shown[i] = !(i == NB && !NbEngine.packaged(this)) && !(i == G3 && !Gothic3Engine.packaged(this));
-            if (shown[i])
+            shown[i] = cardAvailable(i) && !hidden.contains(GAMES[i].folder);
+            if (shown[i]) {
+                if (first < 0)
+                    first = i;
                 last = i;
+                ++count;
+            }
+        }
+        if (count == 0) {
+            TextView hint = text(Texts.t("All tiles are hidden. Choose Tiles to show them again.",
+                    "Wszystkie kafelki są ukryte. Wybierz Kafelki, aby je pokazać."), 16, GREY);
+            hint.setGravity(Gravity.CENTER);
+            cardsRow.addView(hint, new LinearLayout.LayoutParams(-1, -1));
+            return;
         }
         for (int i = 0; i < GAMES.length; ++i) {
             if (!shown[i])
@@ -580,10 +664,9 @@ public final class LauncherActivity extends Activity {
             Card c = buildCard(i);
             cards[i] = c;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1.f);
-            lp.setMargins(i == 0 ? 0 : dp(8), 0, i == last ? 0 : dp(8), 0);
-            row.addView(c.root, lp);
+            lp.setMargins(i == first ? 0 : dp(8), 0, i == last ? 0 : dp(8), 0);
+            cardsRow.addView(c.root, lp);
         }
-        return page;
     }
 
     /** Summer Hideout: the picture, the logo, two lines about the game and the way to its Discord. */
@@ -836,7 +919,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void refresh() {
-        if (external == null || cards[0] == null)
+        if (external == null || cardsRow == null)
             return;
         Downloads.State dl = Downloads.state;
         Downloads.State busy = Downloads.running();
