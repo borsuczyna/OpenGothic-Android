@@ -1058,7 +1058,7 @@ public final class LauncherActivity extends Activity {
 
     /** The ini of the mod Classic of Gothic II (Steam: System/g2_classic.ini), null when the installation has no such version. */
     private static String classicIni(File root) {
-        File[] files = new File(root, "System").listFiles();
+        File[] files = GameRoots.child(root, "System").listFiles();
         if (files == null)
             return null;
         String found = null;
