@@ -7,8 +7,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- The update of the application from its release on GitHub (AppUpdate.java); the system still asks the player to confirm it -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- A game folder of the phone is played from as it is (the launcher, "Use a folder on the phone"): Android 11 and newer ask for the
          access to all the files in the settings, older ones for the storage permission -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -77,8 +75,6 @@
         <activity android:name="org.opengothic.app.SteamLoginActivity" android:exported="false"
             android:screenOrientation="userLandscape" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden" />
-        <!-- The answer of the system installer to the update -->
-        <receiver android:name="org.opengothic.app.UpdateReceiver" android:exported="false" />
         <service android:name="org.opengothic.app.SteamDownloadService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <!-- Runs in its own process, the launcher stays alive when the game exits -->

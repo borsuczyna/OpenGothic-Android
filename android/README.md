@@ -27,7 +27,7 @@ The first screen is the login to Steam (`SteamLoginActivity`) when nobody is sig
 
 The launcher asks GitHub for the release of the repository at the start (`UpdateCheck.java`): when the version in the name of the release is higher than the `VERSION_NAME` of the application (`add_android_apk` in `CMakeLists.txt`), "Update available" shows in the header and opens the page of the release. Raise the version there with every release.
 
-The update installs itself (`AppUpdate.java`): the launcher offers it once for every version (the chip stays for later), downloads the first `.apk` of the release straight into a session of the system installer and commits it. Android always asks the player to confirm the installation, and asks once to allow the launcher to install packages ("install unknown apps"). Attach the APK to the release; it has to be **signed with the same key** as the installed one, or the system refuses it with the reason.
+The launcher offers the update once for every version (the chip stays for later) and opens the link of the first `.apk` of the release in the browser: the browser downloads it, the player opens it from the notification and Android installs it. The launcher has no permission to install packages and installs nothing itself: Google Play Protect blocked it as a harmful application while it did. Attach the APK to the release; it has to be **signed with the same key** as the installed one, or the system refuses it with the reason.
 
 ## New Balance
 
