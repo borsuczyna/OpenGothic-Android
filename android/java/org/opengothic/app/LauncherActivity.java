@@ -64,6 +64,7 @@ public final class LauncherActivity extends Activity {
     private static final int REQUEST_IMPORT_SAVES = 5;
     private static final int REQUEST_STORAGE = 6;
     private static final int REQUEST_ORIGINAL_SAVE = 7;
+    private static final int REQUEST_GPU_DRIVER = 8;
     private static final String[] SAVE_GAMES = {
             "Gothic 1", "Gothic 2", "Gothic 2 Noc Kruka", "Gothic 2 Kroniki Myrtany"
     };
@@ -281,6 +282,7 @@ public final class LauncherActivity extends Activity {
     protected void onResume() {
         super.onResume();
         NbInstallUi.onResume(this);   // New Balance installer
+        gpuDriverCrashed();
         if (external == null)
             return;
         reloadSession();
@@ -418,6 +420,11 @@ public final class LauncherActivity extends Activity {
             runOriginalSaveImport(data.getData());
             return;
         }
+        if (request == REQUEST_GPU_DRIVER) {
+            if (result == RESULT_OK && data != null && data.getData() != null)
+                installGpuDriver(data.getData());
+            return;
+        }
         if (request == REQUEST_IMPORT_SAVES || request == REQUEST_EXPORT_SAVES) {
             if (result != RESULT_OK || data == null || data.getData() == null)
                 return;
@@ -455,6 +462,7 @@ public final class LauncherActivity extends Activity {
             m.add(0, 7, 6, "Steam: " + (session.account.isEmpty() ? "Steam" : session.account));
         else if (SteamBridge.available())
             m.add(0, 7, 6, Texts.t("Sign in to Steam", "Zaloguj do Steam"));
+        m.add(0, 8, 7, Texts.t("GPU driver", "Sterownik GPU"));
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: startActivity(new Intent(this, SpineActivity.class)); break;
@@ -464,11 +472,183 @@ public final class LauncherActivity extends Activity {
                 case 5: showLocations(); break;
                 case 6: showTilesDialog(); break;
                 case 7: accountMenu(); break;
+                case 8: showGpuDriver(); break;
                 default: return false;
             }
             return true;
         });
         menu.show();
+    }
+
+    // ---- custom GPU driver (GpuDriver): Turnip on Adreno
+
+    private void showGpuDriver() {
+        final String title = Texts.t("GPU driver", "Sterownik GPU");
+        if (!GpuDriver.supported()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(Texts.t("Custom drivers (Turnip) work only on phones with a Snapdragon (Adreno graphics) and Android 9 or newer. "
+                                    + "There is no such driver for Mali (Exynos, MediaTek, Tensor) that an application could load. This phone uses its own driver.",
+                            "Własne sterowniki (Turnip) działają tylko na telefonach ze Snapdragonem (grafika Adreno) i Androidem 9 lub nowszym. "
+                                    + "Dla Mali (Exynos, MediaTek, Tensor) nie ma takiego sterownika, który aplikacja mogłaby załadować. Ten telefon używa swojego sterownika."))
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        final List<GpuDriver.Driver> list = GpuDriver.list(this);
+        final GpuDriver.Driver sel = GpuDriver.selected(this);
+        final String[] names = new String[list.size() + 1];
+        names[0] = Texts.t("Driver of the phone (default)", "Sterownik telefonu (domyślny)");
+        int checked = 0;
+        for (int i = 0; i < list.size(); ++i) {
+            names[i + 1] = list.get(i).title();
+            if (sel != null && sel.id.equals(list.get(i).id))
+                checked = i + 1;
+        }
+        final int[] choice = {checked};
+
+        StringBuilder info = new StringBuilder();
+        String[] last = GpuDriver.lastStatus(this);
+        if (last != null) {
+            info.append(Texts.t("Last game: ", "Ostatnia gra: "));
+            if ("custom".equals(last[0]))
+                info.append(Texts.t("custom driver", "własny sterownik"));
+            else if ("fallback".equals(last[0]))
+                info.append(Texts.t("the custom driver did not load, the phone's one was used", "własny sterownik się nie załadował, użyty sterownik telefonu"));
+            else
+                info.append(Texts.t("driver of the phone", "sterownik telefonu"));
+            if (!last[1].isEmpty())
+                info.append("\n").append(last[1]);
+            info.append("\n\n");
+        }
+        info.append(Texts.t("A driver is a .zip package with meta.json, like the ones of the emulators (Turnip for Adreno, e.g. K11MCH1/AdrenoToolsDrivers on GitHub). "
+                        + "It works from the next start of the game, for OpenGothic, New Balance and Gothic 3. If the game crashes with it, the launcher goes back to the phone's driver.",
+                "Sterownik to paczka .zip z meta.json, taka jak dla emulatorów (Turnip dla Adreno, np. K11MCH1/AdrenoToolsDrivers na GitHubie). "
+                        + "Działa od następnego uruchomienia gry, w OpenGothic, New Balance i Gothic 3. Gdy gra się z nim wywali, launcher wróci do sterownika telefonu."));
+
+        // all in one scrolled view: the launcher is in landscape, the drivers, the text and the games do not fit in a title
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(24), dp(4), dp(24), dp(4));
+        TextView i = new TextView(this);
+        i.setText(info);
+        i.setTextSize(13);
+        body.addView(i);
+
+        android.widget.RadioGroup radios = new android.widget.RadioGroup(this);
+        radios.setPadding(0, dp(6), 0, 0);
+        for (int k = 0; k < names.length; ++k) {
+            android.widget.RadioButton r = new android.widget.RadioButton(this);
+            r.setId(View.generateViewId());
+            r.setText(names[k]);
+            radios.addView(r);
+            final int index = k;
+            r.setOnCheckedChangeListener((v, on) -> {
+                if (on)
+                    choice[0] = index;
+            });
+            if (k == checked)
+                r.setChecked(true);
+        }
+        body.addView(radios);
+
+        // one driver is not as good in every engine (Gothic 3 may crawl where Gothic II runs well): the player chooses the games
+        TextView use = new TextView(this);
+        use.setText(Texts.t("Use the custom driver in:", "Używaj własnego sterownika w:"));
+        use.setTextSize(13);
+        use.setTypeface(Typeface.DEFAULT_BOLD);
+        use.setPadding(0, dp(10), 0, 0);
+        body.addView(use);
+        final String[] engines = GpuDriver.ENGINES;
+        final String[] engineNames = {"OpenGothic (Gothic, Gothic II, " + Texts.t("mods", "mody") + ")", "Gothic II New Balance", "Gothic 3"};
+        for (int k = 0; k < engines.length; ++k) {
+            final String engine = engines[k];
+            android.widget.CheckBox box = new android.widget.CheckBox(this);
+            box.setText(engineNames[k]);
+            box.setChecked(GpuDriver.usedBy(this, engine));
+            box.setOnCheckedChangeListener((v, on) -> GpuDriver.setUsedBy(this, engine, on));
+            body.addView(box);
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(body);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(scroll)
+                .setPositiveButton("OK", (d, w) -> {
+                    GpuDriver.select(this, choice[0] == 0 ? null : list.get(choice[0] - 1));
+                    Toast.makeText(this, Texts.t("From the next start of the game.", "Od następnego uruchomienia gry."), Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton(Texts.t("Add (.zip)", "Dodaj (.zip)"), (d, w) -> {
+                    Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    open.addCategory(Intent.CATEGORY_OPENABLE);
+                    open.setType("*/*");
+                    try {
+                        startActivityForResult(open, REQUEST_GPU_DRIVER);
+                    } catch (RuntimeException e) {
+                        Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
+                    }
+                });
+        if (!list.isEmpty())
+            b.setNegativeButton(Texts.t("Remove", "Usuń"), (d, w) -> {
+                if (choice[0] == 0) {
+                    Toast.makeText(this, Texts.t("Choose the driver to remove first.", "Najpierw zaznacz sterownik do usunięcia."), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                final GpuDriver.Driver drv = list.get(choice[0] - 1);
+                new AlertDialog.Builder(this)
+                        .setMessage(Texts.t("Remove the driver " + drv.title() + "?", "Usunąć sterownik " + drv.title() + "?"))
+                        .setPositiveButton(Texts.t("Remove", "Usuń"), (d2, w2) -> {
+                            GpuDriver.remove(this, drv);
+                            showGpuDriver();
+                        })
+                        .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                        .show();
+            });
+        b.show();
+    }
+
+    private void installGpuDriver(Uri uri) {
+        Toast.makeText(this, Texts.t("Installing the driver...", "Instalowanie sterownika..."), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                final GpuDriver.Driver d = GpuDriver.install(this, uri);
+                GpuDriver.select(this, d);
+                runOnUiThread(() -> {
+                    if (isFinishing())
+                        return;
+                    Toast.makeText(this, Texts.t("Driver " + d.title() + " installed and chosen.", "Sterownik " + d.title() + " zainstalowany i wybrany."),
+                            Toast.LENGTH_LONG).show();
+                    showGpuDriver();
+                });
+            } catch (IOException | RuntimeException e) {
+                final String why = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                runOnUiThread(() -> {
+                    if (isFinishing())
+                        return;
+                    new AlertDialog.Builder(this)
+                            .setTitle(Texts.t("The driver is not installed", "Sterownik nie został zainstalowany"))
+                            .setMessage(why)
+                            .setPositiveButton("OK", null)
+                            .show();
+                });
+            }
+        }, "gpu-driver").start();
+    }
+
+    /** The last game with a custom driver crashed before it ran for a while: the phone's driver is back, the player is told. */
+    private void gpuDriverCrashed() {
+        final GpuDriver.Driver d = GpuDriver.crashed(this);
+        if (d == null || isFinishing())
+            return;
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("GPU driver", "Sterownik GPU"))
+                .setMessage(Texts.t("The game closed soon after its start with the driver " + d.title() + ". The launcher uses the driver of the phone again; "
+                                + "you can choose the custom one again in the menu, GPU driver.",
+                        "Gra zamknęła się zaraz po starcie ze sterownikiem " + d.title() + ". Launcher wrócił do sterownika telefonu; "
+                                + "własny możesz wybrać ponownie w menu, Sterownik GPU."))
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     /** The tiles on the screen: the player chooses which games are shown; the choice is kept between starts. */

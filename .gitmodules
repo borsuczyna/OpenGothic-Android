@@ -30,3 +30,9 @@
 	path = g3
 	url = https://github.com/matixds99/Gothic-3-Android.git
 	branch = dev
+[submodule "lib/libadrenotools"]
+	path = lib/libadrenotools
+	url = https://github.com/bylaws/libadrenotools.git
+[submodule "lib/volk"]
+	path = lib/volk
+	url = https://github.com/zeux/volk.git

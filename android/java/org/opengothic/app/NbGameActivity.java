@@ -9,4 +9,9 @@ public final class NbGameActivity extends EngineActivity {
         // NativeActivity does not call JNI_OnLoad, the engine needs it to reach Haptics and Tts
         System.loadLibrary("Gothic2NotrNB");
     }
+
+    @Override
+    protected String engineKey() {
+        return "nb";
+    }
 }

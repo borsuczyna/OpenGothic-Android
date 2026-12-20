@@ -27,6 +27,8 @@ A second change is about null descriptors (a crash of the intro on Mali-G720, `v
 
 CMake applies it (`cmake/tempestpatch.cmake`, before Tempest is added), as for ZenKit. By hand: `git -C lib/Tempest apply --ignore-whitespace ../../patches/tempest-opengothic.patch`; make it again with `git -C lib/Tempest diff > patches/tempest-opengothic.patch`.
 
+`patches/tempest-gpu-driver.patch` comes after it, a patch of its own so that a tree with the first one only gets it too: on Android Vulkan goes through volk (`lib/volk`, the tag of the Vulkan SDK of the headers), so `VulkanApi` picks the `libvulkan.so` at run time. When the application names a custom driver in the environment (`TEMPEST_VK_DRIVER_DIR`, `TEMPEST_VK_DRIVER_NAME`, `TEMPEST_VK_HOOK_DIR`, set by `GpuDriver.java`), libadrenotools (`lib/libadrenotools`, arm64) loads it, Turnip on Adreno; otherwise, or when it fails, the driver of the phone. The driver that answers is written to `TEMPEST_VK_DRIVER_STATUS`. The pointers of volk are hidden, so the `libvulkan.so` that hwui loads into the process never takes their place. The same patch goes to the Tempest of New Balance (`nb/lib/Tempest`, the same commit), from `CMakeLists.txt` before the `nb-engine` project; without it New Balance keeps the phone's driver. Make it again with the four files of the change: `Engine/CMakeLists.txt`, `Engine/gapi/vulkanapi.cpp`, `Engine/gapi/vulkan/vulkan_sdk.h` and the new `Engine/gapi/vulkan/vvolk.cpp`.
+
 ## New Balance installer
 
 `nb-installer.py` is a self-contained patch with the unpacker of the New Balance installer (`docs/NB_INSTALLER.md`): it carries
