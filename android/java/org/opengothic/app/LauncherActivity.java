@@ -136,7 +136,6 @@ public final class LauncherActivity extends Activity {
     private SteamStore store;
     private SteamStore.Session session;
     private Set<Integer> owned;           // null: not known
-    private TextView accountButton;
     private TextView updateButton;
     private boolean updateAvailable;
     private UpdateCheck.Release updateRelease;
@@ -482,16 +481,34 @@ public final class LauncherActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    /** The two databases of mods of Gothic behind one tile of the header. */
-    private void chooseOnlineMods() {
-        final String[] items = {
-            "Spine\n" + Texts.t("the database of Clockwork Origins: mods in English, German, Polish, Russian", "baza Clockwork Origins: mody po angielsku, niemiecku, polsku, rosyjsku"),
-            "Sefaris\n" + Texts.t("sefaris.eu: Polish mods and translations", "sefaris.eu: polskie mody i spolszczenia")};
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(Texts.t("Mods of Gothic", "Mody do Gothica"))
-                .setItems(items, (d, which) -> startActivity(new Intent(this, which == 0 ? SpineActivity.class : SefarisActivity.class)))
-                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
-                .show();
+    /** The one menu of the header: the mods (Spine, Sefaris, the installed ones), the saves, the tiles, the folders, Steam. */
+    private void showMainMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        android.view.Menu m = menu.getMenu();
+        m.add(0, 1, 0, Texts.t("Mods: Spine", "Mody: Spine"));
+        m.add(0, 2, 1, Texts.t("Mods: Sefaris", "Mody: Sefaris"));
+        m.add(0, 3, 2, Texts.t("Installed mods", "Zainstalowane mody"));
+        m.add(0, 4, 3, Texts.t("Saves", "Zapisy"));
+        m.add(0, 5, 4, Texts.t("Location of saves and logs", "Lokalizacja zapisów i logów"));
+        m.add(0, 6, 5, Texts.t("Tiles", "Kafelki"));
+        if (session != null)
+            m.add(0, 7, 6, "Steam: " + (session.account.isEmpty() ? "Steam" : session.account));
+        else if (SteamBridge.available())
+            m.add(0, 7, 6, Texts.t("Sign in to Steam", "Zaloguj do Steam"));
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1: startActivity(new Intent(this, SpineActivity.class)); break;
+                case 2: startActivity(new Intent(this, SefarisActivity.class)); break;
+                case 3: startActivity(new Intent(this, ModsActivity.class)); break;
+                case 4: showSavePanel(); break;
+                case 5: showLocations(); break;
+                case 6: showTilesDialog(); break;
+                case 7: accountMenu(); break;
+                default: return false;
+            }
+            return true;
+        });
+        menu.show();
     }
 
     /** The tiles on the screen: the player chooses which games are shown; the choice is kept between starts. */
@@ -567,47 +584,15 @@ public final class LauncherActivity extends Activity {
         updateButton.setOnClickListener(v -> showUpdate());
         header.addView(updateButton);
 
-        // the mods of Gothic from the two databases, Spine and Sefaris: one tile, the choice comes after it (the header is narrow)
-        TextView online = chip("Spine/Sefaris");
-        online.setOnClickListener(v -> chooseOnlineMods());
-        LinearLayout.LayoutParams sp0 = new LinearLayout.LayoutParams(-2, -2);
-        sp0.setMargins(dp(6), 0, 0, 0);
-        header.addView(online, sp0);
-
-        TextView mods = chip(Texts.t("Mods", "Mody"));
-        mods.setOnClickListener(v -> startActivity(new Intent(this, ModsActivity.class)));
-        LinearLayout.LayoutParams mp0 = new LinearLayout.LayoutParams(-2, -2);
-        mp0.setMargins(dp(6), 0, 0, 0);
-        header.addView(mods, mp0);
-
-        TextView tiles = chip(Texts.t("Tiles", "Kafelki"));
-        tiles.setOnClickListener(v -> showTilesDialog());
-        LinearLayout.LayoutParams tp0 = new LinearLayout.LayoutParams(-2, -2);
-        tp0.setMargins(dp(6), 0, 0, 0);
-        header.addView(tiles, tp0);
-
-        // Keep save tools in one compact panel so the promotional game banner keeps
-        // the same flexible width it had before the save-import feature was added.
-        TextView saves = chip(Texts.t("Saves", "Zapisy"));
-        saves.setOnClickListener(v -> showSavePanel());
-        LinearLayout.LayoutParams savesParams = new LinearLayout.LayoutParams(-2, -2);
-        savesParams.setMargins(dp(6), 0, 0, 0);
-        header.addView(saves, savesParams);
-
-        // where the saves and the logs of Gothic 1, Gothic II and the Chronicles of Myrtana are (WorkDir.forGame)
-        TextView location = chip(Texts.t("Location", "Lokalizacja"));
-        location.setOnClickListener(v -> showLocations());
-        LinearLayout.LayoutParams locParams = new LinearLayout.LayoutParams(-2, -2);
-        locParams.setMargins(dp(6), 0, 0, 0);
-        header.addView(location, locParams);
-
-        accountButton = chip("");
-        accountButton.setMaxWidth(dp(120));
-        accountButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        accountButton.setOnClickListener(v -> accountMenu());
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
-        ap.setMargins(dp(6), 0, 0, 0);
-        header.addView(accountButton, ap);
+        // the mods, the saves, the tiles, the folders and the account behind one button: the banner of the game keeps the room
+        TextView menu = chip("\u2630");
+        menu.setTextSize(18);
+        menu.setPadding(dp(14), dp(4), dp(14), dp(4));
+        menu.setContentDescription(Texts.t("Menu", "Menu"));
+        menu.setOnClickListener(this::showMainMenu);
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(-2, -2);
+        menuParams.setMargins(dp(6), 0, 0, 0);
+        header.addView(menu, menuParams);
 
         // the games
         LinearLayout row = new LinearLayout(this);
@@ -652,8 +637,8 @@ public final class LauncherActivity extends Activity {
             }
         }
         if (count == 0) {
-            TextView hint = text(Texts.t("All tiles are hidden. Choose Tiles to show them again.",
-                    "Wszystkie kafelki są ukryte. Wybierz Kafelki, aby je pokazać."), 16, GREY);
+            TextView hint = text(Texts.t("All tiles are hidden. Choose Tiles in the menu \u2630 to show them again.",
+                    "Wszystkie kafelki są ukryte. Wybierz Kafelki w menu \u2630, aby je pokazać."), 16, GREY);
             hint.setGravity(Gravity.CENTER);
             cardsRow.addView(hint, new LinearLayout.LayoutParams(-1, -1));
             return;
@@ -924,10 +909,6 @@ public final class LauncherActivity extends Activity {
         Downloads.State dl = Downloads.state;
         Downloads.State busy = Downloads.running();
         boolean working = busy != null || importing >= 0;
-
-        accountButton.setText(session != null ? (session.account.isEmpty() ? "Steam" : session.account)
-                : Texts.t("Sign in", "Zaloguj"));
-        accountButton.setVisibility(session != null || SteamBridge.available() ? View.VISIBLE : View.GONE);
 
         for (int i = 0; i < GAMES.length; ++i) {
             Card c = cards[i];
