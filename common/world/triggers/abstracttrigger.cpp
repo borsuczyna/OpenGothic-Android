@@ -81,6 +81,7 @@ void AbstractTrigger::processEvent(const TriggerEvent& evt) {
     }
   if(fireDelay>0) {
     TriggerEvent ex(evt.target, evt.emitter, world.tickCount() + fireDelay, evt.type);
+    ex.instigator = evt.instigator;
     delayedEvent = std::move(ex);
     world.enableDefTrigger(*this);
     return;

@@ -3,6 +3,7 @@
 #include <zenkit/vobs/Misc.hh>
 #include <zenkit/vobs/Trigger.hh>
 #include <string>
+#include <memory>
 
 #include "world/objects/vob.h"
 #include "world/collisionzone.h"
@@ -10,6 +11,8 @@
 
 class Npc;
 class World;
+
+namespace zenkit { struct INpc; }
 
 class TriggerEvent final {
   public:
@@ -37,6 +40,9 @@ class TriggerEvent final {
     std::string       emitter;
     Type              type        = T_Trigger;
     uint64_t          timeBarrier = 0;
+    /// The npc that has set it off (the user of a mob): oCTriggerScript runs its function with SELF set to it, like
+    /// the original engine (CoM SQ127 checks SELF==PC_HERO). Not saved: an event of a save runs with SELF as it is
+    std::shared_ptr<zenkit::INpc> instigator;
     struct {
       zenkit::MoverMessageType msg = zenkit::MoverMessageType::FIXED_DIRECT;
       int32_t                  key = 0;
