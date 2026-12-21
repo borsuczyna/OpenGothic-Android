@@ -1065,6 +1065,19 @@ size_t World::setVobVisual(std::string_view name, bool show, bool collide) {
   return count;
   }
 
+/// The focus name of all the mobs of the vob name (the name of the vob, not of the focus)
+size_t World::setMobFocusName(std::string_view name, std::string_view focusSymbol) {
+  size_t count = 0;
+  auto   range = vobNames.equal_range(upperName(name));
+  for(auto i=range.first; i!=range.second; ++i) {
+    if(auto* mob = dynamic_cast<Interactive*>(i->second)) {
+      mob->setFocusName(focusSymbol);
+      ++count;
+      }
+    }
+  return count;
+  }
+
 bool World::vobPosition(std::string_view name, Tempest::Vec3& pos) const {
   auto range = vobNames.equal_range(upperName(name));
   if(range.first==range.second)

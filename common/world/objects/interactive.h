@@ -41,6 +41,8 @@ class Interactive : public Vob {
 
     std::string_view    tag() const;
     std::string_view    focusName() const;
+    /// the constant of the name in the focus (MOB_CHANGEFOCUSNAME of the scripts: oCMob.name)
+    void                setFocusName(std::string_view sym) { focName = sym; }
     bool                checkMobName(std::string_view dest) const;
     std::string_view    ownerName() const;
 

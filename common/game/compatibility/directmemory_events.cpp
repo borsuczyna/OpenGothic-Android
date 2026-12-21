@@ -1113,6 +1113,20 @@ void DirectMemory::setupQuiverFunctions() {
     w.setVobVisual(name,showVisual!=0,collDyn!=0);
     });
 
+  // MOB_CHANGEFOCUSNAME(vobName, parserSymbolName) writes oCMob.name and oCMob.focusNameIndex of the mobs of the name, found
+  // with MEM_SearchAllVobsByName; that finds only the movers here, so the name stayed MOBNAME_NOTHING: nothing in the focus
+  // (CoM, "Goraczka zlota": the cauldron, the sack, the chest and the bottles in the kitchen of the vineyard). The name of the
+  // mob is saved with it
+  safe("MOB_CHANGEFOCUSNAME", [this](std::string_view vobName, std::string_view symbol) -> int {
+    std::string sym(symbol);
+    for(char& c:sym)
+      c = char(std::toupper(static_cast<unsigned char>(c)));
+    if(vm.find_symbol_by_name(sym)==nullptr)
+      return 0;
+    gameScript.world().setMobFocusName(vobName,sym);
+    return 1;
+    });
+
   // the quivers of the characters of the world: the scripts walk through oWorld.voblist_npcs, here the hook of equipping is
   // given to every character with a bow, a frame later (the characters of the world exist then)
   safe("INIT_QUIVERS_ALWAYS", [this](){

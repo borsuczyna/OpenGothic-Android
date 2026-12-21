@@ -45,6 +45,10 @@ AbstractTrigger::AbstractTrigger(Vob* parent, World &world, const zenkit::Virtua
     respondToNpc       = trigger.respond_to_npc;
     respondToPlayer    = trigger.respond_to_pc;
     respondToObject    = trigger.respond_to_object;
+    if(data.type != VirtualObjectType::zCMover) {
+      touchNeedsCollide = true;
+      collideDynamic    = data.cd_dynamic;
+      }
     }
 
   world.addTrigger(this);
@@ -153,6 +157,8 @@ void AbstractTrigger::onIntersect(Npc& n) {
     return;
   if((n.isPlayer() ? !respondToPlayer : !respondToNpc) || !reactToOnTouch)
     return;
+  if(touchNeedsCollide && !collideDynamic)
+    return;
   if(!isEnabled())
     return;
   if(boxNpc.intersections().size()>0) {
@@ -163,6 +169,11 @@ void AbstractTrigger::onIntersect(Npc& n) {
   }
 
 void AbstractTrigger::tick(uint64_t) {
+  }
+
+void AbstractTrigger::setVobVisual(bool /*show*/, bool collDyn) {
+  if(touchNeedsCollide)
+    collideDynamic = collDyn;
   }
 
 void AbstractTrigger::save(Serialize& fout) const {
@@ -224,6 +235,8 @@ const std::vector<Npc*>& AbstractTrigger::intersections() const {
 
 void AbstractTrigger::Cb::onCollide(DynamicWorld::BulletBody& b) {
   if(!tg->respondToObject || !tg->reactToOnTouch)
+    return;
+  if(tg->touchNeedsCollide && !tg->collideDynamic)
     return;
   if(b.isSpell())
     return;

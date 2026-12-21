@@ -88,12 +88,20 @@ void InventoryRenderer::drawItem(int x, int y, int w, int h, const ::Item& item,
       mat.rotateOY(invY+roty);
       }
     else if(flg&ITM_CAT_ARMOR) {
-      static const float invX = 0;
-      static const float invY = -90;
-      static const float invZ = 180;
-      mat.rotateOX(invX+rotx);
-      mat.rotateOZ(invZ+rotz);
-      mat.rotateOY(invY+roty);
+      // An armor lies flat in its mesh (thin along Y): turned -90 around X it stands in front of the camera. The scripts give
+      // the same (CoM: INV_ROTX -90 for all its armors), an armor without a rotation of its own gets it too; the rows X and Z
+      // are swapped back here, the loop below swaps them for the other categories
+      if(rotx==0 && roty==0 && rotz==0)
+        rotx = -90;
+      mat.rotateOZ(rotz);
+      mat.rotateOX(rotx);
+      mat.rotateOY(roty);
+      for(int i=0; i<3; ++i) {
+        auto trX = mat.at(i,0);
+        auto trY = mat.at(i,2);
+        mat.set(i,0,trY);
+        mat.set(i,2,trX);
+        }
       }
     else if(flg&ITM_CAT_RUNE) {
       static const float invX = 90;

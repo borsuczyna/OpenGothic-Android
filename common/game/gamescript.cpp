@@ -1115,6 +1115,14 @@ static bool isInsideSolid(const DynamicWorld& dyn, const Vec3& p) {
   return hit>=7;
   }
 
+/// The shifted place is seen from the point at the height of the body: not behind a wall. The rays ignore the back faces, so both
+/// directions are tested
+static bool isReachable(const DynamicWorld& dyn, const Vec3& from, const Vec3& to) {
+  const auto a = from+Vec3(0,80,0);
+  const auto b = to  +Vec3(0,80,0);
+  return !dyn.ray(a,b).hasCol && !dyn.ray(b,a).hasCol;
+  }
+
 void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
   auto& dyn  = *world().physic();
   auto  pos0 = npc.position();
@@ -1160,6 +1168,9 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
           continue;
         if(isInsideSolid(dyn,p))
           continue; // two npc at the same way-point: the shifted one ended up inside of a pillar (Oric, OC hall)
+        if(d>0 && !isReachable(dyn,Vec3(pos0.x,ground0,pos0.z),p))
+          continue; // Wld_InsertNpc shifts by 150: the friend of Ewald (CoM, "Dostawa materialow") stood behind the wall of the
+                    // workshop, the fight did not end without him
         npc.setPosition(p);
         if(!npc.hasCollision()) {
           if(pass>0)
