@@ -555,5 +555,6 @@ void GameSession::initScripts(bool firstTime, bool afterLoad) {
     vm->getVm().call_function(init);
 
   if(!afterLoad)
-    wrld->resetPositionToTA();
+    wrld->resetPositionToTA(); else
+    vm->dmaGameLoaded();
   }

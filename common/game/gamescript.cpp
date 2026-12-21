@@ -359,6 +359,11 @@ void GameScript::dmaStatusScreen(bool show) {
     dma->eventStatusScreen(show);
   }
 
+void GameScript::dmaGameLoaded() {
+  if(dma!=nullptr)
+    dma->eventGameLoaded();
+  }
+
 void GameScript::dmaApplySettings() {
   if(dma!=nullptr)
     dma->eventApplySettings();
