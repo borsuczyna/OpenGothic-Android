@@ -359,6 +359,11 @@ void GameScript::dmaStatusScreen(bool show) {
     dma->eventStatusScreen(show);
   }
 
+void GameScript::dmaGameLoaded() {
+  if(dma!=nullptr)
+    dma->eventGameLoaded();
+  }
+
 void GameScript::dmaApplySettings() {
   if(dma!=nullptr)
     dma->eventApplySettings();
@@ -1115,6 +1120,14 @@ static bool isInsideSolid(const DynamicWorld& dyn, const Vec3& p) {
   return hit>=7;
   }
 
+/// The shifted place is seen from the point at the height of the body: not behind a wall. The rays ignore the back faces, so both
+/// directions are tested
+static bool isReachable(const DynamicWorld& dyn, const Vec3& from, const Vec3& to) {
+  const auto a = from+Vec3(0,80,0);
+  const auto b = to  +Vec3(0,80,0);
+  return !dyn.ray(a,b).hasCol && !dyn.ray(b,a).hasCol;
+  }
+
 void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
   auto& dyn  = *world().physic();
   auto  pos0 = npc.position();
@@ -1160,6 +1173,9 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
           continue;
         if(isInsideSolid(dyn,p))
           continue; // two npc at the same way-point: the shifted one ended up inside of a pillar (Oric, OC hall)
+        if(d>0 && !isReachable(dyn,Vec3(pos0.x,ground0,pos0.z),p))
+          continue; // Wld_InsertNpc shifts by 150: the friend of Ewald (CoM, "Dostawa materialow") stood behind the wall of the
+                    // workshop, the fight did not end without him
         npc.setPosition(p);
         if(!npc.hasCollision()) {
           if(pass>0)
@@ -3593,6 +3609,9 @@ void GameScript::ai_startstate(std::shared_ptr<zenkit::INpc> selfRef, int func, 
   if(self!=nullptr && func>0) {
     Npc*  oth = findNpc(vm.global_other());
     Npc*  vic = findNpc(vm.global_victim());
+    // The frame functions of the cutscenes (LeGo _FF_Hook) start ZS_TALK with no OTHER set: the character talks with the hero.
+    if(oth==nullptr && !self->isPlayer() && size_t(func)==ZS_Talk)
+      oth = owner.player();
     auto& st  = aiState(size_t(func));
     // Who starts a fight with whom and why (the reason is the script variable AIV_ATTACKREASON, the AR_* constants of B_Attack): this is what
     // the log needs when a group of characters joins a fight, see B_AssessFightSound and the scripts that call B_Attack.

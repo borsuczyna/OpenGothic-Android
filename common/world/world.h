@@ -222,6 +222,7 @@ class World final {
     void                 registerVob  (std::string_view name, Vob* vob);
     void                 unregisterVob(std::string_view name, Vob* vob);
     size_t               setVobVisual (std::string_view name, bool show, bool collide);
+    size_t               setMobFocusName(std::string_view name, std::string_view focusSymbol);
     bool                 vobPosition  (std::string_view name, Tempest::Vec3& pos) const;
 
     /// The crowns of the trees (the rain does not fall under them, the ground there is wet): the center of the crown, its radius and the top of it

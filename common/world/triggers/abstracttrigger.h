@@ -3,6 +3,7 @@
 #include <zenkit/vobs/Misc.hh>
 #include <zenkit/vobs/Trigger.hh>
 #include <string>
+#include <memory>
 
 #include "world/objects/vob.h"
 #include "world/collisionzone.h"
@@ -10,6 +11,8 @@
 
 class Npc;
 class World;
+
+namespace zenkit { struct INpc; }
 
 class TriggerEvent final {
   public:
@@ -37,6 +40,9 @@ class TriggerEvent final {
     std::string       emitter;
     Type              type        = T_Trigger;
     uint64_t          timeBarrier = 0;
+    /// The npc that has set it off (the user of a mob): oCTriggerScript runs its function with SELF set to it, like
+    /// the original engine (CoM SQ127 checks SELF==PC_HERO). Not saved: an event of a save runs with SELF as it is
+    std::shared_ptr<zenkit::INpc> instigator;
     struct {
       zenkit::MoverMessageType msg = zenkit::MoverMessageType::FIXED_DIRECT;
       int32_t                  key = 0;
@@ -59,6 +65,8 @@ class AbstractTrigger : public Vob {
 
     void                         save(Serialize& fout) const override;
     void                         load(Serialize &fin) override;
+    /// CHANGEVOBCOLLISION of the scripts: zCVob.collDetectionDynamic of a trigger switches its reaction to a touch
+    void                         setVobVisual(bool show, bool collideDynamic) override;
 
     /// The state of an original save: how many times it has fired yet and whether it is enabled
     void                         importOriginal(int32_t countLeft, bool enabled);
@@ -97,6 +105,11 @@ class AbstractTrigger : public Vob {
     bool                         respondToNpc       = true;
     bool                         respondToPlayer    = true;
     bool                         respondToObject    = true;
+    // zCVob.collDetectionDynamic: without it the original does not touch the trigger, only another trigger or a script fires
+    // it (Gothic 2: EVT_CRYPT_ROOM_01_TRIGGERENTRANCE has it and fires EVT_CRYPT_ROOM_01_TRIGGERSCRIPTENTRANCE, that has not;
+    // CoM switches TOMASHISTORY_SCRIPT_01/02 on with CHANGEVOBCOLLISION in the dialog DIA_TOMAS_WORK)
+    bool                         collideDynamic     = true;
+    bool                         touchNeedsCollide  = false;
 
     uint32_t                     emitCount = 0;
     bool                         disabled  = false;

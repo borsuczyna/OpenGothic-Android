@@ -478,12 +478,65 @@ void DirectMemory::eventDialogMessage(std::string& name, uint32_t& color, bool& 
   }
 
 /// The status screen of the player is shown or closed: the hooks of CoM write the texts of its items (UPDATE_MENU_ITEM)
+/// CoM: the show hook asks for the LeGo bar of the experience in the next frame (FF_ApplyOnceExt(STATUSSCREEN_CREATEEXPBAR)), the
+/// close hook deletes the bar by the handle it keeps. The frame functions stand while a menu is open, so the bar came after the
+/// close and stayed on the screen for good, red under the bar of the life. The bar is made at the show here. A show closes the
+/// shown screen first, a close without a show does nothing.
 void DirectMemory::eventStatusScreen(bool show) {
+  if(show && statusScreenShown)
+    eventStatusScreen(false);
+  if(!show && !statusScreenShown)
+    return;
+  statusScreenShown = show;
   const uint32_t adr = show ? HookAdr::StatusScreenShow : HookAdr::StatusScreenClose;
   if(!hasHook(adr))
     return;
   HookRegs r;
   fireHook(adr,r);
+
+  auto* create = vm.find_symbol_by_name("STATUSSCREEN_CREATEEXPBAR");
+  auto* active = vm.find_symbol_by_name("FF_ACTIVE");
+  auto* remove = vm.find_symbol_by_name("FF_REMOVE");
+  if(show && create!=nullptr && active!=nullptr && remove!=nullptr) {
+    const int fn = int(create->index());
+    if(vm.call_function<int>(active,fn)!=0) {
+      vm.call_function<void>(remove,fn);
+      vm.call_function<void>(create);
+      }
+    }
+  }
+
+/// A savegame keeps the handles of PermMem: the bars of the experience that the status screen of CoM had left (see above) come
+/// back with it. CoM makes its LeGo bars only there and for a boss (BOSS_BAR while BOSSUI): every other bar is deleted.
+void DirectMemory::eventGameLoaded() {
+  statusScreenShown = false;
+  auto* expBar  = vm.find_symbol_by_name("STATUSSCREEN_EXPBAR");
+  auto* bossBar = vm.find_symbol_by_name("BOSS_BAR");
+  auto* bossUi  = vm.find_symbol_by_name("BOSSUI");
+  auto* next    = vm.find_symbol_by_name("NEXTHANDLE");
+  auto* insts   = vm.find_symbol_by_name("HANDLESINSTANCE");
+  auto* barCls  = vm.find_symbol_by_name("_BAR@");
+  auto* htGet   = vm.find_symbol_by_name("_HT_GET");
+  auto* valid   = vm.find_symbol_by_name("HLP_ISVALIDHANDLE");
+  auto* del     = vm.find_symbol_by_name("BAR_DELETE");
+  for(auto* s:{expBar,bossBar,bossUi,next,insts})
+    if(s==nullptr || s->type()!=zenkit::DaedalusDataType::INT)
+      return;
+  if(barCls==nullptr || htGet==nullptr || valid==nullptr || del==nullptr || insts->get_int()==0)
+    return;
+  const int keep  = bossUi->get_int()!=0 ? bossBar->get_int() : 0;
+  const int count = next->get_int();
+  int deleted = 0;
+  for(int h=1; h<count; ++h) {
+    if(h==keep || vm.call_function<int>(valid,h)==0)
+      continue;
+    if(vm.call_function<int>(htGet,insts->get_int(),h)!=int(barCls->index()))
+      continue;
+    vm.call_function<void>(del,h);
+    ++deleted;
+    }
+  if(deleted>0)
+    Log::i("DMA: ",deleted," LeGo bars left by the status screen are deleted");
   }
 
 /// The main menu is closed in the game: the original calls CGameManager::ApplySomeSettings, the hooks of its beginning and
@@ -1111,6 +1164,20 @@ void DirectMemory::setupQuiverFunctions() {
       key += char(std::toupper(static_cast<unsigned char>(c)));
     vobStates[key] = VobState{showVisual!=0,collDyn!=0};
     w.setVobVisual(name,showVisual!=0,collDyn!=0);
+    });
+
+  // MOB_CHANGEFOCUSNAME(vobName, parserSymbolName) writes oCMob.name and oCMob.focusNameIndex of the mobs of the name, found
+  // with MEM_SearchAllVobsByName; that finds only the movers here, so the name stayed MOBNAME_NOTHING: nothing in the focus
+  // (CoM, "Goraczka zlota": the cauldron, the sack, the chest and the bottles in the kitchen of the vineyard). The name of the
+  // mob is saved with it
+  safe("MOB_CHANGEFOCUSNAME", [this](std::string_view vobName, std::string_view symbol) -> int {
+    std::string sym(symbol);
+    for(char& c:sym)
+      c = char(std::toupper(static_cast<unsigned char>(c)));
+    if(vm.find_symbol_by_name(sym)==nullptr)
+      return 0;
+    gameScript.world().setMobFocusName(vobName,sym);
+    return 1;
     });
 
   // the quivers of the characters of the world: the scripts walk through oWorld.voblist_npcs, here the hook of equipping is

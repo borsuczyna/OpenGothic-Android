@@ -275,8 +275,8 @@ if(ANDROID)
   add_android_apk(OpenGothic-apk
     PACKAGE_NAME org.opengothic.mobile
     # The version that the launcher compares with the release of the repository (UpdateCheck.java); the code grows with every release
-    VERSION_CODE 98
-    VERSION_NAME "0.9.8"
+    VERSION_CODE 99
+    VERSION_NAME "0.9.9"
     CODE Gothic2Notr
     MANIFEST android/AndroidManifest.xml
     JAVA_DIRS android/java
@@ -307,6 +307,27 @@ if(ANDROID)
   if(NOT TEMPEST_ANDROID_GRADLE_BUILD AND TARGET OpenGothic-apk AND EXISTS "${CMAKE_SOURCE_DIR}/nb/lib/Tempest/Engine/CMakeLists.txt")
     include(ExternalProject)
     set(NB_JNI "${CMAKE_BINARY_DIR}/nb-jni")
+    # custom GPU drivers (Turnip) in New Balance too: its Tempest (nb/lib/Tempest, the same commit as ours) gets the loader of
+    # Vulkan of ours (volk, libadrenotools), patches/tempest-gpu-driver.patch as lib/Tempest; a tree that has it is left alone
+    find_package(Git QUIET)
+    set(NB_GPU_PATCH "${CMAKE_SOURCE_DIR}/patches/tempest-gpu-driver.patch")
+    if(GIT_FOUND AND EXISTS "${NB_GPU_PATCH}" AND EXISTS "${CMAKE_SOURCE_DIR}/nb/lib/Tempest/.git")
+      execute_process(
+        COMMAND "${GIT_EXECUTABLE}" apply --ignore-whitespace --check --reverse "${NB_GPU_PATCH}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/nb/lib/Tempest"
+        RESULT_VARIABLE NB_GPU_PATCHED OUTPUT_QUIET ERROR_QUIET)
+      if(NOT NB_GPU_PATCHED EQUAL 0)
+        execute_process(
+          COMMAND "${GIT_EXECUTABLE}" apply --ignore-whitespace "${NB_GPU_PATCH}"
+          WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/nb/lib/Tempest"
+          RESULT_VARIABLE NB_GPU_APPLIED ERROR_VARIABLE NB_GPU_ERROR)
+        if(NB_GPU_APPLIED EQUAL 0)
+          message(STATUS "New Balance: patches/tempest-gpu-driver.patch applied")
+        else()
+          message(WARNING "New Balance: patches/tempest-gpu-driver.patch does not apply, New Balance has no custom GPU drivers:\n${NB_GPU_ERROR}")
+        endif()
+      endif()
+    endif()
     ExternalProject_Add(nb-engine
       SOURCE_DIR "${CMAKE_SOURCE_DIR}/nb"
       BINARY_DIR "${CMAKE_BINARY_DIR}/nb"
@@ -319,6 +340,9 @@ if(ANDROID)
         "-DCMAKE_BUILD_TYPE=Release"
         "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
         "-DGLSLANGVALIDATOR=${GLSLANGVALIDATOR}"
+        # the loader of Vulkan of nb/lib/Tempest (patches/tempest-gpu-driver.patch) takes them from our lib/
+        "-DTEMPEST_VOLK_DIR=${CMAKE_SOURCE_DIR}/lib/volk"
+        "-DTEMPEST_ADRENOTOOLS_DIR=${CMAKE_SOURCE_DIR}/lib/libadrenotools"
         # only the library: the APK is ours (add_android_apk of the project of NB stops at the options of the link)
         "-DTEMPEST_ANDROID_GRADLE_BUILD=ON"
       BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target Gothic2Notr
@@ -363,6 +387,20 @@ if(ANDROID)
     add_dependencies(OpenGothic-apk g3-engine)
     file(APPEND "${CMAKE_BINARY_DIR}/OpenGothic-apk/build.gradle"
       "\n// Gothic 3 (CMakeLists.txt, g3-engine)\nandroid.sourceSets.main.jniLibs.srcDirs += ['${G3_JNI}']\n")
+  endif()
+
+  # Custom GPU drivers (Turnip on Adreno): the hooks of libadrenotools (lib/libadrenotools, added by Tempest) are libraries of the
+  # APK of their own; the application copies them out to its files before an engine starts (android/java/.../GpuDriver.java).
+  if(NOT TEMPEST_ANDROID_GRADLE_BUILD AND TARGET OpenGothic-apk AND TARGET main_hook AND TARGET hook_impl)
+    set(GPU_JNI "${CMAKE_BINARY_DIR}/gpu-jni")
+    add_custom_target(gpu-hooks
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${GPU_JNI}/${ANDROID_ABI}"
+      COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:main_hook>" "$<TARGET_FILE:hook_impl>" "${GPU_JNI}/${ANDROID_ABI}/"
+      DEPENDS main_hook hook_impl
+      VERBATIM)
+    add_dependencies(OpenGothic-apk gpu-hooks)
+    file(APPEND "${CMAKE_BINARY_DIR}/OpenGothic-apk/build.gradle"
+      "\n// hooks of libadrenotools for custom GPU drivers (CMakeLists.txt, gpu-hooks)\nandroid.sourceSets.main.jniLibs.srcDirs += ['${GPU_JNI}']\n")
   endif()
 endif()
 

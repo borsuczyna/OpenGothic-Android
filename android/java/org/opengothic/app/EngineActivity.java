@@ -4,6 +4,8 @@ import android.app.NativeActivity;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.WindowManager;
@@ -14,9 +16,18 @@ import android.view.WindowManager;
  * Gothic3GameActivity (the port of Gothic 3, g3/). Each has a process of its own, the libraries are never loaded together.
  */
 abstract class EngineActivity extends NativeActivity {
+    /**
+     * The engine for the choice of the custom GPU driver (GpuDriver.ENGINES): all three read it (TEMPEST_VK_*, New Balance by
+     * patches/tempest-gpu-driver.patch), the player chooses for which of them it is used.
+     */
+    protected abstract String engineKey();
+
     @Override
     public void onCreate(Bundle state) {
         LifecycleLog.begin(this);
+        // before the engine starts its thread: it reads the environment when it opens Vulkan
+        GpuDriver.prepareEngine(this, engineKey());
+        new Handler(Looper.getMainLooper()).postDelayed(() -> GpuDriver.confirm(this), GpuDriver.TRIAL_MS);
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -72,6 +83,8 @@ abstract class EngineActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         LifecycleLog.note("onDestroy, finishing " + isFinishing() + ", changing configurations " + isChangingConfigurations());
+        if (isFinishing())
+            GpuDriver.confirm(this);   // the game ended by itself, the driver did not crash it
         super.onDestroy();
     }
 

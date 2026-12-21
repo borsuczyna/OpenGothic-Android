@@ -41,6 +41,8 @@ class Interactive : public Vob {
 
     std::string_view    tag() const;
     std::string_view    focusName() const;
+    /// the constant of the name in the focus (MOB_CHANGEFOCUSNAME of the scripts: oCMob.name)
+    void                setFocusName(std::string_view sym) { focName = sym; }
     bool                checkMobName(std::string_view dest) const;
     std::string_view    ownerName() const;
 
@@ -54,7 +56,7 @@ class Interactive : public Vob {
     int32_t             stateId() const { return state; }
     int32_t             stateCount() const { return stateNum; }
     bool                setMobState(std::string_view scheme,int32_t st) override;
-    void                emitTriggerEvent(TriggerEvent::Type type) const;
+    void                emitTriggerEvent(TriggerEvent::Type type, const Npc& npc) const;
     void                emitSoundEffect(std::string_view sound, float range, bool freeSlot);
     std::string_view    schemeName() const;
     std::string_view    posSchemeName() const;

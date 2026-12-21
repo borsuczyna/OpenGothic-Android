@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 /**
  * Is there a newer version of the application: the release of the repository has the number of the version in its name
- * (the tag of it does not change). The release also carries the APK: {@link AppUpdate} downloads and installs it.
+ * (the tag of it does not change). The release also carries the APK: the launcher opens its link in the browser, which downloads and installs it.
  */
 final class UpdateCheck {
     private UpdateCheck() {

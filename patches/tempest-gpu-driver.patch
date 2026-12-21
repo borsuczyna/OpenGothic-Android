@@ -1,0 +1,194 @@
+diff --git a/Engine/CMakeLists.txt b/Engine/CMakeLists.txt
+index 67631264..861548ef 100644
+--- a/Engine/CMakeLists.txt
++++ b/Engine/CMakeLists.txt
+@@ -174,7 +174,28 @@ if(TEMPEST_BUILD_VULKAN)
+   endif()
+ 
+   target_include_directories(${PROJECT_NAME} PRIVATE "$ENV{VULKAN_SDK}/include")
+-  if(WIN32)
++
++  # Android: Vulkan through volk (lib/volk next to Tempest), so VulkanApi picks the libvulkan.so at run time: the system one, or a
++  # custom driver (Turnip on Adreno) loaded by libadrenotools (lib/libadrenotools, arm64 only). Without volk Tempest links
++  # libvulkan.so as before.
++  set(TEMPEST_VOLK_DIR         "${CMAKE_CURRENT_SOURCE_DIR}/../../volk"           CACHE PATH "volk (Android)")
++  set(TEMPEST_ADRENOTOOLS_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/../../libadrenotools" CACHE PATH "libadrenotools (Android arm64)")
++  if(ANDROID AND EXISTS "${TEMPEST_VOLK_DIR}/volk.h")
++    target_compile_definitions(${PROJECT_NAME} PRIVATE TEMPEST_VOLK VK_NO_PROTOTYPES VK_USE_PLATFORM_ANDROID_KHR)
++    target_include_directories(${PROJECT_NAME} PRIVATE "${TEMPEST_VOLK_DIR}")
++    target_link_libraries(${PROJECT_NAME} PRIVATE dl)
++    if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a" AND EXISTS "${TEMPEST_ADRENOTOOLS_DIR}/lib/linkernsbypass/CMakeLists.txt")
++      if(NOT TARGET adrenotools)
++        add_subdirectory("${TEMPEST_ADRENOTOOLS_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/adrenotools" EXCLUDE_FROM_ALL)
++        # the hooks are libraries of the APK (the application copies them out): pages of 16 KB like the engine
++        foreach(hook hook_impl main_hook)
++          target_link_options(${hook} PRIVATE "-Wl,-z,max-page-size=16384")
++        endforeach()
++      endif()
++      target_compile_definitions(${PROJECT_NAME} PRIVATE TEMPEST_ADRENOTOOLS)
++      target_link_libraries(${PROJECT_NAME} PRIVATE adrenotools)
++    endif()
++  elseif(WIN32)
+     target_link_libraries(${PROJECT_NAME} PRIVATE vulkan-1)
+   else()
+     target_link_libraries(${PROJECT_NAME} PRIVATE vulkan)
+diff --git a/Engine/gapi/vulkan/vulkan_sdk.h b/Engine/gapi/vulkan/vulkan_sdk.h
+index a3d7296f..fdf1e8c7 100644
+--- a/Engine/gapi/vulkan/vulkan_sdk.h
++++ b/Engine/gapi/vulkan/vulkan_sdk.h
+@@ -2,3 +2,12 @@
+ 
+ #define VK_DEFINE_NON_DISPATCHABLE_HANDLE(object) typedef uint64_t object;
+ #include <vulkan/vulkan.h>
++
++#if defined(TEMPEST_VOLK)
++// Android: the functions of Vulkan are pointers that volk fills from the libvulkan.so picked at run time (VulkanApi: the system
++// one, or a custom driver loaded by libadrenotools). Hidden, so the functions of the system libvulkan.so of the process (hwui
++// loads it) never take the place of these pointers.
++#pragma GCC visibility push(hidden)
++#include <volk.h>
++#pragma GCC visibility pop
++#endif
+diff --git a/Engine/gapi/vulkanapi.cpp b/Engine/gapi/vulkanapi.cpp
+index 5edcd9d6..8d6518cb 100644
+--- a/Engine/gapi/vulkanapi.cpp
++++ b/Engine/gapi/vulkanapi.cpp
+@@ -42,6 +42,97 @@ static const std::initializer_list<const char*> validationLayersLunarg = {
+   "VK_LAYER_LUNARG_core_validation"
+   };
+ 
++#if defined(TEMPEST_VOLK)
++#include <dlfcn.h>
++#include <cstdio>
++#include <cstdlib>
++#if defined(TEMPEST_ADRENOTOOLS)
++#include <adrenotools/driver.h>
++#endif
++
++// Which libvulkan.so gives the functions: what the application asks for comes in the environment, set before the engine starts.
++//   TEMPEST_VK_DRIVER_DIR   folder of a custom driver (Turnip...), private to the application, with '/' at its end
++//   TEMPEST_VK_DRIVER_NAME  its library, as named in the meta.json of the package
++//   TEMPEST_VK_HOOK_DIR     folder of libmain_hook.so and libhook_impl.so of libadrenotools
++//   TEMPEST_VK_DRIVER_STATUS file that is told which driver runs: "custom", "system" or "fallback", then the driver itself
++static const char* vkEnv(const char* name) {
++  const char* v = std::getenv(name);
++  return (v!=nullptr && v[0]!='\0') ? v : nullptr;
++  }
++
++static void vkStatus(const char* kind, const std::string& driver) {
++  const char* path = vkEnv("TEMPEST_VK_DRIVER_STATUS");
++  if(path==nullptr)
++    return;
++  if(FILE* f = std::fopen(path,"w")) {
++    std::fprintf(f,"%s\n%s\n",kind,driver.c_str());
++    std::fclose(f);
++    }
++  }
++
++static const char* vkLoadedKind = "system";
++
++static void vkLoadLibrary() {
++  static bool loaded = false;
++  if(loaded)
++    return;
++#if defined(TEMPEST_ADRENOTOOLS)
++  const char* dir  = vkEnv("TEMPEST_VK_DRIVER_DIR");
++  const char* name = vkEnv("TEMPEST_VK_DRIVER_NAME");
++  const char* hook = vkEnv("TEMPEST_VK_HOOK_DIR");
++  if(dir!=nullptr && name!=nullptr && hook!=nullptr) {
++    void* lib  = adrenotools_open_libvulkan(RTLD_NOW|RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, hook, dir, name, nullptr, nullptr);
++    auto  gipa = lib!=nullptr ? PFN_vkGetInstanceProcAddr(dlsym(lib,"vkGetInstanceProcAddr")) : nullptr;
++    if(gipa!=nullptr) {
++      volkInitializeCustom(gipa);
++      vkLoadedKind = "custom";
++      Log::i("VulkanApi: custom driver ", dir, name);
++      loaded = true;
++      return;
++      }
++    vkLoadedKind = "fallback";
++    Log::e("VulkanApi: custom driver ", dir, name, " is not loaded (", lib==nullptr ? "libadrenotools" : "vkGetInstanceProcAddr",
++           "), the system driver is used");
++    }
++#endif
++  if(volkInitialize()!=VK_SUCCESS) {
++    vkStatus("none","no libvulkan.so");
++    throw std::system_error(Tempest::GraphicsErrc::NoDevice);
++    }
++  loaded = true;
++  }
++
++// The driver that answers: with the hook of libadrenotools failing the system one comes back silently, so it is told by its name.
++static void vkLogDrivers(VkInstance instance) {
++  uint32_t count = 0;
++  vkEnumeratePhysicalDevices(instance, &count, nullptr);
++  std::vector<VkPhysicalDevice> devices(count);
++  vkEnumeratePhysicalDevices(instance, &count, devices.data());
++
++  std::string first;
++  for(auto dev:devices) {
++    VkPhysicalDeviceProperties props = {};
++    vkGetPhysicalDeviceProperties(dev, &props);
++    std::string driver = props.deviceName;
++    if(vkGetPhysicalDeviceProperties2!=nullptr && props.apiVersion>=VK_API_VERSION_1_2) {
++      VkPhysicalDeviceDriverProperties drv = {};
++      drv.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
++      VkPhysicalDeviceProperties2 p2 = {};
++      p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
++      p2.pNext = &drv;
++      vkGetPhysicalDeviceProperties2(dev, &p2);
++      driver += std::string(", ") + drv.driverName + " " + drv.driverInfo;
++      }
++    driver += ", Vulkan " + std::to_string(VK_API_VERSION_MAJOR(props.apiVersion)) + "." + std::to_string(VK_API_VERSION_MINOR(props.apiVersion))
++            + "." + std::to_string(VK_API_VERSION_PATCH(props.apiVersion));
++    Log::i("VulkanApi: ", vkLoadedKind, " driver: ", driver);
++    if(first.empty())
++      first = driver;
++    }
++  vkStatus(vkLoadedKind, first);
++  }
++#endif
++
+ static bool layerSupport(const std::vector<VkLayerProperties>& list, const std::initializer_list<const char*> dest) {
+   for(auto& i:dest) {
+     bool found=false;
+@@ -94,6 +185,9 @@ static std::vector<VkExtensionProperties> instExtensionsList() {
+ struct Tempest::VulkanApi::Impl {
+   Impl(bool validation)
+     :validation(validation) {
++#if defined(TEMPEST_VOLK)
++    vkLoadLibrary();
++#endif
+     std::initializer_list<const char*> validationLayers={};
+     if(validation) {
+       validationLayers = checkValidationLayerSupport();
+@@ -143,6 +237,10 @@ struct Tempest::VulkanApi::Impl {
+     VkResult ret = vkCreateInstance(&createInfo,nullptr,&instance);
+     if(ret!=VK_SUCCESS)
+       throw std::system_error(Tempest::GraphicsErrc::NoDevice);
++#if defined(TEMPEST_VOLK)
++    volkLoadInstance(instance);
++    vkLogDrivers(instance);
++#endif
+ 
+     if(validation) {
+       auto vkCreateDebugReportCallbackEXT = PFN_vkCreateDebugReportCallbackEXT (vkGetInstanceProcAddr(instance,"vkCreateDebugReportCallbackEXT"));
+diff --git a/Engine/gapi/vulkan/vvolk.cpp b/Engine/gapi/vulkan/vvolk.cpp
+new file mode 100644
+index 00000000..dfdfdf51
+--- /dev/null
++++ b/Engine/gapi/vulkan/vvolk.cpp
+@@ -0,0 +1,14 @@
++// The pointers of volk (gapi/vulkan/vulkan_sdk.h), built with the same handle types and visibility as their declarations.
++#if defined(TEMPEST_BUILD_VULKAN) && defined(TEMPEST_VOLK)
++#include "vulkan_sdk.h"
++
++// the system headers of volk.c first: dlopen and the others stay as the system declares them, only the pointers are hidden
++#include <dlfcn.h>
++#include <stdlib.h>
++#include <string.h>
++
++#pragma GCC visibility push(hidden)
++#define VOLK_IMPLEMENTATION
++#include <volk.h>
++#pragma GCC visibility pop
++#endif

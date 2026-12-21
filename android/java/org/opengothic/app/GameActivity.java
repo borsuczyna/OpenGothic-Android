@@ -6,4 +6,9 @@ public final class GameActivity extends EngineActivity {
         // NativeActivity does not call JNI_OnLoad, the engine needs it to reach Haptics
         System.loadLibrary("Gothic2Notr");
     }
+
+    @Override
+    protected String engineKey() {
+        return "og";
+    }
 }

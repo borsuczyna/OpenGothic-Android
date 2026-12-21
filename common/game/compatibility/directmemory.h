@@ -109,6 +109,7 @@ class DirectMemory {
     bool        inFinalBoards();
     bool        takeInventoryClose();
     void        eventStatusScreen(bool show);
+    void        eventGameLoaded();
     void        eventApplySettings();
     void        eventCsCamera(bool trigger);
     void        eventEarthquake(bool trigger);
@@ -267,6 +268,7 @@ class DirectMemory {
     std::map<std::string,VobState>   vobStates;          // CHANGEVOBCOLLISION of the scripts: "WORLD|VOB" -> the state
     bool                             vobStatesPending = false;
     bool                             inDropUnconscious = false;   // the hook of oCNpc::DropUnconscious is running
+    bool                             statusScreenShown = false;   // the show hook of the status screen ran, its close not yet
     bool                             keepHandWeapons   = false;   // and it has taken the weapons from the hands
     ptr32_t                          dropMessage = 0;       // the message of EV_DropVob that the hook is asked about
     bool                             dropCancelled = false;

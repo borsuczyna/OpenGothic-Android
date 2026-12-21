@@ -154,7 +154,14 @@ void Controls::combatLayout(bool armed) {
     return;
   combat = armed;
   if(current==Mode::Game && !editing) {
-    cancel();
+    // Button indices belong to the old profile. The floating stick and camera
+    // have independent touch owners and can continue through the layout change.
+    for(auto& [id,finger]:fingers) {
+      if(finger.button>=0) {
+        cancelFinger(finger);
+        finger.button = -1;
+        }
+      }
     rebuild();
     }
   }

@@ -297,9 +297,7 @@ public final class SteamDownloadService extends Service {
     }
 
     static boolean isInstallation(File dir) {
-        return new File(dir, "Data").isDirectory()
-                && new File(dir, "_work").isDirectory()
-                && new File(dir, "System").isDirectory();
+        return GameRoots.isInstallation(dir);
     }
 
     private static void remove(File f) {

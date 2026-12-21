@@ -8,4 +8,8 @@ package org.opengothic.app;
  * The folder of the game comes in g3path.txt of the files of the application (Gothic3Engine.prepare).
  */
 public final class Gothic3GameActivity extends EngineActivity {
+    @Override
+    protected String engineKey() {
+        return "g3";
+    }
 }

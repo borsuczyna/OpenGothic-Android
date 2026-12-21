@@ -1702,7 +1702,13 @@ void Npc::changeAttribute(Attribute a, int32_t val, bool allowUnconscious, const
 
   // Ikarus and LeGo mods hook oCNpc::ChangeAttribute and may change the value
   const bool hit = attacker!=nullptr && a==ATR_HITPOINTS && val<0;
+  const int32_t asked = val;
   val = owner.script().dmaChangeAttribute(*this,int(a),val);
+  // CoM (OCNPC__CHANGEATTRIBUTE_HOOK): a hit that would kill an NPC_FLAG_IMPORTANT character leaves it 1 HP. Such a
+  // character cannot die, so it is knocked out even by an enemy: Pablo in the warehouse of "Nieuczciwa konkurencja"
+  // (Q206) fights with AR_KILL and the quest goes on when he lies unconscious. He stood at 1 HP and fought forever.
+  const bool savedByHook = hit && asked!=val && hnpc->attribute[ATR_HITPOINTS]+asked<=0 &&
+                           hnpc->attribute[ATR_HITPOINTS]+val>=1 && isHuman() && !isDown() && !isPlayer();
   // An important NPC already at 1 HP can have the entire hit absorbed by
   // the protection hook. It still needs to finish a scripted knockout.
   if(val==0 && !(hit && attribute(ATR_HITPOINTS)==1))
@@ -1734,6 +1740,8 @@ void Npc::changeAttribute(Attribute a, int32_t val, bool allowUnconscious, const
 
   if(a==ATR_HITPOINTS) {
     if(hit && val<=0 && attribute(ATR_HITPOINTS)<=1 && !isDown() && isScriptedSparringHit(*attacker))
+      onNoHealth(false,HS_Dead);
+    else if(savedByHook && !isImmortal())
       onNoHealth(false,HS_Dead);
     else if(val!=0)
       checkHealth(true,allowUnconscious);
@@ -3307,7 +3315,9 @@ void Npc::tick(uint64_t dt) {
 
 bool Npc::prepareTurn() {
   const auto st = bodyStateMasked();
-  if(interactive()==nullptr && (st==BS_WALK || st==BS_SNEAK)) {
+  // Wait for the step to end, not for the sneak mode: standing in S_SNEAK has BS_SNEAK as the sneak walk. The hero who
+  // sneaked into the cutscene of the warehouse of Q206 (CoM) never turned to Pablo and the scene stood still.
+  if(interactive()==nullptr && (st==BS_WALK || st==BS_SNEAK) && !isStanding()) {
     visual.stopWalkAnim(*this);
     setAnimRotate(0);
     return false;
@@ -3451,6 +3461,19 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         }
       break;
     case AI_StartState: {
+      // The scripts send a character that is in its daily routine to a new state. When it has just reached the way point of the
+      // routine, but the routine still has to take it to the free point where it stands, the new state would keep it at the way
+      // point (the militia vow of Chronicles: Roderich stopped behind the tower of the lookout, out of the cutscene camera).
+      // Let the loop of the routine run once more: it queues the walk to the free point, and the new state waits behind it.
+      if(&queue==&aiQueue && queue.size()==0 && isInRoutine(aiState.funcIni) &&
+         currentFp!=nullptr && !currentFp->isFreePoint() && aiState.loopNextTime<=owner.tickCount()) {
+        const ScriptFn st = aiState.funcIni;
+        tickRoutine();
+        if(aiState.funcIni==st && queue.size()>0) {
+          queue.pushBack(std::move(act));
+          break;
+          }
+        }
       // NOTE: a new state can be stater within a daly routiine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
       // In such cases it's important to preserve aiState.eTime.
       // The mods of Ikarus queue the commands after the one that starts a state (the lines of a character of a trialog after

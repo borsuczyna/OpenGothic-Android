@@ -541,8 +541,12 @@ bool hasSource(int32_t source, uint32_t mask) {
   return (uint32_t(source) & mask)==mask;
   }
 
+/// Android gives a keyboard with arrows (Bluetooth, USB) the source KEYBOARD|DPAD: its arrows walk and turn, as before the
+/// gamepad was handled (0.8.3). A keyboard never has the source GAMEPAD; a D-pad alone (no keyboard) is a gamepad's
 bool isPadSource(int32_t source) {
-  return hasSource(source,uint32_t(AINPUT_SOURCE_GAMEPAD)) || hasSource(source,uint32_t(AINPUT_SOURCE_DPAD));
+  if(hasSource(source,uint32_t(AINPUT_SOURCE_GAMEPAD)))
+    return true;
+  return hasSource(source,uint32_t(AINPUT_SOURCE_DPAD)) && !hasSource(source,uint32_t(AINPUT_SOURCE_KEYBOARD));
   }
 
 /// The buttons that only a gamepad has; the D-pad is a gamepad's only when the source says so (a keyboard has the arrows too)

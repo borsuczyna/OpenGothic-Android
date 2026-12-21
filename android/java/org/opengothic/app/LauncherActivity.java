@@ -64,6 +64,7 @@ public final class LauncherActivity extends Activity {
     private static final int REQUEST_IMPORT_SAVES = 5;
     private static final int REQUEST_STORAGE = 6;
     private static final int REQUEST_ORIGINAL_SAVE = 7;
+    private static final int REQUEST_GPU_DRIVER = 8;
     private static final String[] SAVE_GAMES = {
             "Gothic 1", "Gothic 2", "Gothic 2 Noc Kruka", "Gothic 2 Kroniki Myrtany"
     };
@@ -127,13 +128,15 @@ public final class LauncherActivity extends Activity {
         TextView menu;
     }
 
+    private static final String PREF_HIDDEN_TILES = "hiddenTiles";
+
     private final Card[] cards = new Card[GAMES.length];
+    private LinearLayout cardsRow;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private SteamStore store;
     private SteamStore.Session session;
     private Set<Integer> owned;           // null: not known
-    private TextView accountButton;
     private TextView updateButton;
     private boolean updateAvailable;
     private UpdateCheck.Release updateRelease;
@@ -223,10 +226,14 @@ public final class LauncherActivity extends Activity {
         }, "update-check").start();
     }
 
-    /** The newer version: the player is asked, then the APK of the release is downloaded and the system asks to install it. */
+    /**
+     * The newer version: the player is asked, then the link of the APK of the release is opened in the browser, which downloads it and
+     * installs it. The launcher itself neither downloads nor installs packages: Google Play Protect blocks an application that does
+     * ("harmful application", 2026-11-28 and again 2026-12-20).
+     */
     private void showUpdate() {
         final UpdateCheck.Release release = updateRelease;
-        if (release == null || AppUpdate.running())
+        if (release == null)
             return;
         final boolean hasApk = !release.apkUrl.isEmpty();
         String size = release.apkSize > 0 ? " (" + (release.apkSize + 1048575) / 1048576 + " MB)" : "";
@@ -234,12 +241,14 @@ public final class LauncherActivity extends Activity {
                 .setTitle(Texts.t("Update available", "Dostępna aktualizacja") + " " + release.version)
                 .setMessage(Texts.t("Your version: ", "Twoja wersja: ") + version() + "\n\n"
                         + (hasApk
-                        ? Texts.t("Download the new version" + size + " and install it now? Android asks to confirm the installation. Your games and saves stay.",
-                                "Pobrać nową wersję" + size + " i zainstalować teraz? Android poprosi o potwierdzenie instalacji. Gry i zapisy zostają.")
-                        : Texts.t("The release has no APK to install by itself. Open its page?", "Wydanie nie ma pliku APK do automatycznej instalacji. Otworzyć jego stronę?")))
+                        ? Texts.t("The browser downloads the new version" + size + ". When it is done, open the file from the notification "
+                                        + "of the browser (or from Downloads) and confirm the installation. Your games and saves stay.",
+                                "Przeglądarka pobierze nową wersję" + size + ". Gdy skończy, otwórz plik z powiadomienia przeglądarki "
+                                        + "(albo z Pobranych) i potwierdź instalację. Gry i zapisy zostają.")
+                        : Texts.t("The release has no APK. Open its page?", "Wydanie nie ma pliku APK. Otworzyć jego stronę?")))
                 .setNegativeButton(Texts.t("Later", "Później"), null);
         if (hasApk) {
-            b.setPositiveButton(Texts.t("Install", "Zainstaluj"), (d, w) -> startUpdate());
+            b.setPositiveButton(Texts.t("Download", "Pobierz"), (d, w) -> openUrl(release.apkUrl));
             b.setNeutralButton(Texts.t("Release page", "Strona wydania"), (d, w) -> openReleasePage());
         } else {
             b.setPositiveButton(Texts.t("Release page", "Strona wydania"), (d, w) -> openReleasePage());
@@ -248,61 +257,15 @@ public final class LauncherActivity extends Activity {
     }
 
     private void openReleasePage() {
-        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCheck.PAGE)));
+        openUrl(UpdateCheck.PAGE);
     }
 
-    private void startUpdate() {
-        if (updateRelease == null)
-            return;
-        if (!AppUpdate.canInstall(this)) {
-            // Android lets an application install packages only after the player has allowed it, once, in the settings of the application
-            new AlertDialog.Builder(this)
-                    .setMessage(Texts.t("Android needs your permission for the launcher to install updates. Allow it on the next screen, come back and choose the update again.",
-                            "Android wymaga Twojej zgody, żeby launcher mógł instalować aktualizacje. Zezwól na następnym ekranie, wróć i wybierz aktualizację jeszcze raz."))
-                    .setPositiveButton(Texts.t("Open settings", "Otwórz ustawienia"), (d, w) -> {
-                        try {
-                            startActivity(AppUpdate.permissionIntent(this));
-                        } catch (RuntimeException e) {
-                            openReleasePage();
-                        }
-                    })
-                    .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
-                    .show();
-            return;
-        }
-        // the APK is written to the session of the installer, and the installer unpacks it: twice its size at least
-        if (getFilesDir().getUsableSpace() < Math.max(300L * 1024 * 1024, 2 * updateRelease.apkSize)) {
-            new AlertDialog.Builder(this)
-                    .setMessage(Texts.t("There is not enough free space on the phone.", "Brakuje wolnego miejsca w telefonie."))
-                    .setPositiveButton("OK", null).show();
-            return;
-        }
-        AppUpdate.start(this, updateRelease, () -> runOnUiThread(this::updateProgress));
-        updateProgress();
-    }
-
-    /** The chip shows the download; a failure is told once. */
-    private void updateProgress() {
-        if (updateButton == null || isFinishing())
-            return;
-        int p = AppUpdate.percent;
-        if (p >= 0) {
-            updateButton.setText(p >= 101 ? Texts.t("Installing...", "Instalacja...")
-                    : Texts.t("Downloading ", "Pobieranie ") + p + "%");
-            updateButton.setVisibility(View.VISIBLE);
-            return;
-        }
-        updateButton.setText(Texts.t("Update available", "Dostępna aktualizacja"));
-        updateButton.setVisibility(updateAvailable ? View.VISIBLE : View.GONE);
-        if (!AppUpdate.error.isEmpty()) {
-            final String why = AppUpdate.error;
-            AppUpdate.error = "";
-            new AlertDialog.Builder(this)
-                    .setTitle(Texts.t("The update failed", "Aktualizacja się nie udała"))
-                    .setMessage(why)
-                    .setPositiveButton(Texts.t("Release page", "Strona wydania"), (d, w) -> openReleasePage())
-                    .setNegativeButton(Texts.t("Close", "Zamknij"), null)
-                    .show();
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (RuntimeException e) {
+            // no browser
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -319,6 +282,7 @@ public final class LauncherActivity extends Activity {
     protected void onResume() {
         super.onResume();
         NbInstallUi.onResume(this);   // New Balance installer
+        gpuDriverCrashed();
         if (external == null)
             return;
         reloadSession();
@@ -456,6 +420,11 @@ public final class LauncherActivity extends Activity {
             runOriginalSaveImport(data.getData());
             return;
         }
+        if (request == REQUEST_GPU_DRIVER) {
+            if (result == RESULT_OK && data != null && data.getData() != null)
+                installGpuDriver(data.getData());
+            return;
+        }
         if (request == REQUEST_IMPORT_SAVES || request == REQUEST_EXPORT_SAVES) {
             if (result != RESULT_OK || data == null || data.getData() == null)
                 return;
@@ -479,14 +448,245 @@ public final class LauncherActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    /** The two databases of mods of Gothic behind one tile of the header. */
-    private void chooseOnlineMods() {
-        final String[] items = {
-            "Spine\n" + Texts.t("the database of Clockwork Origins: mods in English, German, Polish, Russian", "baza Clockwork Origins: mody po angielsku, niemiecku, polsku, rosyjsku"),
-            "Sefaris\n" + Texts.t("sefaris.eu: Polish mods and translations", "sefaris.eu: polskie mody i spolszczenia")};
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(Texts.t("Mods of Gothic", "Mody do Gothica"))
-                .setItems(items, (d, which) -> startActivity(new Intent(this, which == 0 ? SpineActivity.class : SefarisActivity.class)))
+    /** The one menu of the header: the mods (Spine, Sefaris, the installed ones), the saves, the tiles, the folders, Steam. */
+    private void showMainMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        android.view.Menu m = menu.getMenu();
+        m.add(0, 1, 0, Texts.t("Mods: Spine", "Mody: Spine"));
+        m.add(0, 2, 1, Texts.t("Mods: Sefaris", "Mody: Sefaris"));
+        m.add(0, 3, 2, Texts.t("Installed mods", "Zainstalowane mody"));
+        m.add(0, 4, 3, Texts.t("Saves", "Zapisy"));
+        m.add(0, 5, 4, Texts.t("Location of saves and logs", "Lokalizacja zapisów i logów"));
+        m.add(0, 6, 5, Texts.t("Tiles", "Kafelki"));
+        if (session != null)
+            m.add(0, 7, 6, "Steam: " + (session.account.isEmpty() ? "Steam" : session.account));
+        else if (SteamBridge.available())
+            m.add(0, 7, 6, Texts.t("Sign in to Steam", "Zaloguj do Steam"));
+        m.add(0, 8, 7, Texts.t("GPU driver", "Sterownik GPU"));
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1: startActivity(new Intent(this, SpineActivity.class)); break;
+                case 2: startActivity(new Intent(this, SefarisActivity.class)); break;
+                case 3: startActivity(new Intent(this, ModsActivity.class)); break;
+                case 4: showSavePanel(); break;
+                case 5: showLocations(); break;
+                case 6: showTilesDialog(); break;
+                case 7: accountMenu(); break;
+                case 8: showGpuDriver(); break;
+                default: return false;
+            }
+            return true;
+        });
+        menu.show();
+    }
+
+    // ---- custom GPU driver (GpuDriver): Turnip on Adreno
+
+    private void showGpuDriver() {
+        final String title = Texts.t("GPU driver", "Sterownik GPU");
+        if (!GpuDriver.supported()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(Texts.t("Custom drivers (Turnip) work only on phones with a Snapdragon (Adreno graphics) and Android 9 or newer. "
+                                    + "There is no such driver for Mali (Exynos, MediaTek, Tensor) that an application could load. This phone uses its own driver.",
+                            "Własne sterowniki (Turnip) działają tylko na telefonach ze Snapdragonem (grafika Adreno) i Androidem 9 lub nowszym. "
+                                    + "Dla Mali (Exynos, MediaTek, Tensor) nie ma takiego sterownika, który aplikacja mogłaby załadować. Ten telefon używa swojego sterownika."))
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        final List<GpuDriver.Driver> list = GpuDriver.list(this);
+        final GpuDriver.Driver sel = GpuDriver.selected(this);
+        final String[] names = new String[list.size() + 1];
+        names[0] = Texts.t("Driver of the phone (default)", "Sterownik telefonu (domyślny)");
+        int checked = 0;
+        for (int i = 0; i < list.size(); ++i) {
+            names[i + 1] = list.get(i).title();
+            if (sel != null && sel.id.equals(list.get(i).id))
+                checked = i + 1;
+        }
+        final int[] choice = {checked};
+
+        StringBuilder info = new StringBuilder();
+        String[] last = GpuDriver.lastStatus(this);
+        if (last != null) {
+            info.append(Texts.t("Last game: ", "Ostatnia gra: "));
+            if ("custom".equals(last[0]))
+                info.append(Texts.t("custom driver", "własny sterownik"));
+            else if ("fallback".equals(last[0]))
+                info.append(Texts.t("the custom driver did not load, the phone's one was used", "własny sterownik się nie załadował, użyty sterownik telefonu"));
+            else
+                info.append(Texts.t("driver of the phone", "sterownik telefonu"));
+            if (!last[1].isEmpty())
+                info.append("\n").append(last[1]);
+            info.append("\n\n");
+        }
+        info.append(Texts.t("A driver is a .zip package with meta.json, like the ones of the emulators (Turnip for Adreno, e.g. K11MCH1/AdrenoToolsDrivers on GitHub). "
+                        + "It works from the next start of the game, for OpenGothic, New Balance and Gothic 3. If the game crashes with it, the launcher goes back to the phone's driver.",
+                "Sterownik to paczka .zip z meta.json, taka jak dla emulatorów (Turnip dla Adreno, np. K11MCH1/AdrenoToolsDrivers na GitHubie). "
+                        + "Działa od następnego uruchomienia gry, w OpenGothic, New Balance i Gothic 3. Gdy gra się z nim wywali, launcher wróci do sterownika telefonu."));
+
+        // all in one scrolled view: the launcher is in landscape, the drivers, the text and the games do not fit in a title
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(24), dp(4), dp(24), dp(4));
+        TextView i = new TextView(this);
+        i.setText(info);
+        i.setTextSize(13);
+        body.addView(i);
+
+        android.widget.RadioGroup radios = new android.widget.RadioGroup(this);
+        radios.setPadding(0, dp(6), 0, 0);
+        for (int k = 0; k < names.length; ++k) {
+            android.widget.RadioButton r = new android.widget.RadioButton(this);
+            r.setId(View.generateViewId());
+            r.setText(names[k]);
+            radios.addView(r);
+            final int index = k;
+            r.setOnCheckedChangeListener((v, on) -> {
+                if (on)
+                    choice[0] = index;
+            });
+            if (k == checked)
+                r.setChecked(true);
+        }
+        body.addView(radios);
+
+        // one driver is not as good in every engine (Gothic 3 may crawl where Gothic II runs well): the player chooses the games
+        TextView use = new TextView(this);
+        use.setText(Texts.t("Use the custom driver in:", "Używaj własnego sterownika w:"));
+        use.setTextSize(13);
+        use.setTypeface(Typeface.DEFAULT_BOLD);
+        use.setPadding(0, dp(10), 0, 0);
+        body.addView(use);
+        final String[] engines = GpuDriver.ENGINES;
+        final String[] engineNames = {"OpenGothic (Gothic, Gothic II, " + Texts.t("mods", "mody") + ")", "Gothic II New Balance", "Gothic 3"};
+        for (int k = 0; k < engines.length; ++k) {
+            final String engine = engines[k];
+            android.widget.CheckBox box = new android.widget.CheckBox(this);
+            box.setText(engineNames[k]);
+            box.setChecked(GpuDriver.usedBy(this, engine));
+            box.setOnCheckedChangeListener((v, on) -> GpuDriver.setUsedBy(this, engine, on));
+            body.addView(box);
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(body);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(scroll)
+                .setPositiveButton("OK", (d, w) -> {
+                    GpuDriver.select(this, choice[0] == 0 ? null : list.get(choice[0] - 1));
+                    Toast.makeText(this, Texts.t("From the next start of the game.", "Od następnego uruchomienia gry."), Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton(Texts.t("Add (.zip)", "Dodaj (.zip)"), (d, w) -> {
+                    Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    open.addCategory(Intent.CATEGORY_OPENABLE);
+                    open.setType("*/*");
+                    try {
+                        startActivityForResult(open, REQUEST_GPU_DRIVER);
+                    } catch (RuntimeException e) {
+                        Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
+                    }
+                });
+        if (!list.isEmpty())
+            b.setNegativeButton(Texts.t("Remove", "Usuń"), (d, w) -> {
+                if (choice[0] == 0) {
+                    Toast.makeText(this, Texts.t("Choose the driver to remove first.", "Najpierw zaznacz sterownik do usunięcia."), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                final GpuDriver.Driver drv = list.get(choice[0] - 1);
+                new AlertDialog.Builder(this)
+                        .setMessage(Texts.t("Remove the driver " + drv.title() + "?", "Usunąć sterownik " + drv.title() + "?"))
+                        .setPositiveButton(Texts.t("Remove", "Usuń"), (d2, w2) -> {
+                            GpuDriver.remove(this, drv);
+                            showGpuDriver();
+                        })
+                        .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                        .show();
+            });
+        b.show();
+    }
+
+    private void installGpuDriver(Uri uri) {
+        Toast.makeText(this, Texts.t("Installing the driver...", "Instalowanie sterownika..."), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                final GpuDriver.Driver d = GpuDriver.install(this, uri);
+                GpuDriver.select(this, d);
+                runOnUiThread(() -> {
+                    if (isFinishing())
+                        return;
+                    Toast.makeText(this, Texts.t("Driver " + d.title() + " installed and chosen.", "Sterownik " + d.title() + " zainstalowany i wybrany."),
+                            Toast.LENGTH_LONG).show();
+                    showGpuDriver();
+                });
+            } catch (IOException | RuntimeException e) {
+                final String why = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                runOnUiThread(() -> {
+                    if (isFinishing())
+                        return;
+                    new AlertDialog.Builder(this)
+                            .setTitle(Texts.t("The driver is not installed", "Sterownik nie został zainstalowany"))
+                            .setMessage(why)
+                            .setPositiveButton("OK", null)
+                            .show();
+                });
+            }
+        }, "gpu-driver").start();
+    }
+
+    /** The last game with a custom driver crashed before it ran for a while: the phone's driver is back, the player is told. */
+    private void gpuDriverCrashed() {
+        final GpuDriver.Driver d = GpuDriver.crashed(this);
+        if (d == null || isFinishing())
+            return;
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("GPU driver", "Sterownik GPU"))
+                .setMessage(Texts.t("The game closed soon after its start with the driver " + d.title() + ". The launcher uses the driver of the phone again; "
+                                + "you can choose the custom one again in the menu, GPU driver.",
+                        "Gra zamknęła się zaraz po starcie ze sterownikiem " + d.title() + ". Launcher wrócił do sterownika telefonu; "
+                                + "własny możesz wybrać ponownie w menu, Sterownik GPU."))
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    /** The tiles on the screen: the player chooses which games are shown; the choice is kept between starts. */
+    private void showTilesDialog() {
+        final int[] games = new int[GAMES.length];
+        int count = 0;
+        for (int i = 0; i < GAMES.length; ++i)
+            if (cardAvailable(i))
+                games[count++] = i;
+        final String[] names = new String[count];
+        final boolean[] checked = new boolean[count];
+        final Set<String> hidden = hiddenTiles();
+        for (int k = 0; k < count; ++k) {
+            GameDef g = GAMES[games[k]];
+            names[k] = g.subtitle.isEmpty() ? g.title : g.title + " \u2014 " + g.subtitle;
+            checked[k] = !hidden.contains(g.folder);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Tiles on the screen", "Kafelki na ekranie"))
+                .setMultiChoiceItems(names, checked, (d, which, on) -> checked[which] = on)
+                .setPositiveButton("OK", (d, w) -> {
+                    final Set<String> hide = new HashSet<>();
+                    boolean any = false;
+                    for (int k = 0; k < checked.length; ++k) {
+                        if (checked[k])
+                            any = true;
+                        else
+                            hide.add(GAMES[games[k]].folder);
+                    }
+                    if (!any) {
+                        Toast.makeText(this, Texts.t("At least one tile must stay on the screen.",
+                                "Przynajmniej jeden kafelek musi zostać na ekranie."), Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    prefs.edit().putStringSet(PREF_HIDDEN_TILES, hide).apply();
+                    layoutCards();
+                    refresh();
+                })
                 .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
                 .show();
     }
@@ -524,41 +724,15 @@ public final class LauncherActivity extends Activity {
         updateButton.setOnClickListener(v -> showUpdate());
         header.addView(updateButton);
 
-        // the mods of Gothic from the two databases, Spine and Sefaris: one tile, the choice comes after it (the header is narrow)
-        TextView online = chip("Spine/Sefaris");
-        online.setOnClickListener(v -> chooseOnlineMods());
-        LinearLayout.LayoutParams sp0 = new LinearLayout.LayoutParams(-2, -2);
-        sp0.setMargins(dp(6), 0, 0, 0);
-        header.addView(online, sp0);
-
-        TextView mods = chip(Texts.t("Mods", "Mody"));
-        mods.setOnClickListener(v -> startActivity(new Intent(this, ModsActivity.class)));
-        LinearLayout.LayoutParams mp0 = new LinearLayout.LayoutParams(-2, -2);
-        mp0.setMargins(dp(6), 0, 0, 0);
-        header.addView(mods, mp0);
-
-        // Keep save tools in one compact panel so the promotional game banner keeps
-        // the same flexible width it had before the save-import feature was added.
-        TextView saves = chip(Texts.t("Saves", "Zapisy"));
-        saves.setOnClickListener(v -> showSavePanel());
-        LinearLayout.LayoutParams savesParams = new LinearLayout.LayoutParams(-2, -2);
-        savesParams.setMargins(dp(6), 0, 0, 0);
-        header.addView(saves, savesParams);
-
-        // where the saves and the logs of Gothic 1, Gothic II and the Chronicles of Myrtana are (WorkDir.forGame)
-        TextView location = chip(Texts.t("Location", "Lokalizacja"));
-        location.setOnClickListener(v -> showLocations());
-        LinearLayout.LayoutParams locParams = new LinearLayout.LayoutParams(-2, -2);
-        locParams.setMargins(dp(6), 0, 0, 0);
-        header.addView(location, locParams);
-
-        accountButton = chip("");
-        accountButton.setMaxWidth(dp(120));
-        accountButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        accountButton.setOnClickListener(v -> accountMenu());
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
-        ap.setMargins(dp(6), 0, 0, 0);
-        header.addView(accountButton, ap);
+        // the mods, the saves, the tiles, the folders and the account behind one button: the banner of the game keeps the room
+        TextView menu = chip("\u2630");
+        menu.setTextSize(18);
+        menu.setPadding(dp(14), dp(4), dp(14), dp(4));
+        menu.setContentDescription(Texts.t("Menu", "Menu"));
+        menu.setOnClickListener(this::showMainMenu);
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(-2, -2);
+        menuParams.setMargins(dp(6), 0, 0, 0);
+        header.addView(menu, menuParams);
 
         // the games
         LinearLayout row = new LinearLayout(this);
@@ -566,13 +740,48 @@ public final class LauncherActivity extends Activity {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 0, 1.f);
         rp.setMargins(0, dp(14), 0, 0);
         page.addView(row, rp);
-        // a build without the engine of New Balance (no submodule nb/) has no card for it, nor one without the engine of Gothic 3 (no g3/)
+        cardsRow = row;
+        layoutCards();
+        return page;
+    }
+
+    /** The game has its card in this build (New Balance and Gothic 3 need their engine in the APK). */
+    private boolean cardAvailable(int game) {
+        return !(game == NB && !NbEngine.packaged(this)) && !(game == G3 && !Gothic3Engine.packaged(this));
+    }
+
+    private Set<String> hiddenTiles() {
+        Set<String> saved = prefs.getStringSet(PREF_HIDDEN_TILES, null);
+        return saved != null ? new HashSet<>(saved) : new HashSet<>();
+    }
+
+    /** The cards of the games on the screen: a tile hidden in the Tiles dialog has no card. */
+    private void layoutCards() {
+        if (cardsRow == null)
+            return;
+        cardsRow.removeAllViews();
+        for (int i = 0; i < cards.length; ++i)
+            cards[i] = null;
         boolean[] shown = new boolean[GAMES.length];
-        int last = 0;
+        int count = 0;
+        int first = -1;
+        int last = -1;
+        Set<String> hidden = hiddenTiles();
         for (int i = 0; i < GAMES.length; ++i) {
-            shown[i] = !(i == NB && !NbEngine.packaged(this)) && !(i == G3 && !Gothic3Engine.packaged(this));
-            if (shown[i])
+            shown[i] = cardAvailable(i) && !hidden.contains(GAMES[i].folder);
+            if (shown[i]) {
+                if (first < 0)
+                    first = i;
                 last = i;
+                ++count;
+            }
+        }
+        if (count == 0) {
+            TextView hint = text(Texts.t("All tiles are hidden. Choose Tiles in the menu \u2630 to show them again.",
+                    "Wszystkie kafelki są ukryte. Wybierz Kafelki w menu \u2630, aby je pokazać."), 16, GREY);
+            hint.setGravity(Gravity.CENTER);
+            cardsRow.addView(hint, new LinearLayout.LayoutParams(-1, -1));
+            return;
         }
         for (int i = 0; i < GAMES.length; ++i) {
             if (!shown[i])
@@ -580,10 +789,9 @@ public final class LauncherActivity extends Activity {
             Card c = buildCard(i);
             cards[i] = c;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1.f);
-            lp.setMargins(i == 0 ? 0 : dp(8), 0, i == last ? 0 : dp(8), 0);
-            row.addView(c.root, lp);
+            lp.setMargins(i == first ? 0 : dp(8), 0, i == last ? 0 : dp(8), 0);
+            cardsRow.addView(c.root, lp);
         }
-        return page;
     }
 
     /** Summer Hideout: the picture, the logo, two lines about the game and the way to its Discord. */
@@ -836,15 +1044,11 @@ public final class LauncherActivity extends Activity {
     }
 
     private void refresh() {
-        if (external == null || cards[0] == null)
+        if (external == null || cardsRow == null)
             return;
         Downloads.State dl = Downloads.state;
         Downloads.State busy = Downloads.running();
         boolean working = busy != null || importing >= 0;
-
-        accountButton.setText(session != null ? (session.account.isEmpty() ? "Steam" : session.account)
-                : Texts.t("Sign in", "Zaloguj"));
-        accountButton.setVisibility(session != null || SteamBridge.available() ? View.VISIBLE : View.GONE);
 
         for (int i = 0; i < GAMES.length; ++i) {
             Card c = cards[i];
@@ -975,7 +1179,7 @@ public final class LauncherActivity extends Activity {
 
     /** The ini of the mod Classic of Gothic II (Steam: System/g2_classic.ini), null when the installation has no such version. */
     private static String classicIni(File root) {
-        File[] files = new File(root, "System").listFiles();
+        File[] files = GameRoots.child(root, "System").listFiles();
         if (files == null)
             return null;
         String found = null;
