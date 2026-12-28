@@ -1811,6 +1811,19 @@ void MainWindow::render(){
 #ifdef __ANDROID__
     if(!androidWindowCheck())
       return;
+#else
+    if(swapchain.imageCount()==0) {
+      // the window was minimised in the middle of a frame: the swapchain was made anew for the size 0x0 and has no images. The window comes
+      // back with the same size, so no resize event comes either: it is made here
+      for(auto& i:fence)
+        i.wait();
+      device.waitIdle();
+      swapchain.reset();
+      if(swapchain.imageCount()==0)
+        return;
+      if(auto camera = Gothic::inst().camera())
+        camera->setViewport(swapchain.w(),swapchain.h());
+      }
 #endif
     static uint64_t time=Application::tickCount();
 
