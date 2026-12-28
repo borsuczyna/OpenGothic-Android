@@ -1,5 +1,8 @@
 #include "inventoryrenderer.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "world/objects/item.h"
 #include "graphics/mesh/protomesh.h"
 
@@ -88,19 +91,26 @@ void InventoryRenderer::drawItem(int x, int y, int w, int h, const ::Item& item,
       mat.rotateOY(invY+roty);
       }
     else if(flg&ITM_CAT_ARMOR) {
-      // An armor lies flat in its mesh (thin along Y): turned -90 around X it stands in front of the camera. The scripts give
-      // the same (CoM: INV_ROTX -90 for all its armors), an armor without a rotation of its own gets it too; the rows X and Z
-      // are swapped back here, the loop below swaps them for the other categories
-      if(rotx==0 && roty==0 && rotz==0)
+      // The original (oCItem::RotateForInventory) turns an armor only by the angles of its script, around the axes X, Y and Z
+      // of the world one after another. The armors lie on the back in their meshes, the ones of CoM have INV_ROTX -90 to stand.
+      // The camera looks along Z with Y up, on the screen Y goes down.
+      // One without angles (all of Gothic 1 and 2) would be seen from the edge: it gets the same -90, unless its mesh stands.
+      const Vec3 size = bbox[1]-bbox[0];
+      if(rotx==0 && roty==0 && rotz==0 && size.y<std::max(size.x,size.z))
         rotx = -90;
-      mat.rotateOZ(rotz);
-      mat.rotateOX(rotx);
-      mat.rotateOY(roty);
+      const float rad = float(M_PI)/180.f;
+      const float cx = std::cos(rotx*rad), sx = std::sin(rotx*rad);
+      const float cy = std::cos(roty*rad), sy = std::sin(roty*rad);
+      const float cz = std::cos(rotz*rad), sn = std::sin(rotz*rad);
       for(int i=0; i<3; ++i) {
-        auto trX = mat.at(i,0);
-        auto trY = mat.at(i,2);
-        mat.set(i,0,trY);
-        mat.set(i,2,trX);
+        Vec3 v(i==0 ? 1.f : 0.f, i==1 ? 1.f : 0.f, i==2 ? 1.f : 0.f);
+        v = Vec3(v.x, v.y*cx-v.z*sx, v.y*sx+v.z*cx);
+        v = Vec3(v.x*cy+v.z*sy, v.y, v.z*cy-v.x*sy);
+        v = Vec3(v.x*cz-v.y*sn, v.x*sn+v.y*cz, v.z);
+        // the rows X and Z are swapped, the loop below swaps them back
+        mat.set(i,0, v.z);
+        mat.set(i,1,-v.y);
+        mat.set(i,2, v.x);
         }
       }
     else if(flg&ITM_CAT_RUNE) {
