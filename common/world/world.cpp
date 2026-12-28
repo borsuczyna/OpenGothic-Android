@@ -940,6 +940,7 @@ Bullet& World::shootBullet(const Item &itm, const Npc &npc, const Npc *target, c
   auto& b = wobj.shootBullet(itm, pos, dir, 0, DynamicWorld::bulletSpeed);
   wobj.setLastShotOrigin(npc.isPlayer() ? 0xFFFFFFFEu : npc.uid());
   b.setTarget(target);
+  b.setAim(target);
   return b;
   }
 

@@ -317,6 +317,11 @@ struct DynamicWorld::NpcBodyList final {
     auto  dx  = Tempest::Vec3(dir.x/size.x, dir.y/size.y, dir.z/size.z);
     auto  ndx = Tempest::Vec3::normalize(dx);
 
+    // The body is taken larger than it is, so the hand of the shooter can be inside of who stands beside or behind him: a shot that
+    // flies away from that one does not hit him (a companion of the hero, the stones of the third circle in Archolos).
+    if(Tempest::Vec3::dotProduct(oc,oc)<1.f)
+      return Tempest::Vec3::dotProduct(oc,ndx)>0.f ? -1.f : 0.f; // towards him: he is hit at once, not at his far side
+
     float t   = raySphereTest(oc, ndx, Tempest::Vec3(0.f), 1.f);
     if(t<=0)
       return t;
@@ -329,7 +334,13 @@ struct DynamicWorld::NpcBodyList final {
     return hit.length();
     }
 
-  bool rayTest(NpcBody& npc, const Tempest::Vec3& s, const Tempest::Vec3& dir, float tMax, float extR, float& proj) {
+  bool rayTest(NpcBody& npc, const Tempest::Vec3& s, const Tempest::Vec3& dir, float tMax, float extR, float& proj,
+               const BulletCallback* cb = nullptr) {
+    // A shot at somebody finds him easily, everybody else has to stand in its way really: with the enlarged bodies and the reach of the
+    // spell it caught on the neighbours of the target.
+    const bool passBy = cb!=nullptr && cb->isAimedPast(*npc.toNpc());
+    if(passBy)
+      extR = 0;
     if(!npc.enable)
       return false;
 
@@ -339,7 +350,7 @@ struct DynamicWorld::NpcBodyList final {
     const float acos = std::cos(npc.angle), asin = std::sin(npc.angle);
     const auto  pos  = npc.pos + npc.offsetCenter(acos, asin);
 
-    static float multiplyer = 2; // to address overly small bboxes
+    const float multiplyer = passBy ? 1.f : 2.f; // to address overly small bboxes
     const float t = rayEllipseTest(s, dir, pos, npc.bboxSize*multiplyer+extR);
     if(t<0.f || t>=tMax)
       return false;
@@ -368,7 +379,7 @@ struct DynamicWorld::NpcBodyList final {
     return nullptr;
     }
 
-  auto rayTest(const Tempest::Vec3& s, const Tempest::Vec3& e, float extR, const Npc* except) {
+  auto rayTest(const Tempest::Vec3& s, const Tempest::Vec3& e, float extR, const Npc* except, const BulletCallback* cb = nullptr) {
     NpcBody* ret     = nullptr;
     auto     dir     = Tempest::Vec3::normalize(e-s);
     auto     tMax    = (e-s).length();
@@ -376,7 +387,7 @@ struct DynamicWorld::NpcBodyList final {
 
     for(auto i:body) {
       float proj = 0;
-      if(i.body->toNpc()!=except && rayTest(*i.body, s, dir, tMax, extR, proj)) {
+      if(i.body->toNpc()!=except && rayTest(*i.body, s, dir, tMax, extR, proj, cb)) {
         if(proj<tHit) {
           ret  = i.body;
           tHit = proj;
@@ -385,7 +396,7 @@ struct DynamicWorld::NpcBodyList final {
       }
     for(auto i:frozen) {
       float proj = 0;
-      if(i.body!=nullptr && i.body->toNpc()!=except && rayTest(*i.body, s, dir, tMax, extR, proj)) {
+      if(i.body!=nullptr && i.body->toNpc()!=except && rayTest(*i.body, s, dir, tMax, extR, proj, cb)) {
         if(proj<tHit) {
           ret  = i.body;
           tHit = proj;
@@ -550,7 +561,7 @@ struct DynamicWorld::BulletsList final {
     for(auto& i:body) {
       float proj = 0;
       auto  dp = i.pos - i.lastPos; // move is symetrical: move of npc and move of projectile is the same
-      if(i.cb!=nullptr && list.rayTest(npc, i.pos, Tempest::Vec3::normalize(dp), dp.length(), i.tgRange, proj)) {
+      if(i.cb!=nullptr && list.rayTest(npc, i.pos, Tempest::Vec3::normalize(dp), dp.length(), i.tgRange, proj, i.cb)) {
         if(i.cb->onCollide(*npc.toNpc()))
           i.cb->onStop();
         }
@@ -1028,7 +1039,7 @@ void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t 
     const auto  wall = pos + (to-pos)*callback.m_closestHitFraction;
     const float way  = (wall-pos).length();
     if(way>0.01f) {
-      auto* ptr = npcList->rayTest(pos,wall,b.targetRange(),nullptr);
+      auto* ptr = npcList->rayTest(pos,wall,b.targetRange(),nullptr,b.cb);
       // The rocks of the third circle in Archolos stand on invisible ledges and the stone comes from below: it broke on the ledge, 40 cm
       // before the rock.
       if(ptr==nullptr && isSpell && b.cb!=nullptr) {
@@ -1083,7 +1094,7 @@ void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t 
         }
       }
     } else {
-    if(auto ptr = npcList->rayTest(pos,to,b.targetRange(),nullptr)) {
+    if(auto ptr = npcList->rayTest(pos,to,b.targetRange(),nullptr,b.cb)) {
       if(b.cb!=nullptr)
         stopBullet |= b.cb->onCollide(*ptr->toNpc()); else
         stopBullet  = true;
