@@ -4333,8 +4333,15 @@ void GameScript::sort(std::vector<GameScript::DlgChoice> &dlg) {
     });
   }
 
+/// Who knows a talk: the hero in the shape of an animal is still the hero. The original has one mark for each talk; here the talks of the hero were
+/// not known any more after the change (QA401 of CoM: the smugglers' cave, that is walked through as a meatbug, never came to its end).
+static uint32_t knowerOfInfo(const zenkit::INpc& npc) {
+  auto* n = reinterpret_cast<const Npc*>(npc.user_ptr);
+  return n!=nullptr ? n->ownInstanceSymbol() : uint32_t(npc.symbol_index());
+  }
+
 void GameScript::setNpcInfoKnown(const zenkit::INpc& npc, const zenkit::IInfo& info) {
-  auto id = std::make_pair(vm.find_symbol_by_instance(npc)->index(),vm.find_symbol_by_instance(info)->index());
+  auto id = std::make_pair(size_t(knowerOfInfo(npc)),size_t(vm.find_symbol_by_instance(info)->index()));
   dlgKnownInfos.insert(id);
   }
 
@@ -4342,7 +4349,7 @@ bool GameScript::setInfoKnown(Npc& npc, std::string_view infoName, bool known) {
   auto* sym = vm.find_symbol_by_name(infoName);
   if(sym==nullptr || !sym->is_instance_of<zenkit::IInfo>())
     return false;
-  const auto key = std::make_pair(size_t(npc.instanceSymbol()),size_t(sym->index()));
+  const auto key = std::make_pair(size_t(npc.ownInstanceSymbol()),size_t(sym->index()));
   if(known)
     dlgKnownInfos.insert(key); else
     dlgKnownInfos.erase(key);
@@ -4381,6 +4388,6 @@ DialogTest& GameScript::dialogTest() {
   }
 
 bool GameScript::doesNpcKnowInfo(const zenkit::INpc& npc, size_t infoInstance) const {
-  auto id = std::make_pair(vm.find_symbol_by_instance(npc)->index(),infoInstance);
+  auto id = std::make_pair(size_t(knowerOfInfo(npc)),infoInstance);
   return dlgKnownInfos.find(id)!=dlgKnownInfos.end();
   }

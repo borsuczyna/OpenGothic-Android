@@ -307,6 +307,7 @@ class Npc final {
     void       changeProtection(Protection p, int32_t val);
 
     uint32_t   instanceSymbol() const;
+    uint32_t   ownInstanceSymbol() const;  // ... also while the character has the shape of an animal
     uint32_t   guild() const;
     bool       isMonster() const;
     bool       isHuman() const;

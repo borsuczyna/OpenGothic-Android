@@ -1776,6 +1776,10 @@ void Npc::changeProtection(Protection p, int32_t val) {
     hnpc->protection[p]=val;
   }
 
+uint32_t Npc::ownInstanceSymbol() const {
+  return transformSpl!=nullptr ? uint32_t(transformSpl->hnpc->symbol_index()) : instanceSymbol();
+  }
+
 uint32_t Npc::instanceSymbol() const {
   return uint32_t(hnpc->symbol_index());
   }
