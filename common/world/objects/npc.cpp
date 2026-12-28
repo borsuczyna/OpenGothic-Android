@@ -6073,10 +6073,9 @@ void Npc::excRoutine(size_t callback) {
   routines.clear();
   owner.script().invokeState(this,currentOther,currentVictim,callback);
   // (not from the end function of the state that is ended here: a state that changes the routine of its own character would end itself for ever)
-  // (a beaten target stays set after the fight, it is no fight any more: Moritz of SQ304 had killed a rat on the way, his next routine sent
-  // him to the second treasure and he went on digging at the first one for days)
-  const bool inFight = currentTarget!=nullptr && !currentTarget->isDown();
-  if(!isPlayer() && !stateEnding && !isTalk() && !isDown() && !inFight && owner.script().hasDma() && wasInOldRoutine) {
+  // (who is in the state of his routine does not fight, also when a target of an earlier fight is still set: Moritz of SQ304 had killed a rat
+  // on the way and went on digging at the first treasure for days, Otis of Q306 had been beaten by the hero and never came with his bet)
+  if(!isPlayer() && !stateEnding && !isTalk() && !isDown() && owner.script().hasDma() && wasInOldRoutine) {
     // The scenes of the mods (CoM) move a character to another place with the new routine (B_StartOtherRoutine, TeleportNpcToWP): the state
     // of the old routine must not go on, the character would walk back to its free point (Ezekiel on the ship, after the teleport to the beach)
     // (the commands in the queue stay: the scripts that queue the change of the routine of the character queue the rest of the scene
