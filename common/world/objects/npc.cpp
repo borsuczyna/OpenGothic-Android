@@ -3372,6 +3372,13 @@ void Npc::tick(uint64_t dt) {
       }
     }
 
+  // In Gothic a character is dead as soon as his life is 0 or less, no matter who took it. Scripts also write it directly
+  // (CoM: the stone golem of the second circle, the circles that burn the hero, the timed poisons): no hit and no change
+  // of the attribute came with it, so he stood with -1 HP and Npc_IsDead told that he lives.
+  if(hnpc->attribute[ATR_HITPOINTS]<=0 && !isDead() &&
+     !(isPlayer() && (Gothic::inst().isGodMode() || owner.currentCs()!=nullptr)))
+    checkHealth(true,false);
+
   nextAiAction(aiQueueOverlay,dt);
 
   if(tickCast(dt))
