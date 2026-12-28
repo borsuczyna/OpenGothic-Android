@@ -1278,8 +1278,12 @@ static bool checkTargetType(Interactive& mob, TargetType t, World& world) {
 template<class T>
 static bool canSee(const Npc&,const T&){ return true; }
 
+// How far one can aim is up to the focus of the weapon or the spell (C_FOCUS.NPC_RANGE2), testObj checks that. The senses do not limit it:
+// the hero of Archolos has a senses_range of 10 metres only, he could not aim at anybody further away with a bow or a spell
+static const float focusExtRange = 100000.f;
+
 static bool canSee(const Npc& pl, const Npc& n){
-  return pl.canSeeNpc(n,true);
+  return pl.canSeeNpc(n,true,focusExtRange);
   }
 
 static bool canSee(const Npc& pl, const Interactive& n){
@@ -1287,7 +1291,7 @@ static bool canSee(const Npc& pl, const Interactive& n){
   }
 
 static bool canSee(const Npc& pl, const Item& n){
-  return pl.canSeeItem(n,true);
+  return pl.canSeeItem(n,true,focusExtRange);
   }
 
 template<class T>

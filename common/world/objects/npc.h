@@ -515,8 +515,8 @@ class Npc final {
     void      detachForScriptTeleport();
     void      stopWalking();
 
-    bool      canSeeNpc(const Npc& oth, bool freeLos) const;
-    bool      canSeeItem(const Item& it, bool freeLos) const;
+    bool      canSeeNpc(const Npc& oth, bool freeLos, float extRange=0.f) const;
+    bool      canSeeItem(const Item& it, bool freeLos, float extRange=0.f) const;
     bool      canSeeSource() const;
     bool      canRayHitPoint(const Tempest::Vec3 pos, bool freeLos = true, float extRange=0.f) const;
     bool      canRayHitPoint(const Tempest::Vec3 pos, float angOverride, float extRange=0.f) const;

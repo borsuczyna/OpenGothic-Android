@@ -6558,9 +6558,9 @@ void Npc::drawVobRay(DbgPainter& p, const Npc& oth) const {
   p.drawLine(mapHeadBone(), head);
   }
 
-bool Npc::canSeeNpc(const Npc &oth, bool freeLos) const {
+bool Npc::canSeeNpc(const Npc &oth, bool freeLos, float extRange) const {
   const auto mid = oth.physic.center();
-  if(canRayHitPoint(mid,freeLos)) {
+  if(canRayHitPoint(mid,freeLos,extRange)) {
     // mid of dead npc may endedup inside a wall; extra check for physical center
     return true;
     }
@@ -6569,7 +6569,7 @@ bool Npc::canSeeNpc(const Npc &oth, bool freeLos) const {
   if(oth.visual.visualSkeleton()->BIP01_HEAD==size_t(-1))
     return false;
   auto head = oth.visual.mapHeadBone();
-  if(canRayHitPoint(head,freeLos))
+  if(canRayHitPoint(head,freeLos,extRange))
     return true;
   return false;
   }
@@ -6648,13 +6648,13 @@ SensesBit Npc::canSenseNpc(const Tempest::Vec3 pos, bool freeLos, bool isNoisy, 
   return ret & SensesBit(hnpc->senses);
   }
 
-bool Npc::canSeeItem(const Item& it, bool freeLos) const {
+bool Npc::canSeeItem(const Item& it, bool freeLos, float extRange) const {
   static const double ref = std::cos(100*M_PI/180.0); // spec requires +-100 view angle range
 
   const auto  itMid = it.midPosition();
   const auto  cen   = visual.mapHeadBone();
   const auto  dir   = itMid - cen;
-  const float range = float(hnpc->senses_range);
+  const float range = float(hnpc->senses_range) + extRange;
 
   if(dir.quadLength()>range*range)
     return false;
