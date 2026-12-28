@@ -961,6 +961,10 @@ void DialogMenu::onSelect() {
     }
 
   if(dlgSel<choice.size()) {
+    // A tap highlights the answer and picks it at once, the original highlights it first: the recipes of Archolos show their ingredients
+    // then and make the groups (any beer, any meat) that way. Without it the first try said that ingredients are missing.
+    if(pl!=nullptr)
+      pl->world().script().dmaDialogChoice(&choice[dlgSel],choice[dlgSel].isSubChoice,int(dlgSel));
     onEntry(choice[dlgSel]);
     choiceAnimTime = dlgAnimation ? ANIM_TIME : 0;
     }
