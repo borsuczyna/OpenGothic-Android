@@ -455,10 +455,9 @@ std::string_view Interactive::focusName() const {
   }
 
 bool Interactive::checkMobName(std::string_view dest) const {
+  // as oCNpc::FindMobInter: the scheme has the word in it. Who looks for a THRONE sits down on a THRONENEW too, BED fits BEDHIGH and BEDLOW
   std::string_view scheme = schemeName();
-  if(scheme==dest)
-    return true;
-  return false;
+  return scheme==dest || (!dest.empty() && scheme.find(dest)!=std::string_view::npos);
   }
 
 std::string_view Interactive::ownerName() const {

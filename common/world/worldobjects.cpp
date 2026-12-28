@@ -1082,11 +1082,24 @@ Interactive *WorldObjects::availableMob(const Npc &pl, std::string_view dest) {
       return i;
     }
 
+  // as oCNpc::FindMobInter: only an object in a box of 5 meters to each side, that the character has a free line of sight to. Without it he
+  // took the bed or the bookstand of the next room and walked against the wall for ever
+  const auto pos  = pl.centerPosition();
+  auto       sees = [&](const Interactive& i) {
+    if(pl.isPlayer())
+      return true;
+    const auto d = i.displayPosition()-pos;
+    if(std::abs(d.x)>dist*0.5f || std::abs(d.y)>dist*0.5f || std::abs(d.z)>dist*0.5f)
+      return false;
+    const auto hit = owner.physic()->ray(pos,pos+d*0.95f);
+    return !hit.hasCol || hit.vob==&i;
+    };
+
   float curDist=dist*dist;
   interactiveObj.find(pl.position(),dist,[&](Interactive& i){
     if(i.isAvailable() && i.checkMobName(dest)) {
       float d = pl.qDistTo(i);
-      if(d<curDist){
+      if(d<curDist && sees(i)){
         ret    = &i;
         curDist = d;
         }

@@ -2012,6 +2012,8 @@ bool Npc::implGoTo(uint64_t dt) {
     dist = MoveAlgo::closeToPointThreshold*0.5f;
     if(!mvAlgo.checkLastBounce())
       dist = MoveAlgo::closeToPointThreshold*1.5f;
+    if(!mvAlgo.checkLastBounce() && go2.flag==GT_Point)
+      dist = float(MAX_AI_USE_DISTANCE); // to an object: a wall or the object itself stops him, and from here he can use it (see AI_UseMob)
     if(go2.wp!=nullptr && go2.wp->useCounter()>1)
       dist = float(MAX_AI_USE_DISTANCE);
     }
