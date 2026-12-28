@@ -549,7 +549,12 @@ std::string_view Interactive::schemeName() const {
 std::string_view Interactive::posSchemeName() const {
   for(auto& i:attPos)
     if(i.user!=nullptr) {
-      return i.posTag();
+      auto tag = i.posTag();
+      // as SearchFreePosition of oCMobBed and oCMobDoor: a place that is not the front one is the back one. The hammocks of CoM are
+      // doors with only a ZS_POS0, nobody could lie down there
+      if(tag.empty() && (vobType==zenkit::VirtualObjectType::oCMobBed || vobType==zenkit::VirtualObjectType::oCMobDoor))
+        tag = "BACK";
+      return tag;
       }
   return "";
   }
@@ -823,6 +828,8 @@ bool Interactive::canQuitAtState(const Npc& npc, int32_t state) const {
 
   // should match with this->animNpc(npc,Interactive::ToStand);
   if(npc.hasAnim(anim))
+    return true;
+  if(!pos.empty() && npc.hasAnim(string_frm("T_",scheme,"_S",state,"_2_STAND")))
     return true;
   return state==stateNum && reverseState;
   }
@@ -1102,7 +1109,8 @@ const Animation::Sequence* Interactive::animNpc(const AnimationSolver &solver, A
 
   for(auto& i:attPos)
     if(i.user!=nullptr) {
-      point = string_frm("_",i.posTag());
+      point = string_frm("_",posSchemeName());
+      break;
       }
 
   st[1] = std::max(-1,std::min(st[1],stateNum));
