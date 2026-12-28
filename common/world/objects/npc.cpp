@@ -4408,7 +4408,10 @@ void Npc::tickRoutine() {
       loop = owner.version().hasZSStateLoop() ? 1 : 0;
       }
 
-    if(aiState.eTime<=owner.time()) {
+    // (a talk takes over the hour of the end from the routine of the character, but it ends only by its own loop: that one frees both from the
+    // talk (AIV_INVINCIBLE). A talk that went on past the hour of the next routine was cut off right after the dialog, the hero stayed
+    // "in a talk" and nobody answered him any more: the porter of CoM Q105 at 12:00)
+    if(aiState.eTime<=owner.time() && !isTalk()) {
       // Avoid interruption of ZS_TALK/ZS_ATTACK
       if(currentTarget==nullptr && outputPipe->isFinished())
         loop = LOOP_END;
