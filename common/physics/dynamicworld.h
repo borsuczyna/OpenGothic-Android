@@ -58,6 +58,7 @@ class DynamicWorld final {
       P_Null,
       P_Item,
       P_Interactive,
+      P_Movable,
       P_Editor
       };
 
@@ -102,6 +103,7 @@ class DynamicWorld final {
         void  debugDraw(DbgPainter& p) const;
 
         void  setEnable(bool e);
+        void  setPassMovers(bool pass);
         void  setUserPointer(void* p);
 
         auto  center()  const -> Tempest::Vec3;

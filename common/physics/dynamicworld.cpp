@@ -932,6 +932,8 @@ DynamicWorld::Item DynamicWorld::createObj(btCollisionShape* shape, bool ownShap
     case IT_Static:
       obj = world->addCollisionBody(*shape,m,friction);
       obj->setUserIndex(C_Object);
+      if(type==IT_Movable)
+        obj->setUserIndex2(P_Movable);
       break;
     case IT_Dynamic:
       obj = world->addDynamicBody(*shape,m,friction,mass);
@@ -1194,6 +1196,11 @@ void DynamicWorld::NpcItem::setPosition(const Tempest::Vec3& pos) {
 
 void DynamicWorld::NpcItem::implSetPosition(const Tempest::Vec3& pos) {
   obj->setPosition(pos);
+  }
+
+void DynamicWorld::NpcItem::setPassMovers(bool pass) {
+  if(obj!=nullptr)
+    obj->setUserIndex2(pass ? P_Movable : -1);
   }
 
 void DynamicWorld::NpcItem::setEnable(bool e) {

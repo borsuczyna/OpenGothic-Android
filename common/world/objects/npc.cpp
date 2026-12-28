@@ -2073,6 +2073,11 @@ void Npc::implGoRound(uint64_t dt) {
   }
 
 bool Npc::implGoTo(uint64_t dt, float destDist) {
+  if(goStuckWp!=nullptr && (go2.flag==GT_No || go2.npc!=nullptr)) {
+    physic.setPassMovers(false);
+    goStuckWp = nullptr;
+    }
+
   if(go2.flag==GT_No) {
     goStuckTime = 0;
     goRoundEnd  = nullptr;
@@ -2087,22 +2092,38 @@ bool Npc::implGoTo(uint64_t dt, float destDist) {
   if(go2.wp!=nullptr && !isInAir() && !isSwim() && !isDive() && !isDown() && interactive()==nullptr && owner.script().hasDma() &&
      player!=nullptr && (player->position()-position()).length()<4000.f &&   // near the player: a routine or the commands of a script
      (go2.flag==GT_Way || go2.flag==GT_NextFp || go2.flag==GT_Point)) {
-    if((position()-goStuckPos).length()>60.f) {
+    // what counts is the way that is left, not the place: a group in front of a barricade pushes one another to and fro all the time
+    // (the mages of water in the battle at the town hall in CoM)
+    const float left = (go2.wp->position()-position()).length();
+    if(goStuckWp!=go2.wp || left<goStuckLeft-60.f || (position()-goStuckPos).length()>500.f) {
+      if(goStuckWp!=go2.wp)
+        physic.setPassMovers(false);
+      goStuckWp   = go2.wp;
+      goStuckLeft = left;
       goStuckPos  = position();
       goStuckTime = 0;
       } else {
       goStuckTime += dt;
+      // The barricade that the script has put behind the hero stops the ones who should come to him, too, and the camera shows how
+      // they run on the spot. In a scene a mover does not stop the walkers of the script.
+      if(goStuckTime>1000 && !isPlayer() && owner.isCutsceneLock())
+        physic.setPassMovers(true);
       if(goStuckTime>GO_STUCK_MAX) {
         Log::i("[",displayName().data(),"] has not moved for ",GO_STUCK_MAX/1000," seconds on the way to a way point, it is carried there (body state ",
                int(bodyStateMasked()),", waits: ani ",aniWaitTime>=owner.tickCount()," wait ",waitTime>=owner.tickCount()," out ",outWaitTime>owner.tickCount(),
                ", from ",position().x," ",position().y," ",position().z," to ",go2.wp->position().x," ",go2.wp->position().y," ",go2.wp->position().z,")");
         setPosition(go2.wp->position());
+        physic.setPassMovers(false);
+        goStuckWp   = nullptr;
         goStuckPos  = position();
         goStuckTime = 0;
         }
       }
     }
   else if(go2.npc==nullptr) {   // the way to a character has its own check in implGoRound
+    if(goStuckWp!=nullptr)
+      physic.setPassMovers(false);
+    goStuckWp   = nullptr;
     goStuckTime = 0;
     goStuckPos  = position();
     }
