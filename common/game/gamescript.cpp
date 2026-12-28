@@ -1833,6 +1833,19 @@ void GameScript::invokeRefreshAtInsert(Npc& npc) {
   vm.call_function<void>(B_RefreshAtInsert);
   }
 
+/// C_DropUnconscious(self: who has lost his health, other: who has hit him): the engine of Gothic 2 asks it whether a beaten man is
+/// knocked out (true) or dies (false). No value: the scripts do not have it (Gothic 1)
+std::optional<bool> GameScript::canDropUnconscious(Npc& npc, Npc& attacker) {
+  if(owner.version().game==1)
+    return std::nullopt;
+  auto fn = vm.find_symbol_by_name("C_DropUnconscious");
+  if(fn==nullptr || fn->type()!=zenkit::DaedalusDataType::FUNCTION || !fn->has_return())
+    return std::nullopt;
+  ScopeVar self (*vm.global_self(),  npc.handlePtr());
+  ScopeVar other(*vm.global_other(), attacker.handlePtr());
+  return vm.call_function<int>(fn)!=0;
+  }
+
 CollideMask GameScript::canNpcCollideWithSpell(Npc& npc, Npc* shooter, int32_t spellId) {
   if(owner.version().game==1) {
     auto& spl = spellDesc(spellId);

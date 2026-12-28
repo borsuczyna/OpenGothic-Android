@@ -5,6 +5,7 @@
 #include <zenkit/CutsceneLibrary.hh>
 
 #include <memory>
+#include <optional>
 #include <vector>
 #include <set>
 #include <random>
@@ -292,6 +293,7 @@ class GameScript final {
     int  invokeCond (Npc& npc, std::string_view func);
     void invokePickLock(Npc& npc, int bSuccess, int bBrokenOpen);
     void invokeRefreshAtInsert(Npc& npc);
+    auto canDropUnconscious(Npc& npc, Npc& attacker) -> std::optional<bool>;
     auto canNpcCollideWithSpell(Npc& npc, Npc* shooter, int32_t spellId) -> CollideMask;
 
     int  playerHotKeyScreenMap_G1(Npc& pl);

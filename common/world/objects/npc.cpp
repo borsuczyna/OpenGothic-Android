@@ -754,7 +754,11 @@ bool Npc::checkHealth(bool onChange, bool allowUnconscious) {
     // (except for friends). Counted here, it made every beaten man a dead one. Whether a man is knocked out or killed
     // depends on the permanent attitude (and the guilds), as in the attitude of the engine without the temporary value.
     const bool g1   = owner.version().game==1;
-    const bool hostile = currentOther!=nullptr &&
+    // Gothic 2: C_DropUnconscious of the scripts says who is knocked out and who is killed: a guard kills a woman whom the
+    // story has marked for it, also when the attitude between them is not hostile, and a man of the story only falls
+    const auto drop = (currentOther!=nullptr && allowUnconscious && isHuman()) ? owner.script().canDropUnconscious(*this,*currentOther)
+                                                                               : std::optional<bool>();
+    const bool hostile = drop.has_value() ? !*drop : currentOther!=nullptr &&
                          (g1 ? owner.script().personAttitudeNoTemp(*this,*currentOther)
                              : owner.script().personAttitude      (*this,*currentOther))==ATT_HOSTILE;
     if(currentOther==nullptr || !allowUnconscious || !isHuman() || hostile){
