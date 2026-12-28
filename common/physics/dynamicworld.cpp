@@ -268,11 +268,11 @@ struct DynamicWorld::NpcBodyList final {
       }
 
     auto&       fr = frozen[n.frozen];
-    const float x  = fr.x;
+    const float x  = n.pos.x;
     if((n.frozen==0 || frozen[n.frozen-1].x<x) &&
        (n.frozen+1==frozen.size() || x<frozen[n.frozen+1].x)) {
       // still ordered
-      fr.x = fr.body->pos.x;
+      fr.x = x;
       return;
       }
 
@@ -431,11 +431,7 @@ struct DynamicWorld::NpcBodyList final {
       r = std::upper_bound(arr.begin(),arr.end(),n.pos.x+dX,[](float x,const Record& b){ return x<b.x; });
       }
 
-    const auto dist = std::distance(l,r);
-    if(dist<=1)
-      return false;
-
-    bool ret=false;
+    bool ret=false; // one body in reach is not always 'n' itself: it can be in the other list
     for(;l!=r;++l){
       auto& v = (*l);
       if(v.body!=nullptr && v.body->enable && hasCollision(n,*v.body,normal,colDepth)) {
