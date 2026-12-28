@@ -1105,6 +1105,13 @@ public final class LauncherActivity extends Activity {
             } else if (installed) {
                 setChip(c, "✓  " + Texts.t("Installed", "Zainstalowane") + (isLinked(i) ? Texts.t(" (your folder)", " (twój folder)") : versionChip(i)),
                         0x331f7a4a, 0xff7fe0a0);
+                // the mod that was played last: it is the first choice of the next start
+                String mod = hasMods(i) && GameRoots.child(GameRoots.child(rootOf(i), "System"), prefs.getString(PREF_MOD + g.folder, "-")).isFile()
+                        ? prefs.getString(PREF_MOD_TITLE + g.folder, "") : "";
+                if (!mod.isEmpty()) {
+                    c.detail.setText(Texts.t("Mod: ", "Modyfikacja: ") + mod);
+                    c.detail.setVisibility(View.VISIBLE);
+                }
                 setPrimary(c, "▶  " + Texts.t("Play", "Graj"), true, !working);
                 if (dl != null && g.appId != 0 && dl.appId == g.appId && dl.error != null)
                     c.error.setText(dl.error);   // another version or an addon
@@ -1171,12 +1178,10 @@ public final class LauncherActivity extends Activity {
     }
 
     private void playInstalled(int game) {
-        if (GAMES[game].appId == 39510)
-            chooseEditionToPlay(game);
-        else if (GameRoots.hasHardcore(rootOf(game)))
+        if (GameRoots.hasHardcore(rootOf(game)))
             chooseHardcoreToPlay(game);
         else
-            play(game, GAMES[game].ini);
+            choosePlay(game);
     }
 
     // ---- the versions and the addons of Steam (the "betas" and the DLC of the properties of a game there)
@@ -1408,28 +1413,76 @@ public final class LauncherActivity extends Activity {
         return found;
     }
 
+    /** The mods of the ini files are for the games of our engine: New Balance has its own ini and engine, Gothic 3 none. */
+    private boolean hasMods(int game) {
+        // the Chronicles 2.0 with the addon ask for the usual game or Hardcore instead, their volumes are for no other mod
+        return game != NB && game != G3 && !GameRoots.hasHardcore(rootOf(game));
+    }
+
+    /** The ini of the mod that the tile was played with last, by the folder of the game ("mod_Gothic2"), and its title for the tile. */
+    private static final String PREF_MOD = "mod_";
+    private static final String PREF_MOD_TITLE = "modTitle_";
+
+    private String gameName(int game) {
+        return GAMES[game].title + (GAMES[game].subtitle.isEmpty() ? "" : ": " + GAMES[game].subtitle);
+    }
+
+    private List<GameMods.Mod> modsOf(int game) {
+        if (!hasMods(game))
+            return new ArrayList<GameMods.Mod>();
+        // a mod from Spine or Sefaris lies in the folder of the game while it is played: it is not one that the player has copied there
+        List<GameMods.Mod> mods = GameMods.find(rootOf(game), GAMES[game].ini, Texts.polish());
+        for (java.util.Iterator<GameMods.Mod> i = mods.iterator(); i.hasNext(); ) {
+            if (SpineActivation.placed(new File(external, "spine"), i.next().ini))
+                i.remove();
+        }
+        return mods;
+    }
+
     /**
-     * Gothic II has two versions in the folder: with the addon (Night of the Raven) and the original, without it (the mod Classic of Steam).
-     * The player chooses when the game starts; the last choice is the first one. A folder without Classic (it was downloaded before, or
-     * only the version with the addon was chosen) has nothing to choose from: the game starts, or the dialog tells how to get the original.
+     * What the tile starts: the game, Gothic II also without the addon (the mod Classic of Steam), or a mod that has an ini in System
+     * (GameMods): the field "Mod" opens the list of them. The last choice is the first one. With nothing to choose from the game starts
+     * at once.
      */
-    private void chooseEditionToPlay(final int game) {
-        final String classic = classicIni(rootOf(game));
-        final int bought = prefs.getInt("g2edition", -1);   // what the player took when he downloaded the game: 0 addon, 1 original, 2 both
-        if (classic == null && bought == 0) {
-            play(game, GAMES[game].ini);
+    private void choosePlay(final int game) {
+        final List<GameMods.Mod> mods = modsOf(game);
+        final boolean g2 = GAMES[game].appId == 39510;
+        final String classic = g2 ? classicIni(rootOf(game)) : null;
+        // what the player took when he downloaded the game: 0 addon, 1 original, 2 both. A folder without Classic has the choice too
+        // (it was downloaded before, or it is the player's own): the dialog tells how to get the original
+        final boolean versions = g2 && (classic != null || prefs.getInt("g2edition", -1) != 0);
+        if (!versions && mods.isEmpty()) {
+            startChosen(game, null);
             return;
         }
-        final String[] names = {
-                Texts.t("Gothic II + Night of the Raven (with the addon)", "Gothic II + Noc Kruka (z dodatkiem)"),
-                Texts.t("Gothic II (the original, without the addon)", "Gothic II (oryginał, bez dodatku)") + (classic == null ? "  —  " + Texts.t("not downloaded", "niepobrana") : ""),
-        };
-        final int last = prefs.getInt("g2played", 0);
-        final int[] chosen = {last == 1 ? 1 : 0};
+
+        final List<String> names = new ArrayList<>();
+        names.add(g2 ? Texts.t("Gothic II + Night of the Raven (with the addon)", "Gothic II + Noc Kruka (z dodatkiem)")
+                : gameName(game) + Texts.t(" (no mod)", " (bez modyfikacji)"));
+        if (versions)
+            names.add(Texts.t("Gothic II (the original, without the addon)", "Gothic II (oryginał, bez dodatku)")
+                    + (classic == null ? "  —  " + Texts.t("not downloaded", "niepobrana") : ""));
+        final int field = names.size();
+        final GameMods.Mod before = GameMods.byIni(mods, prefs.getString(PREF_MOD + GAMES[game].folder, ""));
+        names.add(Texts.t("Mod: ", "Modyfikacja: ") + (before != null ? GameMods.title(before) + "  ›"
+                : mods.isEmpty() ? Texts.t("none found", "nie znaleziono")
+                : Texts.t("choose from the list", "wybierz z listy") + " (" + mods.size() + ")  ›"));
+
+        final int[] chosen = {before != null ? field : versions && prefs.getInt("g2played", 0) == 1 ? 1 : 0};
         new AlertDialog.Builder(this)
                 .setTitle(Texts.t("Which version?", "Którą wersję uruchomić?"))
-                .setSingleChoiceItems(names, chosen[0], (d, which) -> chosen[0] = which)
+                .setSingleChoiceItems(names.toArray(new String[0]), chosen[0], (d, which) -> {
+                    chosen[0] = which;
+                    if (which == field) {
+                        d.dismiss();
+                        chooseMod(game, mods, true);
+                    }
+                })
                 .setPositiveButton("▶  " + Texts.t("Play", "Graj"), (d, w) -> {
+                    if (chosen[0] == field) {   // the mod of the last time, the list was not opened
+                        playMod(game, before);
+                        return;
+                    }
                     if (chosen[0] == 1 && classic == null) {
                         new AlertDialog.Builder(this)
                                 .setMessage(Texts.t("The original Gothic II (without the addon) is not in the folder of the game: the Steam download of this "
@@ -1441,8 +1494,14 @@ public final class LauncherActivity extends Activity {
                                 .setPositiveButton("OK", null).show();
                         return;
                     }
-                    prefs.edit().putInt("g2played", chosen[0]).apply();
-                    play(game, chosen[0] == 1 ? classic : GAMES[game].ini);
+                    if (g2)
+                        prefs.edit().putInt("g2played", chosen[0]).apply();
+                    if (chosen[0] == 1) {
+                        forgetMod(game);
+                        play(game, classic);
+                    } else {
+                        startChosen(game, null);
+                    }
                 })
                 .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
                 .show();
@@ -1472,6 +1531,104 @@ public final class LauncherActivity extends Activity {
                 })
                 .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
                 .show();
+    }
+
+    /**
+     * The list of the mods of the game.
+     * @param back opened from the field of the dialog of the start: "Back" returns there
+     */
+    private void chooseMod(final int game, final List<GameMods.Mod> mods, final boolean back) {
+        if (mods.isEmpty()) {
+            modHelp(game, back ? () -> choosePlay(game) : null);
+            return;
+        }
+        String[] names = new String[mods.size()];
+        for (int i = 0; i < names.length; ++i) {
+            GameMods.Mod m = mods.get(i);
+            names[i] = GameMods.label(m) + (m.missing.isEmpty() ? "" : "  —  " + Texts.t("files are missing", "brakuje plików"));
+        }
+        GameMods.Mod before = GameMods.byIni(mods, prefs.getString(PREF_MOD + GAMES[game].folder, ""));
+        final int[] chosen = {before != null ? mods.indexOf(before) : 0};
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Choose a mod", "Wybierz modyfikację") + " (" + mods.size() + ")")
+                .setSingleChoiceItems(names, chosen[0], (d, which) -> chosen[0] = which)
+                .setPositiveButton("▶  " + Texts.t("Play", "Graj"), (d, w) -> playMod(game, mods.get(chosen[0])))
+                .setNeutralButton(Texts.t("How to add a mod", "Jak dodać mod"), (d, w) -> modHelp(game, () -> chooseMod(game, mods, back)));
+        if (back)
+            b.setNegativeButton(Texts.t("Back", "Wstecz"), (d, w) -> choosePlay(game));
+        else
+            b.setNegativeButton(Texts.t("Cancel", "Anuluj"), null);
+        b.show();
+    }
+
+    /** Where the files of a mod go. {@code then}: what is shown after it, or null. */
+    private void modHelp(int game, final Runnable then) {
+        String system = GameRoots.child(rootOf(game), "System").getAbsolutePath();
+        String data = GameRoots.child(rootOf(game), "Data").getAbsolutePath();
+        new AlertDialog.Builder(this)
+                .setTitle(modsOf(game).isEmpty() ? Texts.t("No mods found", "Nie znaleziono modyfikacji")
+                        : Texts.t("How to add a mod", "Jak dodać modyfikację"))
+                .setMessage(Texts.t("Copy the files of an installed mod from the PC:\n\n• the .ini file to\n" + system
+                                + "\n\n• the .mod files to\n" + data + "/ModVDF\n\nThe mod is then in the list of this tile. "
+                                + "Each mod has saves of its own.",
+                        "Skopiuj z komputera pliki zainstalowanej modyfikacji:\n\n• plik .ini do\n" + system
+                                + "\n\n• pliki .mod do\n" + data + "/ModVDF\n\nModyfikacja pojawi się wtedy na liście tego kafelka. "
+                                + "Każda ma osobne zapisy gry."))
+                .setPositiveButton("OK", (d, w) -> {
+                    if (then != null)
+                        then.run();
+                }).show();
+    }
+
+    private void playMod(final int game, final GameMods.Mod mod) {
+        if (mod.missing.isEmpty()) {
+            startChosen(game, mod);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(GameMods.title(mod))
+                .setMessage(Texts.t("The mod may not work: its .ini file names files that are not in the Data folder of the game:\n\n",
+                        "Modyfikacja może nie działać: jej plik .ini wymienia pliki, których nie ma w folderze Data gry:\n\n")
+                        + android.text.TextUtils.join("\n", mod.missing))
+                .setPositiveButton(Texts.t("Play anyway", "Uruchom mimo to"), (d, w) -> startChosen(game, mod))
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                .show();
+    }
+
+    private void forgetMod(int game) {
+        prefs.edit().remove(PREF_MOD + GAMES[game].folder).remove(PREF_MOD_TITLE + GAMES[game].folder).apply();
+    }
+
+    /** Remembers the mod (null: the game of the tile) and starts it. */
+    private void startChosen(int game, GameMods.Mod mod) {
+        String folder = GAMES[game].folder;
+        if (mod == null)
+            forgetMod(game);
+        else
+            prefs.edit().putString(PREF_MOD + folder, mod.ini).putString(PREF_MOD_TITLE + folder, GameMods.title(mod)).apply();
+        if (mod != null && mod.newBalance)
+            playNewBalance(game);
+        else
+            play(game, mod == null ? GAMES[game].ini : mod.ini);
+    }
+
+    /**
+     * New Balance in the folder of Gothic II: our engine does not run its plugin, the one of the tile New Balance does. The tile takes
+     * this folder when it has no New Balance yet, so its saves, its log and their export are in one place.
+     */
+    private void playNewBalance(int game) {
+        if (!NbEngine.packaged(this)) {
+            new AlertDialog.Builder(this).setTitle(GAMES[NB].title + " " + GAMES[NB].subtitle)
+                    .setMessage(Texts.t("This build of the application has no engine of New Balance.", "Ta wersja aplikacji nie ma silnika New Balance."))
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        File root = rootOf(game);
+        if (!(isInstallation(NB, rootOf(NB)) && NbEngine.hasMod(rootOf(NB))) && NbEngine.hasMod(root)) {
+            GameRoots.link(this, GAMES[NB].folder, root);
+            refresh();
+        }
+        play(NB, GAMES[NB].ini);
     }
 
     /** Gothic 3: the port gets the folder of the game in g3path.txt and runs in its own process (Gothic3GameActivity). */
@@ -1831,6 +1988,8 @@ public final class LauncherActivity extends Activity {
         }
         if (canDownload(game) && !isLinked(game) && GAMES[game].appId != 0)
             menu.getMenu().add(0, 8, 0, Texts.t("Version and addons (Steam)", "Wersja i dodatki (Steam)"));
+        if (hasMods(game) && isInstallation(game, rootOf(game)))
+            menu.getMenu().add(0, 7, 0, Texts.t("Choose a mod", "Wybierz modyfikację"));
         if (game == NB && isInstallation(game, rootOf(game)))
             menu.getMenu().add(0, 6, 1, Texts.t("Import a save from the PC", "Importuj zapis z PC"));
         // Gothic 3 has a log of its own (next to its Data folder), the other games share the one of OpenGothic
@@ -1852,12 +2011,16 @@ public final class LauncherActivity extends Activity {
                     break;
                 case 4:
                     GameRoots.unlink(this, GAMES[game].folder);
+                    forgetMod(game);
                     refresh();
                     Toast.makeText(this, Texts.t("The folder is not used any more. Its files were not changed.",
                             "Folder nie jest już używany. Jego pliki nie zostały zmienione."), Toast.LENGTH_LONG).show();
                     break;
                 case 5:
                     pickFolder(game);
+                    break;
+                case 7:
+                    chooseMod(game, modsOf(game), false);
                     break;
                 case 8:
                     askVersions(game);
@@ -1933,6 +2096,7 @@ public final class LauncherActivity extends Activity {
             remove(GameRoots.downloaded(this, external, GAMES[game].folder));
             runOnUiThread(() -> {
                 importing = -1;
+                forgetMod(game);
                 refresh();
                 if (then != null)
                     then.run();
@@ -2080,6 +2244,7 @@ public final class LauncherActivity extends Activity {
                 return;
             }
             GameRoots.link(this, GAMES[game].folder, current[0]);
+            forgetMod(game);   // another folder has other mods
             dialog.dismiss();
             refresh();
         });

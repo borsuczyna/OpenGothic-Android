@@ -564,7 +564,7 @@ void Resources::detectVdf(std::vector<Archive>& ret, const std::u16string &root)
       ar.name  = root+vdf;
       ar.time  = vdfTimestamp(ar.name);
       ar.ord   = uint16_t(ret.size());
-      ar.isMod = vdf.rfind(u".mod")==vdf.size()-4;
+      ar.isMod = ext==u".mod";   // in any case: ODYSSEE.MOD was taken for a volume of the game and loaded without its mod
 
       if(std::filesystem::file_size(ar.name)>0)
         ret.emplace_back(std::move(ar));

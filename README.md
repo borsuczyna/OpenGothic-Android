@@ -175,6 +175,10 @@ By default, the OpenGothic game may close when Android destroys its rendering su
 
 ## Modding
 
+### Mods copied from the PC
+
+Copy the `.ini` file of an installed mod to `System` and its `.mod` files to `Data/ModVDF`. The window of **Play** then has the field **Mod** with the list of every mod that has an `.ini` there; the last choice is remembered, and each mod has saves of its own. New Balance is started with its own engine.
+
 ### Community mods: Spine & Sefaris
 
 Browse Gothic and Gothic II mods directly from the launcher through its **Spine/Sefaris** entry.
