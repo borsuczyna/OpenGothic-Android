@@ -456,7 +456,11 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
 
     logHeroMove(npc,"void under the feet",pos,ground,gValid,dY,int(state));
     const bool lowHeight = (dY < falldownHeight()*0.75f);
-    if((walk || swim) && !(lowHeight && !npc.isPlayer())) {
+    // A character on the way of a script that has just run into somebody turns aside. On a narrow landing stage the next step is off the edge:
+    // Kessel went into the water beside the hero in Q405, swam under his way point and nobody could talk to him any more.
+    const bool sideFall = !npc.isPlayer() && !dead && state==Run && !checkLastBounce() && npc.moveHint()==Npc::GT_Way && dY>100.f &&
+                          npc.go2.wp!=nullptr && npc.go2.wp->position().y>pos0.y-100.f;
+    if(sideFall || ((walk || swim) && !(lowHeight && !npc.isPlayer()))) {
       npc.setPosition(pos0);
 
       info.normal  = dp;

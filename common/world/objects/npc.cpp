@@ -2089,7 +2089,8 @@ bool Npc::implGoTo(uint64_t dt, float destDist) {
   // a scene of a mod waits for the characters that it sends to the way points (AI_WaitTillEnd): one that is blocked by a collision
   // that the scripts should have switched off would hold the scene for ever.
   const Npc* player = owner.player();
-  if(go2.wp!=nullptr && !isInAir() && !isSwim() && !isDive() && !isDown() && interactive()==nullptr && owner.script().hasDma() &&
+  // The same for a guide who has slipped off a landing stage into the water and swims under his way point (Kessel at the boat in Q405).
+  if(go2.wp!=nullptr && !isInAir() && !isDive() && !isDown() && interactive()==nullptr && owner.script().hasDma() &&
      player!=nullptr && (player->position()-position()).length()<4000.f &&   // near the player: a routine or the commands of a script
      (go2.flag==GT_Way || go2.flag==GT_NextFp || go2.flag==GT_Point)) {
     // what counts is the way that is left, not the place: a group in front of a barricade pushes one another to and fro all the time
