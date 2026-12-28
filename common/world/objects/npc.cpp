@@ -5893,9 +5893,21 @@ bool Npc::perceptionProcess(Npc &pl, Npc* victim, float quadDist, PercType perc)
     return false;
 
   if(hasPerc(perc)) {
+    const ScriptFn fn = perception[perc].func;
+    if(ScriptFn(owner.script().aiState(fn).funcLoop).isValid()) {
+      // The scripts gave a state and not a function: the character goes into it. As a plain call only the beginning of the state
+      // would run, and its loop would never end what was begun (CoM, Fane in the cave: PERC_ASSESSTALK with ZS_Talk, after the
+      // talk the hero stayed "in a talk" and could not speak with anyone).
+      if(aiState.funcIni!=fn && startState(fn,"",aiState.eTime,false)) {
+        setOther(&pl);
+        setVictim(victim);
+        }
+      return true;
+      }
+
     const bool prev = inPerception;
     inPerception = true;
-    owner.script().invokeState(this,&pl,victim,perception[perc].func);
+    owner.script().invokeState(this,&pl,victim,fn);
     inPerception = prev;
     return true;
     }
