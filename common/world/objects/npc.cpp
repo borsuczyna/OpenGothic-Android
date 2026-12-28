@@ -5701,8 +5701,19 @@ bool Npc::tickCast(uint64_t dt) {
   if(active==nullptr)
     return false;
 
-  if(bodyStateMasked()!=BS_CASTING)
-    return true;
+  if(bodyStateMasked()!=BS_CASTING) {
+    if(isPlayer())
+      return true; // the release of the key ends it
+    // a blow broke off the animation of a character who charged a spell: the spell is over, too. Else he waits with the rune in the hand
+    // for the end of the spell and does nothing any more, in a save as well (Milten at the Old Camp)
+    castLevel        = CS_NoCast;
+    currentSpellCast = size_t(-1);
+    castNextTime     = 0;
+    manaInvested     = 0;
+    spellInfo        = 0;
+    visual.setMagicWeaponKey(owner,SpellFxKey::Init);
+    return false;
+    }
 
   if(owner.tickCount()<castNextTime)
     return true;
