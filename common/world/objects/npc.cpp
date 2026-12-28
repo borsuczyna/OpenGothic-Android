@@ -6274,6 +6274,15 @@ Npc::JumpStatus Npc::tryJump() {
 
   float dY    = jumpY - y;
 
+  // The original looks for a way at the middle of the body, 150 forward: when it is free, a jump from a place goes forward, over what lies
+  // at the feet. The hero jumped up on the spot before every stone and threshold.
+  auto wayForward = [&]() -> bool {
+    if(!isPlayer() || mvAlgo.isJumpUp())
+      return false;
+    const Vec3 from = Vec3(pos0.x,y+90.f,pos0.z);
+    return !owner.physic()->ray(from, from+Vec3(c,0,s)*150.f).hasCol;
+    };
+
   // A low obstacle with gaps (a fence): the ray above falls through the gaps and finds only the ground behind it, so there is
   // no ledge. If the top of the obstacle is in reach and the ground behind it is lower, climb to the top and go on from there.
   // Only for the player: the characters of the world follow their routes and must not start to jump over fences.
@@ -6320,6 +6329,11 @@ Npc::JumpStatus Npc::tryJump() {
     JumpStatus over;
     if(vault(over))
       return over;
+    if(wayForward()) {
+      ret.anim    = Anim::Jump;
+      ret.noClimb = true;
+      return ret;
+      }
     ret.anim    = Anim::JumpUp;
     ret.height  = y + jumpUp;
     ret.noClimb = true;

@@ -121,6 +121,9 @@ class MoveAlgo final {
     auto    go2WpMoveSpeed  (Tempest::Vec3 dp, const Tempest::Vec3& to) -> Tempest::Vec3;
 
     void    onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::CollisionTest& info, uint64_t dt);
+    void    sampleJump     (const Tempest::Vec3& dp, uint64_t dt);
+    void    leaveJumpClip  (const Tempest::Vec3& wall);
+    bool    passInAir      (const Tempest::Vec3& dp, const DynamicWorld::CollisionTest& info);
     void    onGravityFailed(const DynamicWorld::CollisionTest& info, uint64_t dt);
 
     float   stepHeight()  const;
@@ -158,6 +161,10 @@ class MoveAlgo final {
     uint64_t            hangTime  =0;
     float               fallCount=0.f;
     std::array<Tempest::Vec3,8> jumpVelocitySamples = {};
+    Tempest::Vec3       jumpSampleMove;
+    uint64_t            jumpSampleTime = 0;
+    bool                jumped         = false;
+    float               jumpStep       = 0.f;
     size_t              nextJumpSample = 0;
 
     uint64_t            climbStart=0;

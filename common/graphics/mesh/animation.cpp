@@ -575,6 +575,13 @@ Tempest::Vec3 Animation::Sequence::translateXZ(uint64_t at) const {
     }
 
   float    fr     = float(data->fpsRate*float(at))/1000.f;
+  if(animCls==Transition && isFly() && d.tr.size()>1 && fr>float(d.tr.size())) {
+    // The time after the last frame of a jump: the body goes on as in the frame before. The frames were taken from the beginning again,
+    // and the hero stopped in the air, or was lifted, for a moment before the flight.
+    const Tempest::Vec3 last = d.moveTr;
+    const Tempest::Vec3 prev = d.tr.back();
+    return last + (last-prev)*(fr-float(d.tr.size()));
+    }
   float    a      = std::fmod(fr,1.f);
   uint64_t frameA = uint64_t(fr);
   uint64_t frameB = frameA+1;

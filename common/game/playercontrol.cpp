@@ -1006,7 +1006,15 @@ void PlayerControl::implMove(uint64_t dt) {
     }
 
 
-  if(ctrl[Action::Jump]) {
+  // The original remembers the press of the jump until the animation lets the hero jump: a run has only a few places for it, one at each
+  // foot, and a short tap on the way between them, or while he starts to run, did nothing.
+  const uint64_t jumpNow = w->tickCount();
+  if(ctrl[Action::Jump] && !jumpKeyDown)
+    jumpAskedAt = jumpNow;
+  jumpKeyDown = ctrl[Action::Jump];
+  if(pl.bodyStateMasked()==BS_JUMP || pl.isJump() || pl.isSwim() || pl.isDive() || pl.isInWater() || jumpNow>jumpAskedAt+700)
+    jumpAskedAt = 0;
+  if(ctrl[Action::Jump] || jumpAskedAt!=0) {
     if(pl.bodyStateMasked()==BS_JUMP) {
       ani = Npc::Anim::Idle;
       }
@@ -1031,6 +1039,7 @@ void PlayerControl::implMove(uint64_t dt) {
       auto jump = pl.tryJump();
       if(!pl.isFalling() && !pl.isSlide() && jump.anim!=Npc::Anim::Jump){
         pl.startClimb(jump);
+        jumpAskedAt = 0;
         return;
         }
       ani = Npc::Anim::Jump;
