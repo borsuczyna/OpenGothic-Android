@@ -403,8 +403,17 @@ void WorldSound::tickSoundZone(Npc& player) {
   if(zoneInitialized && currentZone==zone && currentTags==tags)
     return;
 
-  if(currentZone!=zone && zone!=nullptr)
-    owner.script().dmaZoneMusic(zone->name); // mods of Ikarus and LeGo: the player has entered a place
+  if(currentZone!=zone && zone!=nullptr) {
+    // mods of Ikarus and LeGo: the player has entered a place. The script gets the name of the music theme, not of the zone:
+    // oCZoneMusic::GetNewTheme (0x641ba0) drops the first word of the zone ("SWAMP_SWP") and adds the time of day and the mood,
+    // so that the script reads "SWP_DAY_STD" and compares its beginning with "SWP_".
+    std::string_view word = zone->name;
+    if(const size_t sep = word.find('_'); sep!=std::string_view::npos)
+      word = word.substr(sep+1);
+    const std::string_view mood = mode==GameMusic::Fgt ? "FGT" : (mode==GameMusic::Thr ? "THR" : "STD");
+    const string_frm       theme(word,'_',(isDay ? "DAY" : "NGT"),'_',mood);
+    owner.script().dmaZoneMusic(theme);
+    }
   currentZone = zone;
   currentTags = tags;
   zoneInitialized = true;
