@@ -3964,11 +3964,18 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         }
 
       if(this!=act.target && act.target->isPlayer() && act.target->currentInteract!=nullptr) {
-        //queue.pushFront(std::move(act));
+        // ZS_TALK_LOOP of CoM 2.0 waits until the window of the dialog has been seen once. An order that is dropped here leaves the
+        // character and the hero "in a talk" for ever, without a dialog (Fynn speaks as the last nugget falls, while the hero still
+        // steps away from the vein, SQ119). There the talk opens as soon as the hero has left the object.
+        if(owner.script().hasDma())
+          queue.pushFront(std::move(act));
         break;
         }
 
       if(act.target->qDistTo(*this)>PERC_DIST_DIALOG*PERC_DIST_DIALOG) {
+        // the hero is gone: for the same loop the talk is over
+        if(auto* seen = owner.script().findSymbol("ZSTALKBUGFIX2"); seen!=nullptr && seen->type()==zenkit::DaedalusDataType::INT && !seen->is_const())
+          seen->set_int(1);
         break;
         }
 
