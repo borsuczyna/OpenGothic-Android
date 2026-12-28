@@ -1045,7 +1045,17 @@ void PlayerControl::implMove(uint64_t dt) {
       ani = Npc::Anim::Jump;
       }
     else if(!pl.isAttackAnim() && !pl.isCasting()) {
-      ani = Npc::Anim::Jump;
+      if(ani!=Npc::Anim::Move || !pl.isGothic1Hero() || pl.hasWayForRunJump()) {
+        ani = Npc::Anim::Jump;
+        } else {
+        // No jump out of the run. The hero who runs against a ledge stands in the original and climbs it.
+        const auto jump = pl.tryJump();
+        jumpAskedAt = 0;
+        if(!pl.isFalling() && !pl.isSlide() && !jump.noClimb && jump.anim!=Npc::Anim::Jump && jump.anim!=Npc::Anim::Idle) {
+          pl.startClimb(jump);
+          return;
+          }
+        }
       }
     }
 

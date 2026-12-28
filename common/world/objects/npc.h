@@ -424,6 +424,8 @@ class Npc final {
                            DynamicWorld::CollisionTest& out);
 
     JumpStatus tryJump();
+    bool       isGothic1Hero() const;
+    bool       hasWayForRunJump() const;
     bool      hasCollision() const { return physic.hasCollision(); }
 
     void      startDive();

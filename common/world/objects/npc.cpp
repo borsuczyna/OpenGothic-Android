@@ -6284,6 +6284,21 @@ bool Npc::tryTranslate(const Vec3& to, DynamicWorld::CollisionTest& out) {
   return false;
   }
 
+bool Npc::isGothic1Hero() const {
+  return isPlayer() && owner.version().game==1;
+  }
+
+/// Gothic 1 does not let the hero jump out of a run when something stands in the next four metres. The way is looked for from the middle
+/// of the body, and it rises as steep as a slope on which he can still stand, so the ground of a hill is no obstacle.
+bool Npc::hasWayForRunJump() const {
+  const float range = 400.f;
+  const float rot   = rotationRad();
+  const float rise  = std::sin(float(owner.script().guildVal().slide_angle[guild()])*float(M_PI)/180.f);
+  const auto  pos   = physic.position();
+  const Vec3  from  = Vec3(pos.x, y+90.f, pos.z);
+  return !owner.physic()->ray(from, from+Vec3(std::cos(rot),rise,std::sin(rot))*range).hasCol;
+  }
+
 Npc::JumpStatus Npc::tryJump() {
   float len = MoveAlgo::climbMove;
   float rot = rotationRad();

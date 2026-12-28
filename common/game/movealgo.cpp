@@ -247,6 +247,11 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   const auto pos0  = npc.position();
   // the clip of a jump is over: the flight goes on in this very frame
   const bool flight = state==Jump && !dead && !npc.isJumpStartAnim() && !npc.isCutsceneJump();
+  if(flight && npc.isGothic1Hero()) {
+    // Gothic 1: the way forward ends with the clip, from an edge the hero goes down and not on. The fall starts in this frame.
+    fallSpeed.x = 0.f;
+    fallSpeed.z = 0.f;
+    }
   const auto dp     = (!grav && !flight && state!=Slide) ? npcMoveSpeed(dt,moveFlg) : npcFallSpeed(dt);
   // the walk mode does not let a character step into the void, but a jump has to go off the edge, whatever the walk mode is
   // (the scripts of the mods set NPC_WALK for the whole scene)
@@ -391,6 +396,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     jumpSampleMove = Tempest::Vec3();
     jumpSampleTime = 0;
     jumpStep       = 0.f;
+    jumpLift       = 0.f;
     clearSpeed();
     setState(Jump);
     return true;
@@ -405,7 +411,14 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
         leaveJumpClip(normal);
         return true;
         }
-      npc.tryMove(Tempest::Vec3(0,-dY,0));
+      if(npc.isGothic1Hero() && jumpLift-dY>stepHeight()) {
+        // Uphill: in Gothic 1 the ground does not carry the hero during the clip. A slope that has risen over his feet by more than a step
+        // stops him like a wall, so the steeper the hill the shorter the jump. Here he was lifted in every frame and slid up the hill.
+        npc.setPosition(pos0);
+        } else {
+        npc.tryMove(Tempest::Vec3(0,-dY,0));
+        jumpLift -= dY;
+        }
       }
 
     if(npc.isCutsceneJump() && npc.isJumpAnim()) {
@@ -1245,6 +1258,10 @@ void MoveAlgo::leaveJumpClip(const Tempest::Vec3& wall) {
 /// The body in the air has met something at its side. A wall does not stop a jump and does not throw the character back: the body goes
 /// along it and keeps its speed. An edge that is not higher than a step is no wall: the body goes over it. False: there is no way.
 bool MoveAlgo::passInAir(const Tempest::Vec3& dp, const DynamicWorld::CollisionTest& info) {
+  // In Gothic 1 a wall ends the jump of the hero, and he does not get onto an edge that the clip has not reached.
+  if(npc.isGothic1Hero())
+    return false;
+
   const float move = std::sqrt(dp.x*dp.x+dp.z*dp.z);
   DynamicWorld::CollisionTest out;
   if(move>0.001f && fallSpeed.y<=0.f) {

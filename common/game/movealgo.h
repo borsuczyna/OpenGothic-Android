@@ -165,6 +165,7 @@ class MoveAlgo final {
     uint64_t            jumpSampleTime = 0;
     bool                jumped         = false;
     float               jumpStep       = 0.f;
+    float               jumpLift       = 0.f;
     size_t              nextJumpSample = 0;
 
     uint64_t            climbStart=0;
