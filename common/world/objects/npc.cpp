@@ -2132,8 +2132,11 @@ bool Npc::implGoTo(uint64_t dt, float destDist) {
   // A character that is far from the player (60+ meters) does not walk to its way point: nobody sees it. A quest sends the character
   // to another place, or the player teleports away, and later the character is found on the way, or not at its place at all (Lester,
   // Bartholo). The original game puts such a character at the place of its routine. Only the walk along the way points of a script
-  // or of a routine; a fight, a follower, a talk, a swim or a mob are not touched.
-  if(go2.flag==GT_Way && go2.wp!=nullptr && go2.npc==nullptr && goRoundEnd==nullptr && aiPolicy==NpcProcessPolicy::AiFar2 && currentTarget==nullptr &&
+  // or of a routine; a fight, a follower, a talk, a swim or a mob are not touched. A target that lies on the ground is no fight any more:
+  // Tonan (SQ414) kept a snapper that he had killed long ago and walked across the whole island to his meeting place. The same goes for
+  // a target that is left over while the character does his daily work without a weapon in his hand (Tonan and the player).
+  if(go2.flag==GT_Way && go2.wp!=nullptr && go2.npc==nullptr && goRoundEnd==nullptr && aiPolicy==NpcProcessPolicy::AiFar2 &&
+     (currentTarget==nullptr || currentTarget->isDown() || (isInRoutine(aiState.funcIni) && weaponState()==WeaponState::NoWeapon)) &&
      !isDown() && !isTalk() && !isInAir() && !isSwim() && !isDive() && interactive()==nullptr) {
     const WayPoint* last = wayPath.last()!=nullptr ? wayPath.last() : go2.wp;
     Log::d("[",displayName().data(),"] is far from the player, it does not walk to the way point ",last->name);
