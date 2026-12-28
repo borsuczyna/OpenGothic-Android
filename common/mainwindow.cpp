@@ -2303,6 +2303,13 @@ void MainWindow::updateMobileAvailability() {
           }
         spells = ws==WeaponState::Mage && spellCount>1;
         }
+      // in the water there is no fight, no talk and no mob, but an item can be taken (the diving hook of CoM: the packages with the
+      // weapons on the sea floor) and a body searched: without the button the touch screen has no way to do it
+      if(free && !ground && !armed) {
+        const auto focus = player.focus();
+        if(focus.item!=nullptr || (focus.npc!=nullptr && focus.npc->isDown()))
+          allowed |= keyMask(Key::Action);
+        }
       if(free && !pl->isInAir() && !pl->isJump())
         allowed |= keyMask(Key::Jump);
       if(alive && pl->interactive()!=nullptr)
