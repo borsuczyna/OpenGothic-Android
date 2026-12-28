@@ -166,6 +166,7 @@ void AbstractTrigger::onIntersect(Npc& n) {
   if(boxNpc.intersections().size()>0) {
     // enableTicks();
     TriggerEvent e(target,vobName,TriggerEvent::T_Touch);
+    e.instigator = n.handlePtr();   // who has come in is SELF of an oCTriggerScript (the plates of the throne room in Vardhal)
     processEvent(e);
     }
   }
