@@ -249,6 +249,16 @@ void Controls::dialogPad(bool visible) {
     }
   }
 
+void Controls::dialogAnswers(bool shown) {
+  if(answersShown==shown)
+    return;
+  answersShown = shown;
+  if(current==Mode::Dialog) {
+    cancel();
+    rebuild();
+    }
+  }
+
 InventoryLayout Mobile::inventoryLayout(float W, float H, bool twoLists, float gui) {
   InventoryLayout l;
   const float cols = float(InventoryLayout::Columns);
@@ -660,8 +670,9 @@ void Controls::buildDialog(const Anchor&) {
     return;   // the buttons of the gamepad; the answers can still be tapped
   round(fromLeft(61),fromTop(36),50,"MENU",Key::Escape);
 
-  // leaves the phrase or the conversation
-  round(fromRight(70),fromBottom(70),66,"BACK",Key::Escape);
+  // skips the phrase, leaves the field of a name or an old menu; with the answers on the screen it has nothing to do
+  if(!answersShown)
+    round(fromRight(70),fromBottom(70),66,"BACK",Key::Escape);
 
   // answers are tapped, the cross is a spare way to choose them
   if(padVisible) {

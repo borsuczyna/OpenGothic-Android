@@ -41,6 +41,8 @@ class DialogMenu : public Tempest::Widget {
 #ifdef OPENGOTHIC_TOUCH_UI
     /// Answers are chosen with a tap, a tap during the phrase skips it
     void mobileTap(float x, float y);
+    /// the cards with the answers are on the screen
+    bool answersShown() const { return isActive() && !prompt.active && isChoiceMenuActive(); }
     void mobileTouch(float x, float y, int phase);
 #endif
 

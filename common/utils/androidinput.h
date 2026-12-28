@@ -106,6 +106,7 @@ class Controller {
     void  releaseIcons();
     void  cancel();
     void  inventoryLists(bool two) { controls.inventoryLists(two); }
+    void  dialogAnswers(bool shown) { controls.dialogAnswers(shown); }
     void  gui(float scale) { controls.gui(scale); }
     void  keyboard(bool on) { controls.showKeyboard(on); }
     void  combatLayout(bool armed) { controls.combatLayout(armed); }

@@ -2230,6 +2230,7 @@ void MainWindow::updateMobileControls() {
   updateAutoLock();
   updateMobileAvailability();
   androidControls.inventoryLists(inventory.mobileTwoLists());
+  androidControls.dialogAnswers(!rootMenu.isActive() && dialogs.answersShown());
   androidControls.gui(Gothic::interfaceScale(this));
   if(androidControls.update(*this,mobileContext())) {
     clearInput();

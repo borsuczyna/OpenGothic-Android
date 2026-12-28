@@ -218,6 +218,8 @@ class Controls {
     void  inventoryLists(bool two);
     /// Dialog answers are tapped. The cross with OK is an alternative that is hidden by default.
     void  dialogPad(bool visible);
+    /// The answers are on the screen: the arrow back does nothing then and it stood in the place of the cards
+    void  dialogAnswers(bool shown);
     /// Scale of the interface, the inventory follows it
     void  gui(float scale);
     /// What the HUD has: the button of the speed is shown only when a mod asks for it, the step buttons (the side steps and the arrows forward and back)
@@ -381,6 +383,7 @@ class Controls {
     bool     modsOpen     = false;   // the menu of the mods covers the screen
     bool     twoLists = false; // the inventory shows the other list too
     bool     padVisible = false;
+    bool     answersShown = false;
     bool     featureSpeed  = false;   // a mod has asked for the fast forward
     bool     featureStrafe = true;    // the step buttons: the side steps and the arrows forward and back
     bool     dead          = false;   // the player is dead

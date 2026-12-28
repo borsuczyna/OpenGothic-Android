@@ -765,9 +765,8 @@ DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
     }
   g.content = std::max(0,y-gap);
 
-  // not in the middle: the button that goes back stands at the right edge
   const int viewH = std::min(g.content,int(float(h())*0.46f));
-  g.view      = Rect(int(float(w())*0.035f),h()-int(float(h())*0.03f)-viewH,cw,viewH);
+  g.view      = Rect((w()-cw)/2,h()-int(float(h())*0.03f)-viewH,cw,viewH);
   g.maxScroll = g.content-viewH;
   g.padd      = padd;
   g.scale     = scale;
