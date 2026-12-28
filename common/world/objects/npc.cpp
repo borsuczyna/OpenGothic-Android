@@ -6175,7 +6175,10 @@ void Npc::excRoutine(size_t callback) {
   // (not from the end function of the state that is ended here: a state that changes the routine of its own character would end itself for ever)
   // (who is in the state of his routine does not fight, also when a target of an earlier fight is still set: Moritz of SQ304 had killed a rat
   // on the way and went on digging at the first treasure for days, Otis of Q306 had been beaten by the hero and never came with his bet)
-  if(!isPlayer() && !stateEnding && !isTalk() && !isDown() && owner.script().hasDma() && wasInOldRoutine) {
+  // (as oCNpc_States::ChangeRoutine without a mod: another activity begins at once and not when the hours of the old one are over, up to half
+  // a day later; a far character is at his new place, there the original has him out of the world. A near one goes on with the same activity)
+  if(!isPlayer() && !stateEnding && !isTalk() && !isDown() && wasInOldRoutine &&
+     (owner.script().hasDma() || aiPolicy==NpcProcessPolicy::AiFar2 || currentRoutine().callback!=aiState.funcIni)) {
     // The scenes of the mods (CoM) move a character to another place with the new routine (B_StartOtherRoutine, TeleportNpcToWP): the state
     // of the old routine must not go on, the character would walk back to its free point (Ezekiel on the ship, after the teleport to the beach)
     // (the commands in the queue stay: the scripts that queue the change of the routine of the character queue the rest of the scene
