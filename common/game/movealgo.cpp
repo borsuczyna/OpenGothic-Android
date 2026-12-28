@@ -1251,7 +1251,13 @@ float MoveAlgo::waterRay(const Tempest::Vec3& pos) const {
   }
 
 void MoveAlgo::rayMain(const Tempest::Vec3& pos) const {
-  if(std::fabs(cache.x-pos.x)>eps || std::fabs(cache.y-pos.y)>eps || std::fabs(cache.z-pos.z)>eps) {
+  // The ground moves too: who stood still on a platform kept the ground of the moment when he had come, the platform rose
+  // through him and left him behind (CoM: the stone lifted by the whirlwind in the temple of the third circle).
+  const auto&    physic = *npc.world().physic();
+  const uint64_t moves  = physic.objectMoves();
+  const bool     moved  = cache.moves!=moves && physic.groundMoved(pos,cache.moves);
+  cache.moves = moves;
+  if(moved || std::fabs(cache.x-pos.x)>eps || std::fabs(cache.y-pos.y)>eps || std::fabs(cache.z-pos.z)>eps) {
     float threshold = npc.physic.groundOffset() + 1.f;
     float dy        = threshold+100;  // 1 meter extra offset
     if(fallSpeed.y<0 || false)

@@ -135,7 +135,8 @@ class MoveAlgo final {
     auto    normalRay(const Tempest::Vec3& pos) const -> Tempest::Vec3;
 
     struct CacheLand : DynamicWorld::RayLandResult {
-      float x=0, y=0, z=std::numeric_limits<float>::infinity();
+      float    x=0, y=0, z=std::numeric_limits<float>::infinity();
+      uint64_t moves=0; // DynamicWorld::objectMoves() of the moment
       };
     struct CacheWater : DynamicWorld::RayWaterResult {
       float x=0, y=0, z=std::numeric_limits<float>::infinity();

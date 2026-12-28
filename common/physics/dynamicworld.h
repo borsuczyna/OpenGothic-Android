@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <zenkit/Mesh.hh>
 
 #include <Tempest/Matrix4x4>
@@ -261,6 +262,10 @@ class DynamicWorld final {
       };
 
     RayLandResult  landRay      (const Tempest::Vec3& from, float maxDy=0) const;
+    /// How many times an object (a mover, a door) has moved, came or went; for groundMoved()
+    uint64_t       objectMoves() const { return movedCount; }
+    /// Has an object moved over, under or through the point since `since` (a former objectMoves())
+    bool           groundMoved(const Tempest::Vec3& pos, uint64_t since) const;
     RayLandResult  landSweep    (const Tempest::Vec3& from, float R, float maxDy) const;
     RayWaterResult waterRay     (const Tempest::Vec3& from, float stepHeight) const;
     RayCamResult   cameraRay    (const Tempest::Vec3& from, const Tempest::Vec3& to) const;
@@ -308,6 +313,13 @@ class DynamicWorld final {
     void           moveBullet(BulletBody& b, const Tempest::Vec3& dir, uint64_t dt);
     RayWaterResult implWaterRay(const Tempest::Vec3& from, const Tempest::Vec3& to, float stepHeight) const;
     bool           hasCollision(const NpcItem &it, CollisionTest& out);
+    void           noteMoved(const btCollisionObject& obj);
+
+    struct MovedBox {
+      Tempest::Vec3 min, max;
+      };
+    std::array<MovedBox,64>            moved;          // the places where the objects moved lately, used in turns
+    uint64_t                           movedCount = 0;
 
     std::unique_ptr<CollisionWorld>    world;
 

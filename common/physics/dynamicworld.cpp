@@ -1444,7 +1444,29 @@ bool DynamicWorld::NpcItem::hasCollision() const {
   return owner->hasCollision(*this,info);
   }
 
+void DynamicWorld::noteMoved(const btCollisionObject& obj) {
+  btVector3 a, b;
+  obj.getCollisionShape()->getAabb(obj.getWorldTransform(),a,b);
+  auto& box = moved[movedCount%moved.size()];
+  box.min = CollisionWorld::toCentimeters(a);
+  box.max = CollisionWorld::toCentimeters(b);
+  movedCount++;
+  }
+
+bool DynamicWorld::groundMoved(const Tempest::Vec3& pos, uint64_t since) const {
+  if(movedCount-since>moved.size())
+    return true;
+  for(uint64_t i=since; i<movedCount; ++i) {
+    auto& b = moved[i%moved.size()];
+    if(b.min.x<=pos.x && pos.x<=b.max.x && b.min.z<=pos.z && pos.z<=b.max.z && b.min.y<=pos.y+200.f && pos.y-200.f<=b.max.y)
+      return true;
+    }
+  return false;
+  }
+
 DynamicWorld::Item::~Item() {
+  if(obj!=nullptr && obj->getUserIndex()==C_Object)
+    owner->noteMoved(*obj);
   delete obj;
   delete shp;
   }
@@ -1456,9 +1478,14 @@ void DynamicWorld::Item::setObjMatrix(const Tempest::Matrix4x4 &m) {
     trans.getOrigin()*=0.01f;
     if(obj->getWorldTransform()==trans)
       return;
+    const bool ground = obj->getUserIndex()==C_Object;
+    if(ground)
+      owner->noteMoved(*obj); // the place that it leaves
     obj->setWorldTransform(trans);
     //owner->world->touchAabbs(); // TOO SLOW!
     owner->world->updateSingleAabb(obj);
+    if(ground)
+      owner->noteMoved(*obj);
     }
   }
 
