@@ -1001,6 +1001,22 @@ void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t 
 
   bool stopBullet = false;
   if(callback.matId != zenkit::MaterialGroup::NONE) {
+    // Somebody stands before the wall that this step reaches: he is hit, not the wall behind him. Only the wall was looked at,
+    // so a shot at a character close to a wall was lost, the more often the longer the step (a phone with few frames): the
+    // rocks of the third circle in Archolos stand in an invisible wall and every second stone went past them.
+    const auto  wall = pos + (to-pos)*callback.m_closestHitFraction;
+    const float way  = (wall-pos).length();
+    if(way>0.01f) {
+      if(auto ptr = npcList->rayTest(pos,wall,b.targetRange(),nullptr)) {
+        if(b.cb==nullptr || b.cb->onCollide(*ptr->toNpc())) {
+          b.move(wall);
+          b.addPathLen(way);
+          if(b.cb!=nullptr)
+            b.cb->onStop();
+          return;
+          }
+        }
+      }
     if(isSpell){
       if(b.cb!=nullptr)
         b.cb->onCollide(callback.matId);
