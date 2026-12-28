@@ -3977,9 +3977,18 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         queue.pushFront(std::move(act));
         }
       break;
-    case AI_ContinueRoutine:
-      resumeAiRoutine();
+    case AI_ContinueRoutine: {
+      // The scenes of the mods refresh a character (Npc_Refresh of CoM: Npc_ClearAIQueue, AI_StandUp, AI_ContinueRoutine) and then queue
+      // his part of the scene: the start of the routine must not throw it away (Duster in the sword room of Vardhal)
+      if(&queue==&aiQueue && !isPlayer() && owner.script().hasDma() && queue.size()>0) {
+        auto rest = queue.take();
+        resumeAiRoutine();
+        queue.restore(std::move(rest));
+        } else {
+        resumeAiRoutine();
+        }
       break;
+      }
     case AI_AlignToWp:
     case AI_AlignToFp:{
       if(auto fp = currentFp){
