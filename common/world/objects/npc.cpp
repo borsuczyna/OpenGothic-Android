@@ -3594,6 +3594,15 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         }
       if(keep)
         queue.restore(std::move(saved));
+      // A talk that a script opens while the hero is locked in a scene ends at once (ZS_Talk of CoM leaves, when AIV_INVINCIBLE of the hero is
+      // set) and takes the lock off. 50 ms later the script (Dialogue_ForceDialog_Apply) looks whether the character has left the talk, and
+      // opens the real one. With a start, a loop and an end in three frames the character was still in it below 60 frames a second: the script
+      // was content, nobody talked and the scene stood for ever (Volker at the end of Q603). Here such a talk ends in the frame it starts in.
+      if(&queue==&aiQueue && !isPlayer() && queue.size()==0 && owner.script().hasDma() && isTalk() && !aiState.started) {
+        tickRoutine();
+        if(aiQueue.size()==0 && isTalk())
+          tickRoutine();
+        }
       break;
       }
     case AI_ForceFall: {
