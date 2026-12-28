@@ -186,6 +186,7 @@ class DynamicWorld final {
       virtual void onMove(){}
       virtual void onCollide(zenkit::MaterialGroup matId){(void)matId;}
       virtual bool onCollide(Npc& other){(void)other; return true; }
+      virtual bool isTarget(const Npc& other) const {(void)other; return false; }
       };
 
     struct BulletBody final {

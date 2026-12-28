@@ -347,6 +347,27 @@ struct DynamicWorld::NpcBodyList final {
     return true;
     }
 
+  /// The target of the shot if the floor under his feet is all that stopped it: a shot from below, at somebody at the edge of a ledge.
+  /// 'at' and 'normal' are of the place where it was stopped.
+  NpcBody* targetOnFloor(const BulletCallback& cb, const Tempest::Vec3& at, const Tempest::Vec3& normal) {
+    static const float atFeet = 10.f, reach = 150.f;
+    if(std::fabs(normal.y)<0.7f)
+      return nullptr;
+    auto test = [&](NpcBody* b) {
+      if(b==nullptr || !b->enable || std::fabs(b->pos.y-at.y)>atFeet || !cb.isTarget(*b->toNpc()))
+        return false;
+      const auto c = b->pos + b->offsetCenter(std::cos(b->angle),std::sin(b->angle));
+      return (c-at).quadLength()<reach*reach;
+      };
+    for(auto& i:body)
+      if(test(i.body))
+        return i.body;
+    for(auto& i:frozen)
+      if(test(i.body))
+        return i.body;
+    return nullptr;
+    }
+
   auto rayTest(const Tempest::Vec3& s, const Tempest::Vec3& e, float extR, const Npc* except) {
     NpcBody* ret     = nullptr;
     auto     dir     = Tempest::Vec3::normalize(e-s);
@@ -1007,7 +1028,14 @@ void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t 
     const auto  wall = pos + (to-pos)*callback.m_closestHitFraction;
     const float way  = (wall-pos).length();
     if(way>0.01f) {
-      if(auto ptr = npcList->rayTest(pos,wall,b.targetRange(),nullptr)) {
+      auto* ptr = npcList->rayTest(pos,wall,b.targetRange(),nullptr);
+      // The rocks of the third circle in Archolos stand on invisible ledges and the stone comes from below: it broke on the ledge, 40 cm
+      // before the rock.
+      if(ptr==nullptr && isSpell && b.cb!=nullptr) {
+        const auto& n = callback.m_hitNormalWorld;
+        ptr = npcList->targetOnFloor(*b.cb,wall,{n.x(),n.y(),n.z()});
+        }
+      if(ptr!=nullptr) {
         if(b.cb==nullptr || b.cb->onCollide(*ptr->toNpc())) {
           b.move(wall);
           b.addPathLen(way);

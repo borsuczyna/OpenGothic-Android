@@ -903,6 +903,7 @@ Bullet& World::shootSpell(const Item &itm, const Npc &npc, const Npc *target) {
 
   auto& b = wobj.shootBullet(itm, pos, dir, tgRange, speed);
   b.setTarget(target);
+  b.setAim(target);
   return b;
   }
 
