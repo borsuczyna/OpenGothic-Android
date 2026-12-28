@@ -3857,7 +3857,9 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         break;
         }*/
 
-      auto inter = owner.availableMob(*this,act.s0);
+      // as oCNpc::EV_UseMob: who uses an object already keeps it, whatever the name of the order is (ZS_SleepBed of Gothic 1 orders
+      // BEDHIGH and then BEDLOW: the second one is not another bed)
+      auto inter = currentInteract!=nullptr ? currentInteract : owner.availableMob(*this,act.s0);
       if(inter==nullptr) {
         /* in L`Hiver, version 1.3 there is a typo: "COOL" instead of "BSCOOL"
          * maybe 'scheme' need to be checked loosely, or maybe ignored.
@@ -3865,12 +3867,6 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
          * For now, if no mob found - discard command, to avoid npc soft-lock.
          */
         // queue.pushFront(std::move(act));
-        break;
-        }
-
-      if(currentInteract!=nullptr && inter!=currentInteract) {
-        setInteraction(nullptr);
-        queue.pushFront(std::move(act));
         break;
         }
 
