@@ -4696,7 +4696,11 @@ const Npc::Routine& Npc::currentRoutine(bool assertWp) const {
 const WayPoint* Npc::currentTaPoint() const {
   if(routines.empty())
     return owner.findPoint(hnpc->wp,false);
-  return currentRoutine(true).point;
+  if(auto* pt = currentRoutine(true).point)
+    return pt;
+  // The first routine names a point that this world does not have: the character stands where the script has put him in (Wld_InsertNpc)
+  // until his next routine. Taken out of the world, he never came back (CoM: Candac in the monastery of the ending with Ulryk).
+  return owner.findPoint(hnpc->wp,false);
   }
 
 gtime Npc::endTime(const Npc::Routine &r) const {
