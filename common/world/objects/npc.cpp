@@ -3549,6 +3549,13 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         queue.pushFront(std::move(act));
         break;
         }
+      if(!act.s0.empty() && act.point!=currentFp && act.point->isLocked()) {
+        // AI_GotoFP: the vanilla looks for the free point when the order is carried out. A pack gets the order at one time, and all of
+        // them stood in one place
+        act.point = owner.findFreePoint(*this,act.s0);
+        if(act.point==nullptr)
+          break;
+        }
       if(wayPath.last()!=act.point) {
         wayPath     = owner.wayTo(*this,*act.point);
         auto wpoint = wayPath.pop();
@@ -3556,6 +3563,8 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         if(wpoint!=nullptr) {
           go2.set(wpoint);
           attachToPoint(wpoint);
+          if(wpoint!=act.point && act.point->isFreePoint())
+            goToFpLock = FpLock(act.point); // the vanilla takes the point already for the way to it
           } else
         if(owner.script().hasDma() && !MoveAlgo::isClose(*this,*act.point)) {
           // A routine can move an off-screen character between disconnected
@@ -6591,9 +6600,12 @@ void Npc::clearAiQueue() {
 void Npc::attachToPoint(const WayPoint *p) {
   currentFp     = p;
   currentFpLock = FpLock(currentFp);
+  if(p==nullptr || p->isFreePoint())
+    goToFpLock = FpLock();
   }
 
 void Npc::clearGoTo() {
+  goToFpLock = FpLock();
   if(!go2.empty()) {
     stopWalking();
     go2.clear();

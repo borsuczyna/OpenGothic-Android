@@ -81,7 +81,7 @@ class AiQueue {
     static AiAction aiStopFx(std::string_view name);
     static AiAction aiStandup();
     static AiAction aiStandupQuick();
-    static AiAction aiGoToPoint(const WayPoint &to);
+    static AiAction aiGoToPoint(const WayPoint &to, std::string_view fpName = "");
     static AiAction aiEquipArmor(int32_t id);
     static AiAction aiEquipBestArmor();
     static AiAction aiEquipBestMeleeWeapon();

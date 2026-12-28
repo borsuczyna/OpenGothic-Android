@@ -822,6 +822,7 @@ class Npc final {
     GoTo                           go2;
     const WayPoint*                currentFp      =nullptr;
     FpLock                         currentFpLock;
+    FpLock                         goToFpLock; // the free point at the end of the way
     WayPath                        wayPath;
 
     MoveAlgo                       mvAlgo;

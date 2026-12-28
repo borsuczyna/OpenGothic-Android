@@ -318,10 +318,11 @@ AiQueue::AiAction AiQueue::aiStandupQuick() {
   return a;
   }
 
-AiQueue::AiAction AiQueue::aiGoToPoint(const WayPoint& to) {
+AiQueue::AiAction AiQueue::aiGoToPoint(const WayPoint& to, std::string_view fpName) {
   AiAction a;
   a.act   = AI_GoToPoint;
   a.point = &to;
+  a.s0    = fpName;
   return a;
   }
 
