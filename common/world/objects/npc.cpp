@@ -3898,6 +3898,16 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
           queue.pushFront(std::move(act));
           return;
           }
+        if(!isPlayer() && inter->needToLockpick(*this) && (currentInteract==nullptr || currentInteract->stateId()<act.i0)) {
+          // as oCMobLockable::CanInteractWith: a locked door does not open for a character without its key. He gives the order up,
+          // and one who waits at the lock since a save goes away from it
+          if(currentInteract!=nullptr && !setInteraction(nullptr)) {
+            queue.pushFront(std::move(act));
+            return;
+            }
+          clearGoTo();
+          break;
+          }
         if(!setInteraction(inter)) {
           // queue.pushFront(std::move(act));
           }
