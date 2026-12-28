@@ -834,6 +834,11 @@ bool MoveAlgo::isClose(const Npc& npc, const WayPoint& p, float dist) {
     // the point lies on the bottom, a swimmer stays at the surface: above the point he is there (Ivy on the way to the Wolf's Den in CoM)
     dp.y = 0.f;
     }
+  if(dp.y<0.f && dp.y>-150.f && !npc.isInAir()) {
+    // the point lies inside an object and the character stands on top of it, right above the point: he is there. He ran on the spot
+    // for ever (Duster on the heap of gold in the treasury of Vardhal)
+    dp.y = 0.f;
+    }
   float len = dp.quadLength();
   return (len<dist*dist);
   }
