@@ -260,7 +260,9 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   const bool walk  = npc.walkStopChasm() && bool(npc.wlkMode & WalkBit::WM_Walk) && (state==Run) && !jumping;
 
   DynamicWorld::CollisionTest info;
+  bool refused = false;
   if(!tryMove(dp,info)) {
+    refused      = true;
     info.preFall = false;
     if(!grav && state==Run)
       logHeroMove(npc,info.vob!=nullptr ? "blocked by vob" : info.landCol ? "blocked by level" : info.npc!=nullptr ? "blocked by npc" : "blocked",
@@ -490,6 +492,11 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
       }
     return true;
     }
+
+  // Thrown up by a blow, at a slope: the ground under the middle of the body is over the feet there, so he landed before he had left his
+  // place and could not be thrown away from it ever again (a stone of the third circle in Archolos). He flies on as he bounces off.
+  if(grav && refused && !hanging && fallSpeed.y>0.f && gValid && pos.y<=ground && npc.isFallingDeep())
+    return true;
 
   // above ground/void
   if(!hanging && (!gValid || (pos.y>ground && dY >= stickThreshold && state!=InWater))) {
