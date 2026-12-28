@@ -260,6 +260,8 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   const bool walk  = npc.walkStopChasm() && bool(npc.wlkMode & WalkBit::WM_Walk) && (state==Run) && !jumping;
 
   DynamicWorld::CollisionTest info;
+  const auto speed0 = fallSpeed;                  // before the bounce
+  const bool rising = grav && fallSpeed.y>0.f;
   bool refused = false;
   if(!tryMove(dp,info)) {
     refused      = true;
@@ -376,6 +378,11 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     } else {
     hangTime = 0;
     }
+
+  // The side of the body meets a slope before the ground is under its middle. The end of a deep fall was a bounce there, nearly as fast as
+  // the fall: a smuggler who jumps off the cliff in CoM (QA401) flew 27 meters along the beach, got up unhurt, and the scene waited for ever.
+  if(grav && refused && !rising && gValid && dY<stepHeight() && npc.isFallingDeep())
+    hanging = true;
 
   if(dp==Tempest::Vec3() && pos.y==ground && state!=Jump && state!=Slide)
     return false;
@@ -495,7 +502,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
 
   // Thrown up by a blow, at a slope: the ground under the middle of the body is over the feet there, so he landed before he had left his
   // place and could not be thrown away from it ever again (a stone of the third circle in Archolos). He flies on as he bounces off.
-  if(grav && refused && !hanging && fallSpeed.y>0.f && gValid && pos.y<=ground && npc.isFallingDeep())
+  if(rising && refused && !hanging && fallSpeed.y>0.f && gValid && pos.y<=ground && npc.isFallingDeep())
     return true;
 
   // above ground/void
@@ -573,7 +580,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   // no longer in air - ground code
   if(state==InAir || state==Falling) {
     // attach to ground
-    npc.takeFallDamage(fallSpeed);
+    npc.takeFallDamage(refused && !rising ? speed0 : fallSpeed);
     setState(Run);
     }
 
