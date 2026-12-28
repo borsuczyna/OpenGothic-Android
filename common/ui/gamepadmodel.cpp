@@ -58,6 +58,13 @@ void Gamepad::axes(float lx_, float ly_, float rx_, float ry_, float lt_, float 
   anyInput = true;
   }
 
+bool Gamepad::inUse() const {
+  for(bool b:held)
+    if(b)
+      return true;
+  return std::max({std::abs(lx),std::abs(ly),std::abs(rx),std::abs(ry),lt,rt})>0.4f;
+  }
+
 void Gamepad::reset() {
   held.fill(false);
   lx = ly = rx = ry = lt = rt = 0;

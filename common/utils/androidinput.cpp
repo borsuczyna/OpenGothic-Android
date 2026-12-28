@@ -24,6 +24,7 @@
 #include "utils/versioninfo.h"
 #include "resources.h"
 #include "winpad.h"
+#include "paddevice.h"
 #include "scripting/modhost.h"
 
 #include "touchassets.h"
@@ -56,7 +57,7 @@ const char* const IconFiles[AndroidInput::IconCount] = {
 
 const char* const SettingNames[Mobile::SettingCount] = {
   "buttons", "resolution", "shadows", "effects", "fps", "deadzone", "sensitivity", "vibration", "gui",
-  "speed", "hudnumbers", "hudxp", "strafe", "autolock", "reflections", "padstyle", "rain", "wetground", "background", "opacity", "dialogsize", "g1barrier"
+  "speed", "hudnumbers", "hudxp", "strafe", "autolock", "reflections", "padstyle", "rain", "wetground", "background", "opacity", "dialogsize", "g1barrier", "padhide"
   };
 
 // Gives access to the dispatch functions of SystemApi
@@ -210,6 +211,8 @@ int nextValue(int setting, int value) {
     case Mobile::SettingReflections:
     case Mobile::SettingPadStyle:
       return value ? 0 : 1;
+    case Mobile::SettingPadHide:
+      return value>=2 ? 0 : value+1;
     case Mobile::SettingRain:
       return value>=3 ? 0 : value+1;
     case Mobile::SettingWetGround:
@@ -240,6 +243,8 @@ std::string settingText(int setting, const std::string& label, int lang) {
     return both("Step buttons",value ? "ON" : "OFF");
   if(setting==Mobile::SettingPadStyle)
     return both("Gamepad movement",value ? "Touch style" : "Diagonal");
+  if(setting==Mobile::SettingPadHide)
+    return both("Touch buttons with a gamepad",value<=0 ? "shown" : value==1 ? "hide by themselves" : "never");
   if(setting==Mobile::SettingReflections)
     return both("Water reflections",value ? "ON" : "sky only");
   if(setting==Mobile::SettingRain)
@@ -420,6 +425,8 @@ AndroidInput::Preferences AndroidInput::readPreferences() {
     ret.opacity = std::clamp(Gothic::settingsGetI(Section,"opacity"),20,100);
   if(!Gothic::settingsGetS(Section,"dialogsize").empty())
     ret.dialogsize = std::clamp(Gothic::settingsGetI(Section,"dialogsize"),50,150);
+  if(!Gothic::settingsGetS(Section,SettingNames[Mobile::SettingPadHide]).empty())
+    ret.padHide = std::clamp(Gothic::settingsGetI(Section,SettingNames[Mobile::SettingPadHide]),0,2);
   ret.buttons     = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingButtons]);
   ret.resolution  = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingResolution]);
   ret.shadows     = Gothic::settingsGetI(Section,SettingNames[Mobile::SettingShadows]);
@@ -521,6 +528,8 @@ void AndroidInput::Controller::bind() {
     Gothic::settingsSetI(Section,"opacity",100);
   if(Gothic::settingsGetS(Section,"dialogsize").empty())
     Gothic::settingsSetI(Section,"dialogsize",90);
+  if(Gothic::settingsGetS(Section,SettingNames[Mobile::SettingPadHide]).empty())
+    Gothic::settingsSetI(Section,SettingNames[Mobile::SettingPadHide],Preferences().padHide);
   loadHudPlaces();
 
 #ifdef __ANDROID__
@@ -819,15 +828,19 @@ int32_t AndroidInput::Controller::onInput(AInputEvent* e) {
     const int32_t id = AMotionEvent_getPointerId(e,index);
     const float   x  = AMotionEvent_getX(e,index);
     const float   y  = AMotionEvent_getY(e,index);
-    if(masked==AMOTION_EVENT_ACTION_DOWN || masked==AMOTION_EVENT_ACTION_POINTER_DOWN)
-      controls.down(id,x,y,Application::tickCount()); else
+    if(masked==AMOTION_EVENT_ACTION_DOWN || masked==AMOTION_EVENT_ACTION_POINTER_DOWN) {
+      // the touch controls are off for the gamepad: no stick under the finger either. The menus are still touched
+      if(!padHide.isLocked() || !controls.playing())
+        controls.down(id,x,y,Application::tickCount());
+      } else
     if(masked==AMOTION_EVENT_ACTION_UP || masked==AMOTION_EVENT_ACTION_POINTER_UP)
       controls.up(id,x,y);
     }
 
   // The touch controls are back. After the touch: the finger that brings them back does not press a button that was not there
-  if(controls.isDesk()) {
+  if(padHide.touched(Application::tickCount()) && controls.isDesk()) {
     Log::i("input: a touch, the touch controls are back");
+    padDesk = false;
     controls.desk(false);
     }
 
@@ -837,6 +850,10 @@ int32_t AndroidInput::Controller::onInput(AInputEvent* e) {
 #endif
 
 void AndroidInput::Controller::pointerDown(int id, float x, float y) {
+  if(padHide.touched(Application::tickCount()) && padDesk) {
+    padDesk = false;
+    controls.desk(false);
+    }
   controls.down(id,x,y,Application::tickCount());
   }
 
@@ -919,6 +936,29 @@ void AndroidInput::Controller::saveHudPlaces() {
   Gothic::flushSettings();
   }
 
+/// The buttons, the stick and the hotbar of the screen go away for a gamepad, as the player has set it
+void AndroidInput::Controller::updatePadHide() {
+  const uint64_t now = Application::tickCount();
+#ifdef __ANDROID__
+  if(padAskedAt==0 || now-padAskedAt>1500) {
+    padAskedAt   = now;
+    padConnected = PadDevice::connected();
+    }
+#endif
+  padHide.update(Mobile::PadHide::Policy(preferences().padHide),padConnected,pad.inUse(),now);
+  if(padHide.isHidden()) {
+    if(!padDesk)
+      Log::i("input: a gamepad, the touch controls are hidden");
+    padDesk = true;
+    controls.desk(true,false);
+    }
+  else if(padDesk) {
+    // the gamepad has gone, or the player has changed the setting
+    padDesk = false;
+    controls.desk(false);
+    }
+  }
+
 bool AndroidInput::Controller::update(Window& window, Mobile::Mode mode) {
   const bool changed = controls.mode()!=mode;
   screenW = float(window.w());
@@ -934,6 +974,7 @@ bool AndroidInput::Controller::update(Window& window, Mobile::Mode mode) {
 #if defined(_WIN32)
   WinPad::poll(pad);
 #endif
+  updatePadHide();
   pad.update(controls,mode,Application::tickCount(),padSensitivity);
 #ifdef __ANDROID__
   updateCapture();

@@ -86,10 +86,36 @@ void Controls::padKey(Key key, bool on) {
     release(key);
   }
 
-void Controls::desk(bool on) {
-  if(deskMode==on)
+void PadHide::update(Policy p, bool con, bool used, uint64_t now) {
+  const bool came = con && !connected;
+  policy    = p;
+  system    = system || con;
+  connected = system ? con : (connected || used);
+  if(policy==Show || !connected) {
+    hidden = false;
     return;
-  deskMode = on;
+    }
+  if(policy==Always) {
+    hidden = true;
+    return;
+    }
+  if(came || (used && (touchAt==0 || now-touchAt>=TouchHold)))
+    hidden = true;
+  }
+
+bool PadHide::touched(uint64_t now) {
+  touchAt = now;
+  if(isLocked())
+    return false;
+  hidden = false;
+  return true;
+  }
+
+void Controls::desk(bool on, bool withHotbar) {
+  if(deskMode==on && (!on || deskHotbar==withHotbar))
+    return;
+  deskMode   = on;
+  deskHotbar = withHotbar;
   // the indices of the buttons change; the stick, the camera and the held keys do not depend on them
   for(auto& [id,finger]:fingers) {
     if(finger.button>=0) {
@@ -342,7 +368,7 @@ void Controls::buildSettings(const Anchor& a) {
     "Button size", "3D resolution", "Shadow quality", "SSAO effects",
     "FPS limit", "Joystick deadzone", "Camera sensitivity", "Vibration", "GUI scale",
     "Fast forward", "HP/Mana numbers", "XP counter", "Step buttons", "Auto lock", "Water reflections", "Gamepad movement", "Rain", "Wet ground",
-    "Game in the background", "Button opacity", "Dialogue text size", "G1 magic barrier"
+    "Game in the background", "Button opacity", "Dialogue text size", "G1 magic barrier", "Touch buttons with a gamepad"
     };
   // Two columns of titled groups on the whole screen (the look of the settings of the port of New Balance): one column of
   // rows shrank with every new setting until they touched
@@ -350,7 +376,7 @@ void Controls::buildSettings(const Anchor& a) {
   std::vector<Group> groups = {
     {"GRAPHICS",  0, {SettingResolution,SettingShadows,SettingEffects,SettingReflections,SettingRain,SettingBarrier,SettingWetGround,SettingFps}, false},
     {"INTERFACE", 0, {SettingButtons,SettingGui,SettingDialogSize,SettingHudNumbers,SettingHudXp,SettingOpacity}, false},
-    {"CONTROLS",  1, {SettingDeadzone,SettingSensitivity,SettingVibration,SettingPadStyle,SettingStrafe,SettingAutoLock,SettingSpeed}, false},
+    {"CONTROLS",  1, {SettingDeadzone,SettingSensitivity,SettingVibration,SettingPadStyle,SettingPadHide,SettingStrafe,SettingAutoLock,SettingSpeed}, false},
     {"SYSTEM",    1, {SettingBackground}, true}   // the editor of the HUD is the last row
     };
   for(auto& g:groups) {
@@ -561,7 +587,7 @@ void Controls::buildGame(const Anchor&) {
 
   // The hotbar is centered below the status bars. Its slots are of the size of the buttons.
   const float slot = HotbarSlot*k;
-  for(int i=0; i<10; ++i) {
+  for(int i=0; i<10 && (!deskMode || deskHotbar || editing); ++i) {
     const std::string label = std::to_string((i+1)%10);
     // slots touch each other, the half unit gap only protects from rounding
     add(width/2-slot*5*s+float(i)*slot*s+0.25f*s,height-(HotbarBottom+slot)*s,
@@ -630,6 +656,8 @@ void Controls::buildInventory() {
   }
 
 void Controls::buildDialog(const Anchor&) {
+  if(deskMode && !deskHotbar)
+    return;   // the buttons of the gamepad; the answers can still be tapped
   round(fromLeft(61),fromTop(36),50,"MENU",Key::Escape);
 
   // leaves the phrase or the conversation

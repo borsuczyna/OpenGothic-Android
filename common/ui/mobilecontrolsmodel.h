@@ -93,6 +93,7 @@ enum Setting : int {
   SettingOpacity,
   SettingDialogSize,
   SettingBarrier,
+  SettingPadHide,      // the touch controls when a gamepad is used, see PadHide
   SettingCount
   };
 
@@ -186,6 +187,29 @@ struct Event {
   uint32_t code = 0;
   };
 
+/// When the touch controls go away for a gamepad (the setting "Touch buttons with a gamepad"). The model only decides, see Controls::desk
+class PadHide {
+  public:
+    enum Policy : int { Show = 0, Auto = 1, Always = 2 };   // Auto: a touch of the screen brings them back
+
+    /// Every frame. `connected`: the system has a gamepad; `used`: a button or a stick has been moved since the last call
+    void  update(Policy policy, bool connected, bool used, uint64_t now);
+    /// the screen has been touched; true when the touch controls may come back
+    bool  touched(uint64_t now);
+    /// the touch controls are hidden because of the gamepad
+    bool  isHidden() const { return hidden; }
+    /// ... and a touch does not play
+    bool  isLocked() const { return hidden && policy==Always; }
+
+  private:
+    static constexpr uint64_t TouchHold = 10000;   // ms: a player may walk with a gamepad and turn the camera with a finger
+    Policy   policy    = Show;
+    bool     connected = false;
+    bool     system    = false;   // the system knows gamepads: only then it can say that one has gone
+    bool     hidden    = false;
+    uint64_t touchAt   = 0;     // 0: none yet
+  };
+
 class Controls {
   public:
     void  configure(float width, float height, Mode next);
@@ -225,7 +249,7 @@ class Controls {
     /// The player has a keyboard or a mouse (a phone on a monitor, Samsung DeX): the buttons of the game, the stick and the
     /// keyboard of the screen are not drawn and not there. The hotbar stays (its numbers are the keys), and so do the
     /// buttons of the menus and of the inventory, a mouse clicks them. Keys and fingers that are held stay held.
-    void  desk(bool on);
+    void  desk(bool on, bool withHotbar=true);
     bool  isDesk() const { return deskMode; }
     /// The hero is played: a mouse turns the camera and its buttons are keys. Else it is a pointer that clicks
     bool  playing() const { return current==Mode::Game && !settingsOpen && !editing && !dead; }
@@ -350,6 +374,7 @@ class Controls {
     Mode     current  = Mode::Loading;
     bool     keyboard = false;
     bool     deskMode = false;   // a real keyboard or a mouse is used, see desk()
+    bool     deskHotbar = true;  // the hotbar stays then: its numbers are the keys, a gamepad has none
     bool     shift    = false;   // the next letter of the keyboard is a capital one
     bool     settingsOpen = false;
     int      lang         = 0;

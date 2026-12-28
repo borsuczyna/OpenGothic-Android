@@ -71,6 +71,7 @@ struct Preferences {
   int rain        = 2;   // the rain of the outdoor worlds: 0 off, 1 light, 2 normal, 3 heavy
   int wetGround   = 2;   // the ground after the rain: 0 off, 1 darker only, 2 darker with the reflections (screen space)
   int background  = 0;   // Android: 1 the game stays when the player leaves it for a moment and waits for him, 0 it ends then
+  int padHide     = 1;   // the touch controls with a gamepad: 0 stay, 1 go away until the screen is touched, 2 are never there
   int padStyle    = 0;   // the left stick of a gamepad: 0 walks where it points (a diagonal), 1 as the touch stick (a turn, a side step with a weapon drawn)
   };
 
@@ -151,6 +152,7 @@ class Controller {
     void    updateCapture();
 #endif
     void    pushPadAxes();
+    void    updatePadHide();
     void    applyPreferences();
     void    loadHudPlaces();
     void    saveHudPlaces();
@@ -185,6 +187,10 @@ class Controller {
       std::array<bool,4> dpadKey{}, dpadHat{};   // up, down, left, right
       } padState;
     float            padSensitivity = 1;
+    Mobile::PadHide  padHide;
+    bool             padDesk      = false;   // the gamepad has hidden the touch controls, not a keyboard
+    bool             padConnected = false;   // what the system has said last, and when it was asked
+    uint64_t         padAskedAt   = 0;
     bool             paused = false;
 
     std::array<Tempest::Sprite,IconCount> icons;
