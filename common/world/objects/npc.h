@@ -635,6 +635,7 @@ class Npc final {
     bool      implTurnTo (const WayPoint* wp, AnimationSolver::TurnType anim, uint64_t dt);
     bool      implTurnTo (float dx, float dz, AnimationSolver::TurnType anim, uint64_t dt);
     bool      implWhirlTo(const Npc& oth, uint64_t dt);
+    void      implGoRound(uint64_t dt);
     bool      implGoTo   (uint64_t dt);
     bool      implGoTo   (uint64_t dt, float destDist);
     bool      implAttack (uint64_t dt);
@@ -774,6 +775,8 @@ class Npc final {
     uint64_t                       jumpUntil = 0;     // the jump of a cutscene lasts until then (ms of the world)     // where a jump of a cutscene started (AI_ForceFall)
     uint64_t                       goStuckTime=0;     // how long a walking character has not moved (the scenes of the mods)
     Tempest::Vec3                  goStuckPos = {};
+    const WayPoint*                goRoundEnd  = nullptr;  // the end of the way round a wall to a character
+    bool                           goRoundHero = false;    // ... to the player
     uint64_t                       waitTime=0;
     uint64_t                       faiWaitTime=0;
     uint64_t                       outWaitTime=0;

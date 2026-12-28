@@ -2014,11 +2014,72 @@ bool Npc::implGoTo(uint64_t dt) {
   return implGoTo(dt,dist);
   }
 
+void Npc::implGoRound(uint64_t dt) {
+  // The command "go to a character" leads straight at him. With a wall between them the walker runs against it for ever: a companion
+  // that was left behind in a cave. One that does not move from its place for a second goes along the way points to the point that is
+  // the nearest to the character, and from there straight again.
+  if(isPlayer() || isInAir() || isSwim() || isDive() || isDown() || interactive()!=nullptr)
+    return;
+
+  if(goRoundEnd!=nullptr) {
+    Npc* player = owner.player();
+    if(go2.npc!=nullptr || go2.wp==nullptr || (go2.wp!=goRoundEnd && wayPath.last()!=goRoundEnd)) {
+      goRoundEnd = nullptr;     // another command
+      goRoundHero = false;
+      }
+    else if(goRoundHero && player!=nullptr && qDistTo(*player)<1000.f*1000.f && !owner.physic()->ray(collosionCenter(),player->collosionCenter()).hasCol) {
+      // the way was to the player, and he is in sight again
+      attachToPoint(nullptr);
+      wayPath.clear();
+      go2.set(player);
+      goRoundEnd  = nullptr;
+      goRoundHero = false;
+      }
+    return;
+    }
+
+  if(go2.flag!=GT_Way || go2.npc==nullptr)
+    return;
+
+  if((position()-goStuckPos).length()>60.f) {
+    goStuckPos  = position();
+    goStuckTime = 0;
+    return;
+    }
+  goStuckTime += dt;
+  if(goStuckTime<=1000)
+    return;
+  goStuckTime = 0;
+
+  Npc&       to   = *go2.npc;
+  const bool wall = owner.physic()->ray(collosionCenter(),to.collosionCenter()).hasCol;
+  if(qDistTo(to)<(wall ? 200.f*200.f : 500.f*500.f))
+    return;                     // a crowd around him
+  auto near = owner.findWayPoint(to.position(), [&to](const WayPoint& wp) {
+    return to.canRayHitPoint(wp.position()+Vec3(0,10,0));
+    });
+  if(near==nullptr)
+    return;
+  auto path = owner.wayTo(*this,*near);
+  auto last = path.last();
+  auto wp   = path.pop();
+  if(wp==nullptr)
+    return;
+  wayPath     = std::move(path);
+  goRoundEnd  = last!=nullptr ? last : wp;
+  goRoundHero = wall && to.isPlayer();
+  attachToPoint(wp);
+  go2.set(wp);
+  }
+
 bool Npc::implGoTo(uint64_t dt, float destDist) {
   if(go2.flag==GT_No) {
     goStuckTime = 0;
+    goRoundEnd  = nullptr;
     return false;
     }
+
+  implGoRound(dt);
 
   // a scene of a mod waits for the characters that it sends to the way points (AI_WaitTillEnd): one that is blocked by a collision
   // that the scripts should have switched off would hold the scene for ever.
@@ -2040,7 +2101,8 @@ bool Npc::implGoTo(uint64_t dt, float destDist) {
         goStuckTime = 0;
         }
       }
-    } else {
+    }
+  else if(go2.npc==nullptr) {   // the way to a character has its own check in implGoRound
     goStuckTime = 0;
     goStuckPos  = position();
     }
@@ -2049,7 +2111,7 @@ bool Npc::implGoTo(uint64_t dt, float destDist) {
   // to another place, or the player teleports away, and later the character is found on the way, or not at its place at all (Lester,
   // Bartholo). The original game puts such a character at the place of its routine. Only the walk along the way points of a script
   // or of a routine; a fight, a follower, a talk, a swim or a mob are not touched.
-  if(go2.flag==GT_Way && go2.wp!=nullptr && go2.npc==nullptr && aiPolicy==NpcProcessPolicy::AiFar2 && currentTarget==nullptr &&
+  if(go2.flag==GT_Way && go2.wp!=nullptr && go2.npc==nullptr && goRoundEnd==nullptr && aiPolicy==NpcProcessPolicy::AiFar2 && currentTarget==nullptr &&
      !isDown() && !isTalk() && !isInAir() && !isSwim() && !isDive() && interactive()==nullptr) {
     const WayPoint* last = wayPath.last()!=nullptr ? wayPath.last() : go2.wp;
     Log::d("[",displayName().data(),"] is far from the player, it does not walk to the way point ",last->name);
