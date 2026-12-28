@@ -2813,6 +2813,10 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
 
   if(hitResult.hasHit) {
     auto state = bodyStateMasked();
+    hurtTime = owner.tickCount();
+    // who works at an anvil, a stove or a chest lets go of it at the hit; who sits or lies does not, its script makes it stand up
+    if(state==BS_MOBINTERACT_INTERRUPT && (isPlayer() || hnpc->bodystate_interruptable_override==0))
+      breakOffMob();
     if(interactive()==nullptr && ((state&BS_FLAG_INTERRUPTABLE)!=BS_NONE || state==BS_RUN || state==BS_NONE)) {
       //NONE/RUN requires for monsters like waran
       const bool noInter = (hnpc->bodystate_interruptable_override!=0);
@@ -3185,6 +3189,9 @@ void Npc::hurtBy(Npc& other, int32_t dmg) {
   implFaiWait(0);
 
   const auto state = bodyStateMasked();
+  hurtTime = owner.tickCount();
+  if(state==BS_MOBINTERACT_INTERRUPT && (isPlayer() || hnpc->bodystate_interruptable_override==0))
+    breakOffMob();
   if(interactive()==nullptr && ((state&BS_FLAG_INTERRUPTABLE)!=BS_NONE || state==BS_RUN || state==BS_NONE)) {
     visual.interrupt();
     setAnimAngGet(lastHitType=='A' ? Anim::StumbleA : Anim::StumbleB);
@@ -3802,6 +3809,8 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       const auto bs = bodyStateMasked();
       // NOTE: B_ASSESSTALK calls AI_StandUp, to make npc stand, if it's not on a chair or something
       if(interactive()!=nullptr) {
+        if(isInHurry() && breakOffMob())
+          break;
         if((interactive()->isLadder() && !isPlayer()) || !setInteraction(nullptr,false)) {
           queue.pushFront(std::move(act));
           }
@@ -3916,18 +3925,24 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         if(!drawWeaponMelee() &&
            !drawWeaponBow())
           queue.pushFront(std::move(act));
+        } else if(standUpToFight()) {
+        queue.pushFront(std::move(act));
         }
       break;
     case AI_DrawWeaponMelee:
       if(canSwitchWeapon()) {
         if(!drawWeaponMelee())
           queue.pushFront(std::move(act));
+        } else if(standUpToFight()) {
+        queue.pushFront(std::move(act));
         }
       break;
     case AI_DrawWeaponRange:
       if(canSwitchWeapon()) {
         if(!drawWeaponBow())
           queue.pushFront(std::move(act));
+        } else if(standUpToFight()) {
+        queue.pushFront(std::move(act));
         }
       break;
     case AI_DrawSpell: {
@@ -3938,6 +3953,8 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         if(drawSpell(spell))
           aiExpectedInvest = act.i1; else
           queue.pushFront(std::move(act));
+        } else if(standUpToFight()) {
+        queue.pushFront(std::move(act));
         }
       break;
       }
@@ -6002,6 +6019,44 @@ void Npc::detachForScriptTeleport() {
     setAnim(Anim::Idle);
     }
   clearGoTo();
+  }
+
+/// The character lets go of the object at once, without the animation that ends its use (oCNpc::Interrupt).
+bool Npc::breakOffMob() {
+  if(currentInteract==nullptr)
+    return true;
+  if(currentInteract->isLadder() || !setInteraction(nullptr,true))
+    return false;
+  visual.interrupt();
+  visual.stopAnim(*this,"");
+  setAnimRotate(0);
+  setAnim(Anim::Idle);
+  return true;
+  }
+
+/// Somebody has just hit the character, or it has a foe: there is no time to leave a bench slowly.
+bool Npc::isInHurry() const {
+  if(isPlayer() || isTalk())
+    return false;
+  return currentTarget!=nullptr || (hurtTime!=0 && owner.tickCount()<hurtTime+5000);
+  }
+
+/// The commands that draw a weapon make a character stand up first (oCNpc::StandUp): one that sat at a fire or worked at a stove
+/// forgot the command and stayed there. True: it is on its way, the command has to wait.
+bool Npc::standUpToFight() {
+  if(isPlayer() || isDown())
+    return false;
+  if(currentInteract!=nullptr)
+    return !currentInteract->isLadder() && breakOffMob();
+  const auto bs = bodyStateMasked();
+  if(bs==BS_STUMBLE)
+    return true;
+  if(bs==BS_SIT || bs==BS_ITEMINTERACT) {
+    visual.stopAnim(*this,"");
+    setStateItem(MeshObjects::Mesh(),"");
+    return setAnim(Anim::Idle);
+    }
+  return false;
   }
 
 void Npc::quitInteraction() {

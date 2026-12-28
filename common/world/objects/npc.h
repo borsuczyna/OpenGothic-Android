@@ -514,6 +514,9 @@ class Npc final {
     GoToHint  moveHint() const { return go2.flag; }
     void      clearGoTo();
     void      detachForScriptTeleport();
+    bool      breakOffMob();
+    bool      isInHurry() const;
+    bool      standUpToFight();
     void      stopWalking();
 
     bool      canSeeNpc(const Npc& oth, bool freeLos, float extRange=0.f) const;
@@ -746,6 +749,7 @@ class Npc final {
     // last hit
     Npc*                           lastHit          = nullptr;
     char                           lastHitType      = 'A';
+    uint64_t                       hurtTime         = 0;
     int32_t                        lastHitSpell     = 0;
 
     // spell cast
