@@ -342,11 +342,8 @@ uint32_t WorldObjects::mobsiId(const void* ptr) const {
 Npc* WorldObjects::addNpc(size_t npcInstance, std::string_view at) {
   Npc* npc = new Npc(owner,npcInstance,at);
   if(auto pos = npc->currentTaPoint()) {
-    if(pos->isLocked()) {
-      auto p = owner.findNextPoint(*pos);
-      if(p!=nullptr)
-        pos = p;
-      }
+    // the point of the script also when somebody already stands there: the vanilla looks for a free place right beside it. The next free
+    // way-point can be 8 meters away: packs of monsters appeared apart from each other and walked back to their place
     npc->setPosition  (pos->position() );
     npc->setDirection (pos->direction());
     npc->attachToPoint(pos);

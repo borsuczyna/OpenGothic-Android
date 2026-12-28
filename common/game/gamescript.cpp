@@ -1260,7 +1260,7 @@ static bool isReachable(const DynamicWorld& dyn, const Vec3& from, const Vec3& t
   return !dyn.ray(a,b).hasCol && !dyn.ray(b,a).hasCol;
   }
 
-void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
+void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias, bool pointFirst) {
   auto& dyn  = *world().physic();
   auto  pos0 = npc.position();
 
@@ -1293,10 +1293,10 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
   // the first pass stays on the level of the point, the second one on the same floor of a house, the third one takes any ground: the characters
   // of the upper floor stood under the balcony, 3-9 meters below their place
   for(int pass = 0; pass<3; ++pass) {
-    for(int r = 0; r<=800; r+=20) {
+    for(int r = (pointFirst ? -20 : 0); r<=800; r+=20) {
       for(int ang = 0; ang<360; ang+=30) {
         float a = float((float(ang)+angle0)*M_PI/180.0);
-        float d = float(r)+distBias;
+        float d = r<0 ? 0.f : float(r)+distBias;
         auto  p = pos0+Vec3(std::cos(a)*d, 0, std::sin(a)*d);
 
         auto from = p+Vec3(0,100,0);
@@ -2692,7 +2692,7 @@ void GameScript::wld_insertnpc(int npcInstance, std::string_view spawnpoint) {
 
   auto npc = world().addNpc(size_t(npcInstance),spawnpoint);
   if(npc!=nullptr)
-    fixNpcPosition(*npc,0,150);
+    fixNpcPosition(*npc,0,100,true);
   }
 
 void GameScript::wld_removenpc(int npcInstance) {

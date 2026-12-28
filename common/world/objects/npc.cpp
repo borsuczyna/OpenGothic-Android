@@ -680,14 +680,9 @@ bool Npc::resetPositionToTA(bool timeSet) {
   if(at==nullptr)
     return false;
 
-  if(at->isLocked() && !isDead) {
-    auto p = owner.findNextPoint(*at);
-    if(p!=nullptr)
-      at = p;
-    }
   setPosition (at->position() );
   setDirection(at->direction());
-  owner.script().fixNpcPosition(*this,0,100);
+  owner.script().fixNpcPosition(*this,0,100,true); // a meter beside the point, if somebody already stands there
 
   if(!isDead) {
     attachToPoint(at);

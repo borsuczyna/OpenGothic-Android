@@ -330,7 +330,7 @@ class GameScript final {
     BodyState schemeToBodystate(std::string_view sc);
 
     void      onWldItemRemoved(const Item& itm);
-    void      fixNpcPosition(Npc& npc, float angle0, float distBias);
+    void      fixNpcPosition(Npc& npc, float angle0, float distBias, bool pointFirst = false);
 
     void      eventPlayAni(Npc& npc, std::string_view ani);
 
