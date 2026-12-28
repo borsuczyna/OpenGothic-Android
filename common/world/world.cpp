@@ -1375,17 +1375,23 @@ int32_t World::guildOfRoom(const Tempest::Vec3& pos) {
   return GIL_NONE;
   }
 
-int32_t World::guildOfRoom(std::string_view portalName) {
+std::string_view World::roomName(std::string_view portalName) {
+  // S:<room>_<texture>
   size_t b = portalName.find(':');
   if(b==std::string::npos)
-    return -1;
+    return "";
   b++;
 
   size_t e=portalName.find('_');
   if(e==std::string::npos || b>e)
-    return -1;
+    return "";
+  return portalName.substr(b,e-b);
+  }
 
-  auto name = portalName.substr(b,e-b);
+int32_t World::guildOfRoom(std::string_view portalName) {
+  auto name = roomName(portalName);
+  if(name.empty())
+    return -1;
 
   for(size_t i=0;i<bsp.sectors.size();++i) {
     auto& s = bsp.sectors[i].name;

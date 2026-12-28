@@ -160,22 +160,49 @@ void MoveAlgo::tick(uint64_t dt, MvFlags moveFlg) {
     setState(InAir);
     }
 
-  if(npc.interactive()!=nullptr) {
-    tickMobsi(dt);
-    return;
-    }
+  if(npc.interactive()!=nullptr)
+    tickMobsi(dt); else
+    implTick(dt,moveFlg);
 
-  if(!implTick(dt,moveFlg))
-    return;
-
-  if(cache.sector!=nullptr && portal!=cache.sector) {
-    formerPortal = portal;
-    portal       = cache.sector;
+  // also for those who stand or sit: the scripts put the characters into the rooms, many of them never take a step there
+  updateRoom();
+  if(roomEntered && npc.interactive()==nullptr) {
+    roomEntered = false;
     if(npc.isPlayer() && npc.bodyStateMasked()!=BS_SNEAK) {
       auto& w = npc.world();
       w.sendImmediatePerc(npc,npc,npc,PERC_ASSESSENTERROOM);
       }
     }
+  }
+
+void MoveAlgo::updateRoom() {
+  const auto pos = npc.position();
+  if((pos-roomPos).quadLength()<=eps*eps)
+    return;
+
+  rayMain(pos);
+  const char* sector = cache.sector;
+  if(sector==nullptr && cache.hasCol && (pos-roomPos).quadLength()>200.f*200.f) {
+    // The character was put on an object: the room is the one of the floor below it. While it walks, a carpet or a step
+    // leaves it in the room where it is.
+    float y = cache.v.y;
+    for(int i=0; i<3 && sector==nullptr; ++i) {
+      const auto r = npc.world().physic()->landRay(Tempest::Vec3(pos.x,y-5.f,pos.z),300.f);
+      if(!r.hasCol)
+        break;
+      sector = r.sector;
+      y      = r.v.y;
+      }
+    }
+  roomPos = pos;
+  if(sector==nullptr || portal==sector)
+    return;
+  // the name is the one of the material of the floor, a room has many of them
+  if(World::roomName(portal)!=World::roomName(sector)) {
+    formerPortal = portal;
+    roomEntered  = true;
+    }
+  portal = sector;
   }
 
 /// DIAGNOSTICS of the hero: where and why the walk stops (a void under the feet, a slope taken as a wall, a collision).
@@ -1237,9 +1264,11 @@ Tempest::Vec3 MoveAlgo::groundNormal() const {
   }
 
 std::string_view MoveAlgo::portalName() {
+  updateRoom(); // the scripts move a character and ask at once
   return portal;
   }
 
 std::string_view MoveAlgo::formerPortalName() {
+  updateRoom();
   return formerPortal;
   }

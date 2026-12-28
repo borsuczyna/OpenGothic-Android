@@ -3276,8 +3276,9 @@ bool GameScript::npc_isinplayersroom(std::shared_ptr<zenkit::INpc> npcRef) {
   auto pl  = world().player();
 
   if(npc!=nullptr && pl!=nullptr) {
-    auto g1 = pl ->portalName();
-    auto g2 = npc->portalName();
+    // a room has floors of many materials, both are in it whatever they stand on
+    auto g1 = World::roomName(pl ->portalName());
+    auto g2 = World::roomName(npc->portalName());
     if(g1==g2)
       return true;
     }

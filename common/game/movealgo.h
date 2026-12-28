@@ -82,6 +82,7 @@ class MoveAlgo final {
     zenkit::MaterialGroup groundMaterial() const;
     auto    groundNormal() const -> Tempest::Vec3;
 
+    void    updateRoom();
     auto    portalName() -> std::string_view;
     auto    formerPortalName() -> std::string_view;
     int32_t diveTime() const;
@@ -146,6 +147,8 @@ class MoveAlgo final {
 
     std::string_view    portal;
     std::string_view    formerPortal;
+    Tempest::Vec3       roomPos     = Tempest::Vec3(0,std::numeric_limits<float>::infinity(),0); // the place where the room was found
+    bool                roomEntered = false;
     State               flags = Run;
 
     float               mulSpeed  =1.f;

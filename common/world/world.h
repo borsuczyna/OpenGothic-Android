@@ -109,6 +109,7 @@ class World final {
     void                 assignRoomToGuild(std::string_view room, int32_t guildId);
     int32_t              guildOfRoom(const Tempest::Vec3& pos);
     int32_t              guildOfRoom(std::string_view portalName);
+    static auto          roomName(std::string_view portalName) -> std::string_view;
 
     void                 runEffect(Effect&& e);
     void                 stopEffect(const VisualFx& vfx);
