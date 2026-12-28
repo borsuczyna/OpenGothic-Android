@@ -108,6 +108,7 @@ class Animation final {
       uint64_t                               blendOut  = 0;
       AnimClass                              animCls   = Transition;
       bool                                   reverse   = false;
+      bool                                   endless   = false; // leads back to itself through other animations
 
       std::string                            next;
       const Sequence*                        nextPtr = nullptr;
@@ -126,6 +127,8 @@ class Animation final {
 
     const Sequence*    sequence(std::string_view name) const;
     const Sequence*    sequenceAsc(std::string_view name) const;
+    /// aniBlend: the animation that the entry of this name leads to; empty, when there is no such entry
+    std::string_view   blendTarget(std::string_view name) const;
     void               debug() const;
     std::string_view   defaultMesh() const;
 
@@ -136,6 +139,7 @@ class Animation final {
     mutable const Sequence*                  sqHot = nullptr;
     std::vector<Sequence>                    sequences;
     std::vector<zenkit::MdsAnimationAlias>   ref;
+    std::vector<zenkit::MdsAnimationBlend>   blends;
     std::vector<std::string>                 mesh;
     zenkit::MdsSkeleton                      meshDef;
   };

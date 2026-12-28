@@ -74,6 +74,12 @@ const Animation::Sequence* Skeleton::sequence(std::string_view name) const {
   return nullptr;
   }
 
+std::string_view Skeleton::blendTarget(std::string_view name) const {
+  if(anim!=nullptr)
+    return anim->blendTarget(name);
+  return "";
+  }
+
 void Skeleton::debug() const {
   if(anim!=nullptr)
     anim->debug();

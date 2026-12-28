@@ -3629,7 +3629,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         } else {
         if(act.s0.compare(0,14,"T_CUTSCENEJUMP")==0)
           Log::i("[",displayName().data(),"] the animation ",act.s0," was not found");
-        if(visual.hasAnim(act.s0))
+        if(visual.findAnim(act.s0)!=nullptr)
           queue.pushFront(std::move(act));
         }
       break;
@@ -3641,7 +3641,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         implAniWait(uint64_t(sq->totalTime()));
         implFaiWait(uint64_t(sq->totalTime()));
         } else {
-        if(visual.hasAnim(act.s0)) {
+        if(visual.findAnim(act.s0)!=nullptr) {
           const uint64_t now = owner.tickCount();
           if(animRetrySince==0)
             animRetrySince = now;
@@ -6406,7 +6406,7 @@ void Npc::debugDrainQueue(DrainReport& rep, int maxActions) {
           owner.script().eventPlayAni(*this,act.s0);
           break;
           }
-        if(!act.s0.empty() && act.s0!="T_NO" && !visual.hasAnim(act.s0))
+        if(!act.s0.empty() && act.s0!="T_NO" && visual.findAnim(act.s0)==nullptr)
           rep.issues.push_back("no animation "+act.s0+" in the model of "+std::string(displayName()));
         break;
         }

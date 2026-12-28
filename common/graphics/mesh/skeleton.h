@@ -34,6 +34,7 @@ class Skeleton final {
 
     std::string_view                name() const { return fileName; }
     const Animation::Sequence*      sequence(std::string_view name) const;
+    std::string_view                blendTarget(std::string_view name) const;
     const Animation*                animation() const { return anim; }
     std::string_view                defaultMesh() const;
 

@@ -710,7 +710,7 @@ bool MdlVisual::hasAnim(std::string_view scheme) const {
   }
 
 const Animation::Sequence* MdlVisual::findAnim(std::string_view name) const {
-  return solver.solveFrm(name);
+  return solver.solvePlay(name);
   }
 
 bool MdlVisual::hasAnim(AnimationSolver::Anim a, WeaponState st, WalkBit wlk) const {
@@ -748,7 +748,7 @@ const Animation::Sequence* MdlVisual::startAnimAndGet(std::string_view name, uin
   }
 
 const Animation::Sequence* MdlVisual::startAnimAndGet(Npc &npc, std::string_view name, uint8_t comb, BodyState bs) {
-  const Animation::Sequence* sq  = solver.solveFrm(name);
+  const Animation::Sequence* sq  = solver.solvePlay(name);
   if(skInst->startAnim(solver,sq,comb,bs,Pose::NoHint,npc.world().tickCount()))
     return sq;
   return nullptr;

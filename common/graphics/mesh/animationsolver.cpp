@@ -586,3 +586,21 @@ const Animation::Sequence *AnimationSolver::solveFrm(std::string_view name) cons
     return nullptr;
   return baseSk->sequence(name);
   }
+
+/// An animation that a script plays by its name. An aniBlend has no frames of its own: it is a soft way into another animation, and that one
+/// is played (CoM: "T_FINISH_VOLKER_BLEND" leads to "T_FINISH_VOLKER_START"; without it the last scene waited for the blow for ever).
+const Animation::Sequence* AnimationSolver::solvePlay(std::string_view name) const {
+  if(auto s = solveFrm(name))
+    return s;
+  if(name.empty())
+    return nullptr;
+  for(size_t i=overlay.size();i>0;) {
+    --i;
+    auto next = overlay[i].skeleton->blendTarget(name);
+    if(!next.empty())
+      return solveFrm(next);
+    }
+  if(baseSk==nullptr)
+    return nullptr;
+  return solveFrm(baseSk->blendTarget(name));
+  }
