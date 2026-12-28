@@ -2083,14 +2083,16 @@ bool GameScript::isFriendlyFire(const Npc& src, const Npc& dst) const {
   }
 
 BodyState GameScript::schemeToBodystate(std::string_view sc) {
+  // the order of the vanilla: a scheme can be in two lists. The sleepers of Gothic 1 depend on it (BED is a part of LOVEBED in
+  // MOB_NOTINTERRUPTABLE): with BS_LIE ZS_SleepBed_Loop sent everybody out of the bed after 3 seconds
+  if(searchScheme(sc,"MOB_NOTINTERRUPTABLE"))
+    return BS_MOBINTERACT;
   if(searchScheme(sc,"MOB_SIT"))
     return BS_SIT;
   if(searchScheme(sc,"MOB_LIE"))
     return BS_LIE;
   if(searchScheme(sc,"MOB_CLIMB"))
     return BS_CLIMB;
-  if(searchScheme(sc,"MOB_NOTINTERRUPTABLE"))
-    return BS_MOBINTERACT;
   return BS_MOBINTERACT_INTERRUPT;
   }
 
@@ -2119,9 +2121,12 @@ void GameScript::makeCurrent(Item* w) {
 
 bool GameScript::searchScheme(std::string_view sc, std::string_view listName) {
   std::string_view list = findSymbol(listName)->get_string();
+  // the vanilla looks for a part of the name: the scheme in the whole list (Gothic 1), a word of the list in the scheme (Gothic 2)
+  if(owner.version().game==1)
+    return !sc.empty() && list.find(sc)!=std::string_view::npos;
   for(size_t i=0; i<=list.size(); ++i) {
     if(i==list.size() || list[i]==',') {
-      if(sc==list.substr(0,i))
+      if(i>0 && sc.find(list.substr(0,i))!=std::string_view::npos)
         return true;
       if(i==list.size())
          break;
