@@ -1079,14 +1079,20 @@ Interactive *WorldObjects::availableMob(const Npc &pl, std::string_view dest) {
       return i;
     }
 
-  // as oCNpc::FindMobInter: only an object in a box of 5 meters to each side, that the character has a free line of sight to. Without it he
-  // took the bed or the bookstand of the next room and walked against the wall for ever
+  // as oCNpc::FindMobInter: only an object that reaches into a box of 5 meters to each side, with a free line of sight to its middle. Without
+  // it he took the bed or the bookstand of the next room and walked against the wall for ever
   const auto pos  = pl.centerPosition();
   auto       sees = [&](const Interactive& i) {
     if(pl.isPlayer())
       return true;
-    const auto d = i.displayPosition()-pos;
-    if(std::abs(d.x)>dist*0.5f || std::abs(d.y)>dist*0.5f || std::abs(d.z)>dist*0.5f)
+    const auto* box  = i.bBox();
+    auto        half = (box[1]-box[0])*0.5f;
+    auto        d    = (box[1]+box[0])*0.5f-pos;
+    if((d+pos-i.position()).length()>half.length()+100.f) { // moved by a script: the box is the one of the world file
+      half = Tempest::Vec3();
+      d    = i.displayPosition()-pos;
+      }
+    if(std::abs(d.x)>dist*0.5f+half.x || std::abs(d.y)>dist*0.5f+half.y || std::abs(d.z)>dist*0.5f+half.z)
       return false;
     const auto hit = owner.physic()->ray(pos,pos+d*0.95f);
     return !hit.hasCol || hit.vob==&i;
