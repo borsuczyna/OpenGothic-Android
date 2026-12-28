@@ -2851,7 +2851,11 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   }
 
 void Npc::takeFallDamage(const Vec3& fallSpeed) {
-  owner.script().dmaFallDamage(*this);
+  // as oCAniCtrl_Human::CheckFallStates: only the end of a deep fall gets to oCNpc::CreateFallDamage, a hop from a step does not. The mods
+  // hook that function: in the small room of the quest SQ510 of CoM the hero has to jump from shelf to shelf, and every hop killed him
+  const float height = fallSpeed.y*fallSpeed.y/(2.f*DynamicWorld::gravity);
+  if(isFallingDeep() || height>falldownHeight())
+    owner.script().dmaFallDamage(*this);
   if(bodyStateMasked()==BS_FALL) {
     if(!isFallingDeep()) {
       // small fall
