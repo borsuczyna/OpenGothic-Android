@@ -408,6 +408,13 @@ bool DialogMenu::hasContent() const {
 
 bool DialogMenu::onStart(Npc &p, Npc &ot, bool important) {
   choice         = ot.dialogChoices(p,except,important || state==State::PreStart);
+  // A permanent important info is only for the start of a talk: put after another important info, it would close
+  // the talk before the player can pick anything (Iker: his greeting, then his remark that ends the talk)
+  while(important && state!=State::PreStart && !choice.empty() && choice[0].title.empty() &&
+        choice[0].handle!=nullptr && choice[0].handle->permanent) {
+    except.push_back(choice[0].scriptFn);
+    choice = ot.dialogChoices(p,except,true);
+    }
   // DIAGNOSTICS: the talk that starts again and again (Ramirez): who, at which step, what the list of the choices holds
   Tempest::Log::d("[talk] the dialog with ",ot.displayName()," (",ot.instanceSymbol(),") ",state==State::PreStart ? "starts" : "goes on",
                   ", choices ",choice.size(),", important ",choice.size()>0 && choice[0].title.empty() ? 1 : 0,
