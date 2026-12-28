@@ -742,7 +742,8 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
   }
 
 #ifdef OPENGOTHIC_TOUCH_UI
-/// Answers are small cards at the bottom of the screen. When there are many of them, the list is scrolled with a finger.
+/// Answers are cards at the bottom of the screen, wide and high enough for a finger, with a gap that no tap can miss. When there are
+/// many of them, the list is scrolled with a finger.
 DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
   TouchGeometry g;
   if(choice.empty())
@@ -750,10 +751,10 @@ DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
 
   const float scale = dialogueTextScale(this);
   ReadingFont fnt(30*scale);
-  const int   padd  = std::max(6,int(float(fnt.pixelSize())*0.35f));
-  const int   gap   = std::max(4,int(float(h())*0.008f));
-  const int   cw    = int(float(w())*0.76f);
-  const int   minH  = int(float(fnt.pixelSize())*1.9f);
+  const int   padd  = std::max(8,int(float(fnt.pixelSize())*0.5f));
+  const int   gap   = std::max(8,int(float(h())*0.018f));
+  const int   cw    = int(float(w())*0.83f);
+  const int   minH  = std::max(int(float(fnt.pixelSize())*2.2f),int(float(h())*0.085f));
 
   int y = 0;
   for(auto& c:choice) {
@@ -764,8 +765,9 @@ DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
     }
   g.content = std::max(0,y-gap);
 
-  const int viewH = std::min(g.content,int(float(h())*0.36f));
-  g.view      = Rect((w()-cw)/2,h()-int(float(h())*0.04f)-viewH,cw,viewH);
+  // not in the middle: the button that goes back stands at the right edge
+  const int viewH = std::min(g.content,int(float(h())*0.46f));
+  g.view      = Rect(int(float(w())*0.035f),h()-int(float(h())*0.03f)-viewH,cw,viewH);
   g.maxScroll = g.content-viewH;
   g.padd      = padd;
   g.scale     = scale;
