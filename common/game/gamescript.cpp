@@ -841,7 +841,7 @@ void GameScript::initCommon() {
   auto id = vm.find_symbol_by_name("Gil_Values");
   if(id!=nullptr){
     cGuildVal = vm.init_instance<zenkit::IGuildValues>(id);
-    for(size_t i=0;i<Guild::GIL_PUBLIC;++i){
+    const auto asHuman = [this](size_t i) {
       cGuildVal->water_depth_knee   [i]=cGuildVal->water_depth_knee   [Guild::GIL_HUMAN];
       cGuildVal->water_depth_chest  [i]=cGuildVal->water_depth_chest  [Guild::GIL_HUMAN];
       cGuildVal->jumpup_height      [i]=cGuildVal->jumpup_height      [Guild::GIL_HUMAN];
@@ -873,7 +873,16 @@ void GameScript::initCommon() {
       cGuildVal->blood_emitter      [i]=cGuildVal->blood_emitter      [Guild::GIL_HUMAN];
       cGuildVal->blood_texture      [i]=cGuildVal->blood_texture      [Guild::GIL_HUMAN];
       cGuildVal->turn_speed         [i]=cGuildVal->turn_speed         [Guild::GIL_HUMAN];
-      }
+      };
+    for(size_t i=0;i<Guild::GIL_PUBLIC;++i)
+      asHuman(i);
+    // A guild after the human ones for which the script has left nothing at all: with a turn speed and a slide angle of 0 the character
+    // slides on every ground and never ends a turn (CoM: GIL_FRIENDLY_HUMAN of Volker after the last fight, of Wido, of the scenes)
+    for(size_t i=size_t(Guild::GIL_SEPERATOR_HUM)+1; i<std::min<size_t>(gilCount,Guild::GIL_MAX); ++i)
+      if(cGuildVal->turn_speed[i]==0 && cGuildVal->slide_angle[i]==0 && cGuildVal->step_height[i]==0 && cGuildVal->water_depth_chest[i]==0) {
+        Log::i("guild ",i," has no values in the script, it gets the ones of a human");
+        asHuman(i);
+        }
     }
 
   if(DirectMemory::isRequired(vm))
