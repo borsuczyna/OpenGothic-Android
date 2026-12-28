@@ -153,6 +153,8 @@ class MoveAlgo final {
 
     float               mulSpeed  =1.f;
     Tempest::Vec3       fallSpeed ={};
+    Tempest::Vec3       hangPos   ={};
+    uint64_t            hangTime  =0;
     float               fallCount=0.f;
     std::array<Tempest::Vec3,8> jumpVelocitySamples = {};
     size_t              nextJumpSample = 0;

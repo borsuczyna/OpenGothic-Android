@@ -359,6 +359,22 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     npc.setAnim(AnimationSolver::Idle);
     }
 
+  // The sides of the body rest on something, a piece of furniture at a wall, and the floor under its middle is a few centimeters
+  // lower: every step down is refused, so the fall had no end. Lewko was knocked down between a chest and the wall in his house
+  // and hung there in the pose of the fall, he did not fight, walk or talk any more. Who does not sink stands.
+  bool hanging = false;
+  if(state==InAir || state==Falling) {
+    if((pos-hangPos).quadLength()>5.f*5.f) {
+      hangPos  = pos;
+      hangTime = 0;
+      } else {
+      hangTime += dt;
+      }
+    hanging = hangTime>500 && gValid && dY<stepHeight();
+    } else {
+    hangTime = 0;
+    }
+
   if(dp==Tempest::Vec3() && pos.y==ground && state!=Jump && state!=Slide)
     return false;
 
@@ -476,7 +492,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     }
 
   // above ground/void
-  if(!gValid || (pos.y>ground && dY >= stickThreshold && state!=InWater)) {
+  if(!hanging && (!gValid || (pos.y>ground && dY >= stickThreshold && state!=InWater))) {
     if(!gValid && swim) {
       // sea monster condition?
       }
