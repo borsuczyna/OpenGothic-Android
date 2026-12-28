@@ -2077,6 +2077,11 @@ void Npc::implGoRound(uint64_t dt) {
   go2.set(wp);
   }
 
+bool Npc::isNearMob(const Vec3& pos) const {
+  const auto d = pos-centerPosition();
+  return Vec2(d.x,d.z).quadLength()<300.f*300.f && std::abs(d.y)<200.f;
+  }
+
 bool Npc::implGoTo(uint64_t dt, float destDist) {
   if(goStuckWp!=nullptr && (go2.flag==GT_No || go2.npc!=nullptr)) {
     physic.setPassMovers(false);
@@ -2124,6 +2129,21 @@ bool Npc::implGoTo(uint64_t dt, float destDist) {
         goStuckPos  = position();
         goStuckTime = 0;
         }
+      }
+    }
+  else if(go2.flag==GT_Point && go2.npc==nullptr && go2.wp==nullptr) {
+    // to an object (AI_UseMob): the edge of a wide bed holds him two meters from the place where he lies down (Velaya in Gothic 1),
+    // from there he can use it, too
+    if((position()-goStuckPos).length()>30.f) {
+      goStuckPos  = position();
+      goStuckTime = 0;
+      }
+    goStuckTime += dt;
+    if(goStuckTime>1500 && isNearMob(go2.pos)) {
+      goMobStop   = go2.pos;
+      goStuckTime = 0;
+      clearGoTo();
+      return false;
       }
     }
   else if(go2.npc==nullptr) {   // the way to a character has its own check in implGoRound
@@ -3872,7 +3892,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
 
       if(inter!=nullptr) {
         auto pos = inter->nearestPoint(*this);
-        if(currentInteract==nullptr && !MoveAlgo::isClose(*this, pos, MAX_AI_USE_DISTANCE)) { // too far
+        if(currentInteract==nullptr && !MoveAlgo::isClose(*this, pos, MAX_AI_USE_DISTANCE) && !(goMobStop==pos && isNearMob(pos))) { // too far
           go2.set(pos);
           // go to MOBSI and then complete AI_UseMob
           queue.pushFront(std::move(act));

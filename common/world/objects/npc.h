@@ -640,6 +640,7 @@ class Npc final {
     bool      implTurnTo (float dx, float dz, AnimationSolver::TurnType anim, uint64_t dt);
     bool      implWhirlTo(const Npc& oth, uint64_t dt);
     void      implGoRound(uint64_t dt);
+    bool      isNearMob(const Tempest::Vec3& pos) const;
     bool      implGoTo   (uint64_t dt);
     bool      implGoTo   (uint64_t dt, float destDist);
     bool      implAttack (uint64_t dt);
@@ -782,6 +783,7 @@ class Npc final {
     Tempest::Vec3                  goStuckPos = {};
     const WayPoint*                goStuckWp  = nullptr;   // ... on the way to this point
     float                          goStuckLeft=0;     // ... and the shortest way that was left to it
+    Tempest::Vec3                  goMobStop  = {};    // the place of an object that he can not get any nearer to
     const WayPoint*                goRoundEnd  = nullptr;  // the end of the way round a wall to a character
     bool                           goRoundHero = false;    // ... to the player
     uint64_t                       waitTime=0;
