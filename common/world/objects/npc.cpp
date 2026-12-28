@@ -2854,6 +2854,7 @@ void Npc::takeFallDamage(const Vec3& fallSpeed) {
         lastHitType='A'; else
         lastHitType='B';
       setAnim(lastHitType=='A' ? Anim::FallenA : Anim::FallenB);
+      fallenTime = owner.tickCount();
       }
     }
   // only the vertical speed counts: the speed of a run or a jump forward made a small drop look like a high one
@@ -3375,6 +3376,17 @@ void Npc::tick(uint64_t dt) {
   // In Gothic a character is dead as soon as his life is 0 or less, no matter who took it. Scripts also write it directly
   // (CoM: the stone golem of the second circle, the circles that burn the hero, the timed poisons): no hit and no change
   // of the attribute came with it, so he stood with -1 HP and Npc_IsDead told that he lives.
+  // Who has fallen gets up by himself, only the hero waits for a key. ZS_WINDFIST_LOOP waits until he does not lie any more, and the stones of
+  // the third circle in Archolos (ZS_STAYSTRAIGHT_MAGICSTONE, no orders at all) have to be blown away more than once: one that lay was not moved.
+  if(fallenTime!=0 && !isPlayer()) {
+    if(bodyStateMasked()!=BS_LIE || isDown())
+      fallenTime = 0;
+    else if(owner.tickCount()>=fallenTime+1000 && aiQueue.size()==0 && interactive()==nullptr && !isInAir()) {
+      fallenTime = 0;
+      setAnim(Anim::Idle);
+      }
+    }
+
   if(hnpc->attribute[ATR_HITPOINTS]<=0 && !isDead() &&
      !(isPlayer() && (Gothic::inst().isGodMode() || owner.currentCs()!=nullptr)))
     checkHealth(true,false);

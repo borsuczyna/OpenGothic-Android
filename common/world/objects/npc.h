@@ -781,6 +781,7 @@ class Npc final {
     bool                           goRoundHero = false;    // ... to the player
     uint64_t                       waitTime=0;
     uint64_t                       faiWaitTime=0;
+    uint64_t                       fallenTime=0; // when he fell to the ground, zero if he got up
     uint64_t                       outWaitTime=0;
 
     uint64_t                       aiOutputBarrier=0;
