@@ -1274,9 +1274,13 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
 
   // The ground under the point: a way-point stays a bit over the floor, so the ray of a shifted point, started 100 over the way-point,
   // can land on the top of a cupboard or of a table (Hilda in the farm house stood on the cupboard and could not go to her bed).
-  float ground0 = pos0.y;
+  // A point in a crack or in a wall has no ground at all (Riordian in his tower, the cook in the city): its height is the one of the way-point,
+  // up to a meter over the floor beside it.
+  float ground0  = pos0.y;
+  bool  noGround = true;
   if(auto g = dyn.ray(pos0+Vec3(0,100,0), pos0+Vec3(0,-1000,0)); g.hasCol) {
-    ground0 = g.v.y;
+    ground0  = g.v.y;
+    noGround = false;
     // the point is under the top of a table (Aske on the ship, the point of his bow-making is under the workbench): the ray from 100 over
     // the point lands on the top over it, the level of the point is the floor under the point itself
     if(g.v.y>pos0.y+5.f) {
@@ -1286,8 +1290,9 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
       }
     }
 
-  // the first pass stays on the level of the point, the second one takes any ground
-  for(int pass = 0; pass<2; ++pass) {
+  // the first pass stays on the level of the point, the second one on the same floor of a house, the third one takes any ground: the characters
+  // of the upper floor stood under the balcony, 3-9 meters below their place
+  for(int pass = 0; pass<3; ++pass) {
     for(int r = 0; r<=800; r+=20) {
       for(int ang = 0; ang<360; ang+=30) {
         float a = float((float(ang)+angle0)*M_PI/180.0);
@@ -1301,7 +1306,9 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
         if(!ray.hasCol)
           continue;
         p.y = ray.v.y;
-        if(pass==0 && std::abs(p.y-ground0)>60.f)
+        if(pass==0 && (p.y>ground0+60.f || p.y<ground0-(noGround ? 150.f : 60.f)))
+          continue;
+        if(pass==1 && std::abs(p.y-ground0)>250.f)
           continue;
         if(isInsideSolid(dyn,p))
           continue; // two npc at the same way-point: the shifted one ended up inside of a pillar (Oric, OC hall)
