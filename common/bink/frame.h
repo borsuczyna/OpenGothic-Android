@@ -1,3 +1,10 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Bink video decoder, based on the one of FFmpeg (libavcodec/bink*.c, binkdsp.c, binkaudio.c, libavformat/bink.c):
+//   Copyright (c) 2007-2011 Peter Ross
+//   Copyright (c) 2009 Daniel Verkamp
+//   Copyright (c) 2009 Konstantin Shishkov
+// Changed: rewritten in C++ for OpenGothic by Try and contributors since 2020-08-25, see the git history of this folder.
+// See COPYING.LGPLv2.1 in this folder. There is no warranty.
 #pragma once
 
 #include <vector>

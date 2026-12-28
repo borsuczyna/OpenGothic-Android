@@ -268,11 +268,11 @@ struct DynamicWorld::NpcBodyList final {
       }
 
     auto&       fr = frozen[n.frozen];
-    const float x  = fr.x;
+    const float x  = n.pos.x;
     if((n.frozen==0 || frozen[n.frozen-1].x<x) &&
        (n.frozen+1==frozen.size() || x<frozen[n.frozen+1].x)) {
       // still ordered
-      fr.x = fr.body->pos.x;
+      fr.x = x;
       return;
       }
 
@@ -317,6 +317,11 @@ struct DynamicWorld::NpcBodyList final {
     auto  dx  = Tempest::Vec3(dir.x/size.x, dir.y/size.y, dir.z/size.z);
     auto  ndx = Tempest::Vec3::normalize(dx);
 
+    // The body is taken larger than it is, so the hand of the shooter can be inside of who stands beside or behind him: a shot that
+    // flies away from that one does not hit him (a companion of the hero, the stones of the third circle in Archolos).
+    if(Tempest::Vec3::dotProduct(oc,oc)<1.f)
+      return Tempest::Vec3::dotProduct(oc,ndx)>0.f ? -1.f : 0.f; // towards him: he is hit at once, not at his far side
+
     float t   = raySphereTest(oc, ndx, Tempest::Vec3(0.f), 1.f);
     if(t<=0)
       return t;
@@ -329,7 +334,13 @@ struct DynamicWorld::NpcBodyList final {
     return hit.length();
     }
 
-  bool rayTest(NpcBody& npc, const Tempest::Vec3& s, const Tempest::Vec3& dir, float tMax, float extR, float& proj) {
+  bool rayTest(NpcBody& npc, const Tempest::Vec3& s, const Tempest::Vec3& dir, float tMax, float extR, float& proj,
+               const BulletCallback* cb = nullptr) {
+    // A shot at somebody finds him easily, everybody else has to stand in its way really: with the enlarged bodies and the reach of the
+    // spell it caught on the neighbours of the target.
+    const bool passBy = cb!=nullptr && cb->isAimedPast(*npc.toNpc());
+    if(passBy)
+      extR = 0;
     if(!npc.enable)
       return false;
 
@@ -339,7 +350,7 @@ struct DynamicWorld::NpcBodyList final {
     const float acos = std::cos(npc.angle), asin = std::sin(npc.angle);
     const auto  pos  = npc.pos + npc.offsetCenter(acos, asin);
 
-    static float multiplyer = 2; // to address overly small bboxes
+    const float multiplyer = passBy ? 1.f : 2.f; // to address overly small bboxes
     const float t = rayEllipseTest(s, dir, pos, npc.bboxSize*multiplyer+extR);
     if(t<0.f || t>=tMax)
       return false;
@@ -347,7 +358,28 @@ struct DynamicWorld::NpcBodyList final {
     return true;
     }
 
-  auto rayTest(const Tempest::Vec3& s, const Tempest::Vec3& e, float extR, const Npc* except) {
+  /// The target of the shot if the floor under his feet is all that stopped it: a shot from below, at somebody at the edge of a ledge.
+  /// 'at' and 'normal' are of the place where it was stopped.
+  NpcBody* targetOnFloor(const BulletCallback& cb, const Tempest::Vec3& at, const Tempest::Vec3& normal) {
+    static const float atFeet = 10.f, reach = 150.f;
+    if(std::fabs(normal.y)<0.7f)
+      return nullptr;
+    auto test = [&](NpcBody* b) {
+      if(b==nullptr || !b->enable || std::fabs(b->pos.y-at.y)>atFeet || !cb.isTarget(*b->toNpc()))
+        return false;
+      const auto c = b->pos + b->offsetCenter(std::cos(b->angle),std::sin(b->angle));
+      return (c-at).quadLength()<reach*reach;
+      };
+    for(auto& i:body)
+      if(test(i.body))
+        return i.body;
+    for(auto& i:frozen)
+      if(test(i.body))
+        return i.body;
+    return nullptr;
+    }
+
+  auto rayTest(const Tempest::Vec3& s, const Tempest::Vec3& e, float extR, const Npc* except, const BulletCallback* cb = nullptr) {
     NpcBody* ret     = nullptr;
     auto     dir     = Tempest::Vec3::normalize(e-s);
     auto     tMax    = (e-s).length();
@@ -355,7 +387,7 @@ struct DynamicWorld::NpcBodyList final {
 
     for(auto i:body) {
       float proj = 0;
-      if(i.body->toNpc()!=except && rayTest(*i.body, s, dir, tMax, extR, proj)) {
+      if(i.body->toNpc()!=except && rayTest(*i.body, s, dir, tMax, extR, proj, cb)) {
         if(proj<tHit) {
           ret  = i.body;
           tHit = proj;
@@ -364,7 +396,7 @@ struct DynamicWorld::NpcBodyList final {
       }
     for(auto i:frozen) {
       float proj = 0;
-      if(i.body!=nullptr && i.body->toNpc()!=except && rayTest(*i.body, s, dir, tMax, extR, proj)) {
+      if(i.body!=nullptr && i.body->toNpc()!=except && rayTest(*i.body, s, dir, tMax, extR, proj, cb)) {
         if(proj<tHit) {
           ret  = i.body;
           tHit = proj;
@@ -399,11 +431,7 @@ struct DynamicWorld::NpcBodyList final {
       r = std::upper_bound(arr.begin(),arr.end(),n.pos.x+dX,[](float x,const Record& b){ return x<b.x; });
       }
 
-    const auto dist = std::distance(l,r);
-    if(dist<=1)
-      return false;
-
-    bool ret=false;
+    bool ret=false; // one body in reach is not always 'n' itself: it can be in the other list
     for(;l!=r;++l){
       auto& v = (*l);
       if(v.body!=nullptr && v.body->enable && hasCollision(n,*v.body,normal,colDepth)) {
@@ -529,7 +557,7 @@ struct DynamicWorld::BulletsList final {
     for(auto& i:body) {
       float proj = 0;
       auto  dp = i.pos - i.lastPos; // move is symetrical: move of npc and move of projectile is the same
-      if(i.cb!=nullptr && list.rayTest(npc, i.pos, Tempest::Vec3::normalize(dp), dp.length(), i.tgRange, proj)) {
+      if(i.cb!=nullptr && list.rayTest(npc, i.pos, Tempest::Vec3::normalize(dp), dp.length(), i.tgRange, proj, i.cb)) {
         if(i.cb->onCollide(*npc.toNpc()))
           i.cb->onStop();
         }
@@ -932,6 +960,8 @@ DynamicWorld::Item DynamicWorld::createObj(btCollisionShape* shape, bool ownShap
     case IT_Static:
       obj = world->addCollisionBody(*shape,m,friction);
       obj->setUserIndex(C_Object);
+      if(type==IT_Movable)
+        obj->setUserIndex2(P_Movable);
       break;
     case IT_Dynamic:
       obj = world->addDynamicBody(*shape,m,friction,mass);
@@ -999,6 +1029,29 @@ void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t 
 
   bool stopBullet = false;
   if(callback.matId != zenkit::MaterialGroup::NONE) {
+    // Somebody stands before the wall that this step reaches: he is hit, not the wall behind him. Only the wall was looked at,
+    // so a shot at a character close to a wall was lost, the more often the longer the step (a phone with few frames): the
+    // rocks of the third circle in Archolos stand in an invisible wall and every second stone went past them.
+    const auto  wall = pos + (to-pos)*callback.m_closestHitFraction;
+    const float way  = (wall-pos).length();
+    if(way>0.01f) {
+      auto* ptr = npcList->rayTest(pos,wall,b.targetRange(),nullptr,b.cb);
+      // The rocks of the third circle in Archolos stand on invisible ledges and the stone comes from below: it broke on the ledge, 40 cm
+      // before the rock.
+      if(ptr==nullptr && isSpell && b.cb!=nullptr) {
+        const auto& n = callback.m_hitNormalWorld;
+        ptr = npcList->targetOnFloor(*b.cb,wall,{n.x(),n.y(),n.z()});
+        }
+      if(ptr!=nullptr) {
+        if(b.cb==nullptr || b.cb->onCollide(*ptr->toNpc())) {
+          b.move(wall);
+          b.addPathLen(way);
+          if(b.cb!=nullptr)
+            b.cb->onStop();
+          return;
+          }
+        }
+      }
     if(isSpell){
       if(b.cb!=nullptr)
         b.cb->onCollide(callback.matId);
@@ -1037,7 +1090,7 @@ void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t 
         }
       }
     } else {
-    if(auto ptr = npcList->rayTest(pos,to,b.targetRange(),nullptr)) {
+    if(auto ptr = npcList->rayTest(pos,to,b.targetRange(),nullptr,b.cb)) {
       if(b.cb!=nullptr)
         stopBullet |= b.cb->onCollide(*ptr->toNpc()); else
         stopBullet  = true;
@@ -1194,6 +1247,11 @@ void DynamicWorld::NpcItem::setPosition(const Tempest::Vec3& pos) {
 
 void DynamicWorld::NpcItem::implSetPosition(const Tempest::Vec3& pos) {
   obj->setPosition(pos);
+  }
+
+void DynamicWorld::NpcItem::setPassMovers(bool pass) {
+  if(obj!=nullptr)
+    obj->setUserIndex2(pass ? P_Movable : -1);
   }
 
 void DynamicWorld::NpcItem::setEnable(bool e) {
@@ -1382,7 +1440,29 @@ bool DynamicWorld::NpcItem::hasCollision() const {
   return owner->hasCollision(*this,info);
   }
 
+void DynamicWorld::noteMoved(const btCollisionObject& obj) {
+  btVector3 a, b;
+  obj.getCollisionShape()->getAabb(obj.getWorldTransform(),a,b);
+  auto& box = moved[movedCount%moved.size()];
+  box.min = CollisionWorld::toCentimeters(a);
+  box.max = CollisionWorld::toCentimeters(b);
+  movedCount++;
+  }
+
+bool DynamicWorld::groundMoved(const Tempest::Vec3& pos, uint64_t since) const {
+  if(movedCount-since>moved.size())
+    return true;
+  for(uint64_t i=since; i<movedCount; ++i) {
+    auto& b = moved[i%moved.size()];
+    if(b.min.x<=pos.x && pos.x<=b.max.x && b.min.z<=pos.z && pos.z<=b.max.z && b.min.y<=pos.y+200.f && pos.y-200.f<=b.max.y)
+      return true;
+    }
+  return false;
+  }
+
 DynamicWorld::Item::~Item() {
+  if(obj!=nullptr && obj->getUserIndex()==C_Object)
+    owner->noteMoved(*obj);
   delete obj;
   delete shp;
   }
@@ -1394,9 +1474,14 @@ void DynamicWorld::Item::setObjMatrix(const Tempest::Matrix4x4 &m) {
     trans.getOrigin()*=0.01f;
     if(obj->getWorldTransform()==trans)
       return;
+    const bool ground = obj->getUserIndex()==C_Object;
+    if(ground)
+      owner->noteMoved(*obj); // the place that it leaves
     obj->setWorldTransform(trans);
     //owner->world->touchAabbs(); // TOO SLOW!
     owner->world->updateSingleAabb(obj);
+    if(ground)
+      owner->noteMoved(*obj);
     }
   }
 
@@ -1549,6 +1634,14 @@ DynamicWorld::BBoxBody& DynamicWorld::BBoxBody::operator=(BBoxBody&& other) {
     owner->bboxList->add(this);
 
   return *this;
+  }
+
+void DynamicWorld::BBoxBody::setPosition(const Tempest::Vec3& center) {
+  if(obj==nullptr)
+    return;
+  btTransform trans = obj->getWorldTransform();
+  trans.setOrigin(CollisionWorld::toMeters(center));
+  obj->setWorldTransform(trans);
   }
 
 DynamicWorld::BBoxBody::~BBoxBody() {

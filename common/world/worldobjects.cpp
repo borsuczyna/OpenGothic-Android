@@ -342,11 +342,8 @@ uint32_t WorldObjects::mobsiId(const void* ptr) const {
 Npc* WorldObjects::addNpc(size_t npcInstance, std::string_view at) {
   Npc* npc = new Npc(owner,npcInstance,at);
   if(auto pos = npc->currentTaPoint()) {
-    if(pos->isLocked()) {
-      auto p = owner.findNextPoint(*pos);
-      if(p!=nullptr)
-        pos = p;
-      }
+    // the point of the script also when somebody already stands there: the vanilla looks for a free place right beside it. The next free
+    // way-point can be 8 meters away: packs of monsters appeared apart from each other and walked back to their place
     npc->setPosition  (pos->position() );
     npc->setDirection (pos->direction());
     npc->attachToPoint(pos);
@@ -1082,11 +1079,30 @@ Interactive *WorldObjects::availableMob(const Npc &pl, std::string_view dest) {
       return i;
     }
 
+  // as oCNpc::FindMobInter: only an object that reaches into a box of 5 meters to each side, with a free line of sight to its middle. Without
+  // it he took the bed or the bookstand of the next room and walked against the wall for ever
+  const auto pos  = pl.centerPosition();
+  auto       sees = [&](const Interactive& i) {
+    if(pl.isPlayer())
+      return true;
+    const auto* box  = i.bBox();
+    auto        half = (box[1]-box[0])*0.5f;
+    auto        d    = (box[1]+box[0])*0.5f-pos;
+    if((d+pos-i.position()).length()>half.length()+100.f) { // moved by a script: the box is the one of the world file
+      half = Tempest::Vec3();
+      d    = i.displayPosition()-pos;
+      }
+    if(std::abs(d.x)>dist*0.5f+half.x || std::abs(d.y)>dist*0.5f+half.y || std::abs(d.z)>dist*0.5f+half.z)
+      return false;
+    const auto hit = owner.physic()->ray(pos,pos+d*0.95f);
+    return !hit.hasCol || hit.vob==&i;
+    };
+
   float curDist=dist*dist;
   interactiveObj.find(pl.position(),dist,[&](Interactive& i){
     if(i.isAvailable() && i.checkMobName(dest)) {
       float d = pl.qDistTo(i);
-      if(d<curDist){
+      if(d<curDist && sees(i)){
         ret    = &i;
         curDist = d;
         }
@@ -1180,7 +1196,7 @@ void WorldObjects::passivePerceptionProcess(PerceptionMsg& msg, Npc& npc, Npc& p
   npc.perceptionProcess(*msg.other,msg.victim,distance,PercType(msg.what));
   }
 
-void WorldObjects::resetPositionToTA() {
+void WorldObjects::resetPositionToTA(bool timeSet) {
   for(auto& r:routines)
     r.curState = 0;
 
@@ -1196,7 +1212,7 @@ void WorldObjects::resetPositionToTA() {
 
   for(size_t i=0;i<npcArr.size();) {
     auto& n = *npcArr[i];
-    if(n.resetPositionToTA()){
+    if(n.resetPositionToTA(timeSet)){
       ++i;
       } else {
       npcInvalid.emplace_back(std::move(npcArr[i]));
@@ -1256,15 +1272,12 @@ static bool checkFlag(Interactive& i,WorldObjects::SearchFlg f){
   return true;
   }
 
-/// CoM (HIDEFOCUSFORPARTYMEMBERS): the companions (AIV_PARTYMEMBER=15) are not in the focus of a player with a weapon
+/// CoM: the scripts keep a character out of the focus of the player (the companions when he has a weapon in the hand)
 template<class T>
-static bool checkParty(T&, const Npc&, World&) { return true; }
+static bool canFocus(T&, const Npc&, World&) { return true; }
 
-static bool checkParty(Npc& n, const Npc& pl, World& w) {
-  constexpr size_t AIV_PARTYMEMBER = 15;
-  if(pl.weaponState()==WeaponState::NoWeapon || n.handle().aivar[AIV_PARTYMEMBER]==0)
-    return true;
-  return !w.script().dmaHidesPartyFocus();
+static bool canFocus(Npc& n, const Npc& pl, World& w) {
+  return w.script().dmaCanFocusNpc(n,pl.weaponState()!=WeaponState::NoWeapon);
   }
 
 template<class T>
@@ -1281,8 +1294,12 @@ static bool checkTargetType(Interactive& mob, TargetType t, World& world) {
 template<class T>
 static bool canSee(const Npc&,const T&){ return true; }
 
+// How far one can aim is up to the focus of the weapon or the spell (C_FOCUS.NPC_RANGE2), testObj checks that. The senses do not limit it:
+// the hero of Archolos has a senses_range of 10 metres only, he could not aim at anybody further away with a bow or a spell
+static const float focusExtRange = 100000.f;
+
 static bool canSee(const Npc& pl, const Npc& n){
-  return pl.canSeeNpc(n,true);
+  return pl.canSeeNpc(n,true,focusExtRange);
   }
 
 static bool canSee(const Npc& pl, const Interactive& n){
@@ -1290,7 +1307,7 @@ static bool canSee(const Npc& pl, const Interactive& n){
   }
 
 static bool canSee(const Npc& pl, const Item& n){
-  return pl.canSeeItem(n,true);
+  return pl.canSeeItem(n,true,focusExtRange);
   }
 
 template<class T>
@@ -1332,8 +1349,6 @@ bool WorldObjects::testObj(T &src, const Npc &pl, const WorldObjects::SearchOpt 
 
   if(!checkFlag(npc,opt.flags))
     return false;
-  if(!checkParty(npc,pl,owner))
-    return false;
   if(!checkTargetType(npc,opt.collectType,owner))
     return false;
 
@@ -1346,6 +1361,8 @@ bool WorldObjects::testObj(T &src, const Npc &pl, const WorldObjects::SearchOpt 
   auto angle = std::atan2(dpos.z,dpos.x);
 
   if(std::cos(plAng-angle)<ang && !bool(opt.flags&SearchFlg::NoAngle))
+    return false;
+  if(!canFocus(npc,pl,owner))
     return false;
 
   l = std::sqrt(l);

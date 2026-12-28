@@ -185,6 +185,10 @@ void MoveTrigger::setVobVisual(bool show, bool collideDynamic) {
     }
   }
 
+void MoveTrigger::startMorphAnim(std::string_view name) {
+  view.startMMAnim(name,1,uint64_t(-1),true);
+  }
+
 void MoveTrigger::invalidateView() {
   if(hidden)
     return;

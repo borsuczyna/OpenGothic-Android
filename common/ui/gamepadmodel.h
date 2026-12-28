@@ -44,6 +44,8 @@ class Gamepad {
     void  reset();
     /// any input has come from a pad
     bool  seen() const { return anyInput; }
+    /// a button is held or a stick is pushed: the player plays with the pad (a stick at rest says small numbers too)
+    bool  inUse() const;
 
     /// Every frame. `look` is the sensitivity of the camera (1 is the default).
     void  update(Controls& controls, Mode mode, uint64_t now, float look);

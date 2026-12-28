@@ -13,6 +13,8 @@
 #include <map>
 #include <set>
 #include <atomic>
+#include <mutex>
+#include <unordered_map>
 
 #include "graphics/material.h"
 #include "sound/soundfx.h"
@@ -174,6 +176,7 @@ class Resources final {
     static bool                      hasFile    (std::string_view fname);
 
     static const zenkit::Vfs&        vdfsIndex();
+    static const zenkit::VfsNode*    findFile   (std::string_view name);
 
     static const Tempest::IndexBuffer<uint16_t>&   cubeIbo();
 
@@ -259,6 +262,21 @@ class Resources final {
     std::unique_ptr<Dx8::DirectMusic> dxMusic;
     DmLoader*                         dmLoader = nullptr;
     zenkit::Vfs                       gothicAssets;
+
+    struct FileNameHash {
+      size_t operator()(std::string_view s) const;
+      };
+    struct FileNameEq {
+      bool operator()(std::string_view a, std::string_view b) const;
+      };
+    // the files of all the folders by the name (Vfs::find goes through every folder for every file); the names belong to the nodes
+    using FileIndex = std::unordered_map<std::string_view,const zenkit::VfsNode*,FileNameHash,FileNameEq>;
+    const zenkit::VfsNode*            implFindFile(std::string_view name);
+    void                              dropFileIndex();
+
+    std::mutex                        fileIndexSync;
+    std::atomic_bool                  fileIndexReady{false};
+    FileIndex                         fileIndex;
     std::vector<std::string>          broken;
     UnionParts                        unionFound;
     std::set<std::string>             unionSeen;

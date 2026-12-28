@@ -109,15 +109,18 @@ void MdlVisual::addOverlay(const Skeleton *sk, uint64_t time) {
 // Mdl_RemoveOverlayMDS
 void MdlVisual::delOverlay(std::string_view sk) {
   solver.delOverlay(sk);
+  skInst->stopOverlayAnim(solver);
   }
 
 // Mdl_RemoveOverlayMDS
 void MdlVisual::delOverlay(const Skeleton *sk) {
   solver.delOverlay(sk);
+  skInst->stopOverlayAnim(solver);
   }
 
 void MdlVisual::clearOverlays() {
   solver.clearOverlays();
+  skInst->stopOverlayAnim(solver);
   }
 
 void MdlVisual::setBody(Npc& npc, MeshObjects::Mesh&& a, const int32_t version) {
@@ -628,7 +631,8 @@ bool MdlVisual::updateAnimation(Npc* npc, Interactive* mobsi, World& world, uint
       }
     }
 
-  solver.update(tickCount);
+  if(solver.update(tickCount))
+    pose.stopOverlayAnim(solver);
   pose.setObjectMatrix(pos,false);
   if(!skeleton && !force)
     return false;
@@ -706,7 +710,7 @@ bool MdlVisual::hasAnim(std::string_view scheme) const {
   }
 
 const Animation::Sequence* MdlVisual::findAnim(std::string_view name) const {
-  return solver.solveFrm(name);
+  return solver.solvePlay(name);
   }
 
 bool MdlVisual::hasAnim(AnimationSolver::Anim a, WeaponState st, WalkBit wlk) const {
@@ -744,7 +748,7 @@ const Animation::Sequence* MdlVisual::startAnimAndGet(std::string_view name, uin
   }
 
 const Animation::Sequence* MdlVisual::startAnimAndGet(Npc &npc, std::string_view name, uint8_t comb, BodyState bs) {
-  const Animation::Sequence* sq  = solver.solveFrm(name);
+  const Animation::Sequence* sq  = solver.solvePlay(name);
   if(skInst->startAnim(solver,sq,comb,bs,Pose::NoHint,npc.world().tickCount()))
     return sq;
   return nullptr;
@@ -1129,6 +1133,11 @@ bool MdlVisual::startAnimDialog(Npc &npc) {
   if(skInst->startAnim(solver,sq,0,BS_STAND,Pose::NoHint,npc.world().tickCount()))
     return true;
   return false;
+  }
+
+/// The visual itself is a morph mesh (a vob with *.MMB)
+void MdlVisual::startBodyMMAnim(std::string_view anim) {
+  view.startMMAnim(anim,1,uint64_t(-1),true);
   }
 
 void MdlVisual::startMMAnim(Npc&, std::string_view anim, std::string_view bone) {

@@ -5,6 +5,7 @@
 #include <zenkit/CutsceneLibrary.hh>
 
 #include <memory>
+#include <optional>
 #include <vector>
 #include <set>
 #include <random>
@@ -64,6 +65,22 @@ class GameScript final {
       zenkit::IInfo*   handle   = nullptr;
       };
 
+    /// a page of the bestiary or a wanted poster of CoM 2.0, as its scripts show it in the log
+    struct LogCard final {
+      std::string title;
+      std::string text;
+      std::string details;
+      std::string image;      // textures
+      std::string back;
+      };
+
+    struct LogSection final {
+      bool                 exists   = false;
+      bool                 unlocked = false;
+      std::string          info;     // the line below the list
+      std::vector<LogCard> cards;
+      };
+
     struct PerDist {
       PerDist();
       int32_t range[PERC_Count] = {};
@@ -117,12 +134,17 @@ class GameScript final {
     bool         dmaDialogCameraOff() const;
     bool         dmaTrialogFinishPending() const;
     bool         dmaUnderwaterPickup() const;
-    bool         dmaSaveDisabled() const;
+    bool         dmaSaveDisabled();
     bool         dmaLoadDisabled() const;
     bool         dmaInCamera() const;
     bool         dmaCutsceneMenuBlocked() const;
     bool         dmaCutsceneStatusHidden() const;
     bool         dmaPlayerStatusShown() const;
+    bool         dmaTurnWithTime() const;
+    bool         dmaAlwaysShowHpBar() const;
+    int32_t      dmaOverheal() const;
+    /// a script that fails over and over in one frame is in a loop without an end: it is left, the game goes on
+    static uint32_t scriptErrors;
     bool         dmaFocusNameColor(uint32_t& argb);
     bool         dmaConsoleCommand(std::string_view cmd, std::string& answer);
     void         dmaDialogMessage(std::string& name, uint32_t& color, bool& bottom, bool playerLine);
@@ -142,7 +164,30 @@ class GameScript final {
     void         dmaSpellBegin(Npc& caster);
     bool         dmaSpellKeepsItem(int spellId);
     /// The mods of Ikarus and LeGo (CoM) keep the party members out of the focus of a player with a weapon
-    bool         dmaHidesPartyFocus() const;
+    /// what the scripts of an Ikarus mod say about the hero (Chronicles of Myrtana), see DirectMemory
+    bool         dmaCanFocusNpc(Npc& npc, bool armed);
+    bool         dmaShowFocusBar(Npc& npc);
+    bool         dmaCanOpenInventory();
+    bool         dmaCanShowManaBar();
+    bool         dmaCanProgressTime();
+    bool         dmaForceUntransform();
+    bool         dmaCanUntransform();
+    bool         dmaHasParadeRules() const;
+    bool         dmaNpcDie(Npc& npc);
+    bool         dmaCanOpenDead(Npc& body);
+    void         dmaItemDescription(const Item& item);
+    void         dmaItemUse(Item& item);
+    bool         dmaIsUnreadDocument(const Item& item);
+    int          dmaLockPickBreakLimit(int limit);
+    bool         dmaArrowHit(Npc& target, Npc& offender);
+    void         dmaShootArrow(Npc& npc);
+    void         dmaTradeBegin();
+    void         dmaTradeEnd();
+    void         dmaGodMode();
+    LogSection   dmaLogSection(bool bounties);
+    void         dmaDialogUpdate(Npc* npc, Npc* player, const std::vector<DlgChoice>& choices, bool active, int selection);
+    bool         dmaCanParadeBlock(Npc& npc, Npc& enemy);
+    bool         dmaCanParadeJump(Npc& npc, Npc& enemy);
     bool         dmaInFinalBoards() const;
     void         dmaInventoryOpen(Npc& npc);
     void         dmaItemInfo(const Item& item);
@@ -248,6 +293,7 @@ class GameScript final {
     int  invokeCond (Npc& npc, std::string_view func);
     void invokePickLock(Npc& npc, int bSuccess, int bBrokenOpen);
     void invokeRefreshAtInsert(Npc& npc);
+    auto canDropUnconscious(Npc& npc, Npc& attacker) -> std::optional<bool>;
     auto canNpcCollideWithSpell(Npc& npc, Npc* shooter, int32_t spellId) -> CollideMask;
 
     int  playerHotKeyScreenMap_G1(Npc& pl);
@@ -284,7 +330,7 @@ class GameScript final {
     BodyState schemeToBodystate(std::string_view sc);
 
     void      onWldItemRemoved(const Item& itm);
-    void      fixNpcPosition(Npc& npc, float angle0, float distBias);
+    void      fixNpcPosition(Npc& npc, float angle0, float distBias, bool pointFirst = false);
 
     void      eventPlayAni(Npc& npc, std::string_view ani);
 
@@ -520,6 +566,7 @@ class GameScript final {
     void ai_stopaim          (std::shared_ptr<zenkit::INpc> npcRef);
     void ai_dropitem         (std::shared_ptr<zenkit::INpc> npcRef, int itemInstance);
     void ai_snd_play         (std::shared_ptr<zenkit::INpc> npcRef, std::string_view sound);
+    void ai_snd_play3d       (std::shared_ptr<zenkit::INpc> npcRef, std::shared_ptr<zenkit::INpc> atRef, std::string_view sound);
     void ai_stopfx           (std::shared_ptr<zenkit::INpc> npcRef, std::string_view effect);
     void ai_aligntowp        (std::shared_ptr<zenkit::INpc> npcRef);
     void ai_gotowp           (std::shared_ptr<zenkit::INpc> npcRef, std::string_view waypoint);

@@ -186,6 +186,13 @@ Gothic::Gothic() {
         modvdfs.emplace_back(std::move(mod));
       }
     }
+  if(CommandLine::inst().isArcholos2()) {
+    // what the ini of 1.x said; an ini that was left by an update over the old files says the same
+    Log::i("The Chronicles of Myrtana: Archolos 2.0",CommandLine::inst().isHardcore() ? ", Hardcore" : "");
+    if(wrldDef.empty())
+      wrldDef = "ARCHOLOS_MAINLAND.ZEN";
+    modFilter = false;
+    }
   /*
    '/work' seem to have lowest priority
    load it last with zenkit::VfsOverwriteBehavior::NONE
@@ -218,6 +225,9 @@ Gothic::Gothic() {
   }
 
 Gothic::~Gothic() {
+  // the end of the program while a game loads: the game that waits is still here, and its scripts use Gothic::inst()
+  pendingGame.reset();
+  game.reset();
   instance = nullptr;
   }
 
@@ -382,51 +392,42 @@ void Gothic::emitGlobalSound(std::string_view sfx) {
   }
 
 void Gothic::emitGlobalSound(const SoundFx *sfx) {
-  if(sfx!=nullptr) {
-    bool loop = false;
-    auto s = sfx->load(sndDev,loop);
-    s.play();
+  if(sfx!=nullptr)
+    playGlobalSound([&](){ bool loop = false; return sfx->load(sndDev,loop); });
+  }
 
-    for(size_t i=0;i<sndStorage.size();){
-      if(sndStorage[i].isFinished()){
-        sndStorage[i]=std::move(sndStorage.back());
-        sndStorage.pop_back();
-        } else {
-        ++i;
-        }
+template<class F>
+void Gothic::playGlobalSound(const F& load) {
+  // the finished ones first: they still hold their sources
+  for(size_t i=0;i<sndStorage.size();){
+    if(sndStorage[i].isFinished()){
+      sndStorage[i]=std::move(sndStorage.back());
+      sndStorage.pop_back();
+      } else {
+      ++i;
       }
+    }
+
+  // The device has 256 sources. A script that writes many entries of the diary at once took all of them, and the error went through the
+  // script: the rest of the talk and the whole frame were lost
+  if(sndStorage.size()>=MaxGlobalSounds)
+    return;
+  try {
+    auto s = load();
+    s.play();
     sndStorage.push_back(std::move(s));
+    }
+  catch(const std::bad_alloc&) {
+    Log::e("no free source for a sound of the interface");
     }
   }
 
 void Gothic::emitGlobalSound(const Tempest::Sound &sfx) {
-  auto s = sndDev.load(sfx);
-  s.play();
-
-  for(size_t i=0;i<sndStorage.size();){
-    if(sndStorage[i].isFinished()){
-      sndStorage[i]=std::move(sndStorage.back());
-      sndStorage.pop_back();
-      } else {
-      ++i;
-      }
-    }
-  sndStorage.push_back(std::move(s));
+  playGlobalSound([&](){ return sndDev.load(sfx); });
   }
 
 void Gothic::emitGlobalSoundWav(std::string_view wav) {
-  auto s = sndDev.load(Resources::loadSoundBuffer(wav));
-  s.play();
-
-  for(size_t i=0;i<sndStorage.size();){
-    if(sndStorage[i].isFinished()){
-      sndStorage[i]=std::move(sndStorage.back());
-      sndStorage.pop_back();
-      } else {
-      ++i;
-      }
-    }
-  sndStorage.push_back(std::move(s));
+  playGlobalSound([&](){ return sndDev.load(Resources::loadSoundBuffer(wav)); });
   }
 
 void Gothic::stopGlobalSounds() {
@@ -533,6 +534,8 @@ void Gothic::startSave(Tempest::Texture2d&& tex,
   }
 
 std::string Gothic::loadingBannerName(GameScript* script, std::string_view fallback) {
+  if(fallback=="LOADING.TGA" && CommandLine::inst().isHardcore())
+    fallback = "LOADING_HARDCORE.TGA";
   std::string alt = script==nullptr ? std::string() : script->dmaLoadingTexture();
   for(auto& c:alt)
     c = char(std::toupper(static_cast<unsigned char>(c)));
@@ -748,8 +751,9 @@ std::string Gothic::saveGameId() const {
     for(char c:name)
       if(std::isalnum(static_cast<unsigned char>(c)))
         id.push_back(char(std::tolower(static_cast<unsigned char>(c))));
+    // the saved games of 1.x do not work with 2.0: it keeps its own ones in the folder TheChroniclesOfMyrtana_MotD
     if(!id.empty())
-      return id;
+      return CommandLine::inst().isArcholos2() ? id+(CommandLine::inst().isHardcore() ? "motdhardcore" : "motd") : id;
     }
   return version().game==1 ? "g1" : std::string();
   }
@@ -1051,6 +1055,14 @@ std::u16string Gothic::nestedPath(const std::initializer_list<const char16_t*> &
 
 void Gothic::setupVmCommonApi(zenkit::DaedalusVm& vm) {
   vm.register_default_external([](std::string_view name) { notImplementedRoutine(std::string {name}); });
+
+  if(CommandLine::inst().isHardcore()) {
+    // zArcholosHardcore.patch sets the constants of the menu and of the game before they start
+    if(auto* s = vm.find_symbol_by_name("HARDCORE"); s!=nullptr && s->type()==zenkit::DaedalusDataType::INT)
+      s->set_int(1);
+    if(auto* s = vm.find_symbol_by_name("SAVE_VERSION"); s!=nullptr && s->type()==zenkit::DaedalusDataType::INT && s->get_int()<100)
+      s->set_int(s->get_int()+100);
+    }
 
   if(auto sym = vm.find_symbol_by_name("C_SVM"))
     vm.register_as_opaque(sym);

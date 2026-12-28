@@ -219,6 +219,22 @@ void GlobalEffects::stopEffect(const VisualFx& vfx) {
     quakeEff.clear();
   }
 
+void GlobalEffects::stopEffect(const VisualFx& vfx, const Npc& npc) {
+  if(vfx.visName_S!="time.slw" || timeEff.empty())
+    return;
+  // the effects are found by their scales: the active ones do not know the name of their definition
+  auto       probe = addSlowTime(vfx.userString,zenkit::IEffectBase::user_string_count);
+  const auto what  = timeEff.back();
+  timeEff.pop_back();
+  for(size_t i=timeEff.size(); i>0; --i) {
+    auto& e = timeEff[i-1];
+    if(e->origin.lock()==npc.handlePtr() && e->mul==what->mul && e->modelScale==what->modelScale) {
+      timeEff.erase(timeEff.begin()+ptrdiff_t(i-1));
+      return;
+      }
+    }
+  }
+
 GlobalFx GlobalEffects::create(std::string_view what, const std::string* argv, size_t argc) {
   if(what=="time.slw")
     return addSlowTime(argv,argc);

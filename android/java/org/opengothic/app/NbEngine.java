@@ -36,6 +36,11 @@ final class NbEngine {
         }
     }
 
+    /** Are the scripts of New Balance in this folder. */
+    static boolean hasMod(File root) {
+        return volumes(root).containsKey("AB_SCRIPTS.VDF");
+    }
+
     /** The volumes of the mod in Data (and its subfolders), by the name in upper case. */
     private static TreeMap<String, String> volumes(File root) {
         TreeMap<String, String> found = new TreeMap<>();
@@ -64,7 +69,7 @@ final class NbEngine {
      */
     static String prepare(Context c, File root) {
         TreeMap<String, String> found = volumes(root);
-        if (!found.containsKey("AB_SCRIPTS.VDF")) {
+        if (!hasMod(root)) {
             return Texts.t("This folder has no files of New Balance (Data/AB_Scripts.vdf). Choose the folder of Gothic II with New Balance "
                             + "copied from the PC.",
                     "W tym folderze nie ma plików New Balance (Data/AB_Scripts.vdf). Wskaż folder Gothic II z New Balance skopiowany z komputera.");

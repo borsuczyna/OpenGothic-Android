@@ -9,6 +9,9 @@
 
 using namespace Tempest;
 
+bool DocumentMenu::shown      = false;
+bool DocumentMenu::closeAsked = false;
+
 DocumentMenu::DocumentMenu(const KeyCodec& key)
   :keycodec(key) {
   setFocusPolicy(NoFocus);
@@ -26,7 +29,15 @@ void DocumentMenu::show(const DocumentMenu::Show &doc) {
     }
   document = doc;
   active   = true;
+  shown    = true;
+  closeAsked = false;
   update();
+  }
+
+void DocumentMenu::tick(uint64_t /*dt*/) {
+  if(closeAsked)
+    close();
+  closeAsked = false;
   }
 
 void DocumentMenu::closeSpriteMap() {
@@ -38,6 +49,7 @@ void DocumentMenu::close() {
   if(!active)
     return;
   active=false;
+  shown =false;
 
   if(auto pl = Gothic::inst().player())
     pl->setInteraction(nullptr);

@@ -402,6 +402,7 @@ enum Action:uint32_t {
   AI_SndPlay,
   AI_StopFx,
   AI_ForceFall,    // the jump of a cutscene of a mod: the character goes off the edge
+  AI_SndPlay3d,    // the numbers are in the saved games, so a new one is the last
   };
 
 

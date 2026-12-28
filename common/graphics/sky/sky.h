@@ -46,6 +46,8 @@ class Sky final {
 
     /// The clouds of the rain (0..1): the sun and the sky light are weaker
     void                      setOvercast(float v) { overcast = v; }
+    /// The light of the lightning of a storm (0..1)
+    void                      setLightning(float v) { lightning = v; }
     float                     overcastLevel() const { return overcast; }
 
     /// What is over the ground around the camera (the roofs): the renderer does not draw the wet ground under them
@@ -82,6 +84,7 @@ class Sky final {
     const Tempest::Texture2d*     moonImg  = &Resources::fallbackBlack();
 
     float                         overcast       = 0;
+    float                         lightning      = 0;
     float                         wetGround      = 0;
     float                         rainNow        = 0;
     int                           wetMode        = 2;

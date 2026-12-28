@@ -355,9 +355,12 @@ void GameSession::tick(uint64_t dt) {
 
   ticks+=dt;
 
-  uint64_t add = dt*multTime + wrldTimePart;
-  wrldTimePart = add%divTime;
-  wrldTime.addMilis(add/divTime);
+  // Chronicles of Myrtana 2.0: the clock of the world stands in a scene with a camera
+  if(vm->dmaCanProgressTime()) {
+    uint64_t add = dt*multTime + wrldTimePart;
+    wrldTimePart = add%divTime;
+    wrldTime.addMilis(add/divTime);
+    }
 
   vm->tick(dt);
   wrld->tick(dt);

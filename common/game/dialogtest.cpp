@@ -571,7 +571,8 @@ Npc* npcOf(Ctx& c, const ExprP& x) {
   if(npc==nullptr && !c.dry && c.hero!=nullptr && !n.empty() && n[0]!='$') {
     // a character that the condition needs and the world does not have: he is put next to the player
     auto* s = symOf(c.env,x->sym);
-    if(s!=nullptr && s->type()==DaedalusDataType::INSTANCE) {
+    // a variable of the scripts (var C_NPC Ambusher_1015) is no character: it has no code that makes one
+    if(s!=nullptr && s->type()==DaedalusDataType::INSTANCE && s->count()==0 && s->address()!=0) {
       try {
         npc = w.addNpc(size_t(x->sym),c.hero->position()+Tempest::Vec3(400,0,0));
         if(npc!=nullptr)

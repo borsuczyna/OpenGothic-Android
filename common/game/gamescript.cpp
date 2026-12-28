@@ -38,6 +38,9 @@ struct ScopeVar final {
   zenkit::DaedalusSymbol&                   sym;
   };
 
+// legit scripts of the mods fail some hundred times when a world starts
+static constexpr uint32_t MaxScriptErrors = 20000;
+
 struct ScopeCtx final {
   ScopeCtx(GameScript& script, NpcProcessPolicy pp) : script(script) {
     prev = script.aiProcessPolicy;
@@ -100,6 +103,13 @@ GameScript::GameScript(GameSession &owner)
   Compatibility::GapLog::inst().setVm(&vm);
   vm.register_exception_handler([](zenkit::DaedalusVm& v, const zenkit::DaedalusScriptError& exc, const zenkit::DaedalusInstruction& instr) {
     Compatibility::GapLog::inst().note(Compatibility::GapLog::Kind::ScriptError, 0, exc.what());
+    if(++scriptErrors>MaxScriptErrors) {
+      if(scriptErrors==MaxScriptErrors+1) {
+        Log::e("script: a loop without an end, it is left: ",exc.what());
+        v.print_stack_trace();
+        }
+      return zenkit::DaedalusVmExceptionStrategy::RETURN;
+      }
     const auto ret = zenkit::lenient_vm_exception_handler(v,exc,instr);
     // where the script was: the first times that every error happens, so a log is not drowned
     static std::unordered_map<std::string,int> seen;
@@ -211,8 +221,103 @@ bool GameScript::dmaInFinalBoards() const {
   return dma!=nullptr && dma->inFinalBoards();
   }
 
-bool GameScript::dmaHidesPartyFocus() const {
-  return dma!=nullptr && dma->hidesPartyFocus();
+bool GameScript::dmaCanFocusNpc(Npc& npc, bool armed) {
+  return dma==nullptr || dma->canFocusNpc(npc,armed);
+  }
+
+bool GameScript::dmaShowFocusBar(Npc& npc) {
+  return dma==nullptr || dma->showFocusBar(npc);
+  }
+
+bool GameScript::dmaCanOpenInventory() {
+  return dma==nullptr || dma->canOpenInventory();
+  }
+
+bool GameScript::dmaCanShowManaBar() {
+  return dma!=nullptr && dma->canShowManaBar();
+  }
+
+bool GameScript::dmaCanProgressTime() {
+  return dma==nullptr || dma->canProgressTime();
+  }
+
+bool GameScript::dmaForceUntransform() {
+  return dma!=nullptr && dma->forceUntransform();
+  }
+
+bool GameScript::dmaCanUntransform() {
+  return dma==nullptr || dma->canUntransform();
+  }
+
+bool GameScript::dmaNpcDie(Npc& npc) {
+  return dma!=nullptr && dma->eventNpcDie(npc);
+  }
+
+bool GameScript::dmaCanOpenDead(Npc& body) {
+  return dma==nullptr || dma->eventOpenDeadNpc(body);
+  }
+
+void GameScript::dmaItemDescription(const Item& item) {
+  if(dma!=nullptr)
+    dma->eventItemDescription(item.handlePtr(),false);
+  }
+
+void GameScript::dmaItemUse(Item& item) {
+  if(dma!=nullptr)
+    dma->eventItemUse(item);
+  }
+
+bool GameScript::dmaIsUnreadDocument(const Item& item) {
+  return dma!=nullptr && dma->isUnreadDocument(item);
+  }
+
+int GameScript::dmaLockPickBreakLimit(int limit) {
+  return dma==nullptr ? limit : dma->lockPickBreakLimit(limit);
+  }
+
+bool GameScript::dmaArrowHit(Npc& target, Npc& offender) {
+  return dma==nullptr || dma->eventArrowHit(target,offender);
+  }
+
+void GameScript::dmaShootArrow(Npc& npc) {
+  if(dma!=nullptr)
+    dma->eventShootArrow(npc);
+  }
+
+void GameScript::dmaTradeBegin() {
+  if(dma!=nullptr)
+    dma->eventTradeBegin();
+  }
+
+void GameScript::dmaTradeEnd() {
+  if(dma!=nullptr)
+    dma->eventTradeEnd();
+  }
+
+GameScript::LogSection GameScript::dmaLogSection(bool bounties) {
+  return dma==nullptr ? LogSection() : dma->logSection(bounties);
+  }
+
+void GameScript::dmaGodMode() {
+  if(dma!=nullptr)
+    dma->eventGodMode();
+  }
+
+void GameScript::dmaDialogUpdate(Npc* npc, Npc* player, const std::vector<DlgChoice>& choices, bool active, int selection) {
+  if(dma!=nullptr)
+    dma->eventDialogUpdate(npc,player,choices,active,selection);
+  }
+
+bool GameScript::dmaHasParadeRules() const {
+  return dma!=nullptr && dma->hasUnionCallbacks();
+  }
+
+bool GameScript::dmaCanParadeBlock(Npc& npc, Npc& enemy) {
+  return dma==nullptr || dma->canParadeBlock(npc,enemy);
+  }
+
+bool GameScript::dmaCanParadeJump(Npc& npc, Npc& enemy) {
+  return dma==nullptr || dma->canParadeJump(npc,enemy);
   }
 
 void GameScript::dmaSpellBegin(Npc& caster) {
@@ -290,6 +395,18 @@ bool GameScript::dmaFocusNameColor(uint32_t& argb) {
   return dma!=nullptr && dma->focusNameColor(argb);
   }
 
+bool GameScript::dmaAlwaysShowHpBar() const {
+  return dma!=nullptr && dma->alwaysShowHpBar();
+  }
+
+int32_t GameScript::dmaOverheal() const {
+  return dma!=nullptr ? dma->overheal() : 0;
+  }
+
+bool GameScript::dmaTurnWithTime() const {
+  return dma!=nullptr && dma->isTurnWithTime();
+  }
+
 bool GameScript::dmaPlayerStatusShown() const {
   return dma==nullptr || dma->playerStatusShown();
   }
@@ -303,8 +420,11 @@ void GameScript::dmaDialogMessage(std::string& name, uint32_t& color, bool& bott
     dma->eventDialogMessage(name,color,bottom,playerLine);
   }
 
-bool GameScript::dmaSaveDisabled() const {
-  return dma!=nullptr && dma->saveDisabled();
+bool GameScript::dmaSaveDisabled() {
+  if(dma==nullptr)
+    return false;
+  bool save = true;
+  return dma->saveDisabled() || !dma->menuEnabled(save) || !save;
   }
 
 bool GameScript::dmaLoadDisabled() const {
@@ -592,6 +712,7 @@ void GameScript::initCommon() {
   bindExternal("ai_stopaim",                     &GameScript::ai_stopaim);
   bindExternal("ai_dropitem",                    &GameScript::ai_dropitem);
   bindExternal("ai_snd_play",                    &GameScript::ai_snd_play);
+  bindExternal("ai_snd_play3d",                  &GameScript::ai_snd_play3d);
   bindExternal("ai_stopfx",                      &GameScript::ai_stopfx);
   bindExternal("ai_aligntowp",                   &GameScript::ai_aligntowp);
   bindExternal("ai_gotowp",                      &GameScript::ai_gotowp);
@@ -720,7 +841,7 @@ void GameScript::initCommon() {
   auto id = vm.find_symbol_by_name("Gil_Values");
   if(id!=nullptr){
     cGuildVal = vm.init_instance<zenkit::IGuildValues>(id);
-    for(size_t i=0;i<Guild::GIL_PUBLIC;++i){
+    const auto asHuman = [this](size_t i) {
       cGuildVal->water_depth_knee   [i]=cGuildVal->water_depth_knee   [Guild::GIL_HUMAN];
       cGuildVal->water_depth_chest  [i]=cGuildVal->water_depth_chest  [Guild::GIL_HUMAN];
       cGuildVal->jumpup_height      [i]=cGuildVal->jumpup_height      [Guild::GIL_HUMAN];
@@ -752,7 +873,16 @@ void GameScript::initCommon() {
       cGuildVal->blood_emitter      [i]=cGuildVal->blood_emitter      [Guild::GIL_HUMAN];
       cGuildVal->blood_texture      [i]=cGuildVal->blood_texture      [Guild::GIL_HUMAN];
       cGuildVal->turn_speed         [i]=cGuildVal->turn_speed         [Guild::GIL_HUMAN];
-      }
+      };
+    for(size_t i=0;i<Guild::GIL_PUBLIC;++i)
+      asHuman(i);
+    // A guild after the human ones for which the script has left nothing at all: with a turn speed and a slide angle of 0 the character
+    // slides on every ground and never ends a turn (CoM: GIL_FRIENDLY_HUMAN of Volker after the last fight, of Wido, of the scenes)
+    for(size_t i=size_t(Guild::GIL_SEPERATOR_HUM)+1; i<std::min<size_t>(gilCount,Guild::GIL_MAX); ++i)
+      if(cGuildVal->turn_speed[i]==0 && cGuildVal->slide_angle[i]==0 && cGuildVal->step_height[i]==0 && cGuildVal->water_depth_chest[i]==0) {
+        Log::i("guild ",i," has no values in the script, it gets the ones of a human");
+        asHuman(i);
+        }
     }
 
   if(DirectMemory::isRequired(vm))
@@ -870,6 +1000,8 @@ void GameScript::initializeInstanceItem(const std::shared_ptr<zenkit::IItem>& it
     }
 
   vm.init_instance(item, sym);
+  if(dma!=nullptr)
+    dma->eventItemDescription(item,true);
   }
 
 void GameScript::saveQuests(Serialize &fout) {
@@ -1128,7 +1260,7 @@ static bool isReachable(const DynamicWorld& dyn, const Vec3& from, const Vec3& t
   return !dyn.ray(a,b).hasCol && !dyn.ray(b,a).hasCol;
   }
 
-void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
+void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias, bool pointFirst) {
   auto& dyn  = *world().physic();
   auto  pos0 = npc.position();
 
@@ -1142,9 +1274,13 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
 
   // The ground under the point: a way-point stays a bit over the floor, so the ray of a shifted point, started 100 over the way-point,
   // can land on the top of a cupboard or of a table (Hilda in the farm house stood on the cupboard and could not go to her bed).
-  float ground0 = pos0.y;
+  // A point in a crack or in a wall has no ground at all (Riordian in his tower, the cook in the city): its height is the one of the way-point,
+  // up to a meter over the floor beside it.
+  float ground0  = pos0.y;
+  bool  noGround = true;
   if(auto g = dyn.ray(pos0+Vec3(0,100,0), pos0+Vec3(0,-1000,0)); g.hasCol) {
-    ground0 = g.v.y;
+    ground0  = g.v.y;
+    noGround = false;
     // the point is under the top of a table (Aske on the ship, the point of his bow-making is under the workbench): the ray from 100 over
     // the point lands on the top over it, the level of the point is the floor under the point itself
     if(g.v.y>pos0.y+5.f) {
@@ -1154,12 +1290,13 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
       }
     }
 
-  // the first pass stays on the level of the point, the second one takes any ground
-  for(int pass = 0; pass<2; ++pass) {
-    for(int r = 0; r<=800; r+=20) {
+  // the first pass stays on the level of the point, the second one on the same floor of a house, the third one takes any ground: the characters
+  // of the upper floor stood under the balcony, 3-9 meters below their place
+  for(int pass = 0; pass<3; ++pass) {
+    for(int r = (pointFirst ? -20 : 0); r<=800; r+=20) {
       for(int ang = 0; ang<360; ang+=30) {
         float a = float((float(ang)+angle0)*M_PI/180.0);
-        float d = float(r)+distBias;
+        float d = r<0 ? 0.f : float(r)+distBias;
         auto  p = pos0+Vec3(std::cos(a)*d, 0, std::sin(a)*d);
 
         auto from = p+Vec3(0,100,0);
@@ -1169,7 +1306,9 @@ void GameScript::fixNpcPosition(Npc& npc, float angle0, float distBias) {
         if(!ray.hasCol)
           continue;
         p.y = ray.v.y;
-        if(pass==0 && std::abs(p.y-ground0)>60.f)
+        if(pass==0 && (p.y>ground0+60.f || p.y<ground0-(noGround ? 150.f : 60.f)))
+          continue;
+        if(pass==1 && std::abs(p.y-ground0)>250.f)
           continue;
         if(isInsideSolid(dyn,p))
           continue; // two npc at the same way-point: the shifted one ended up inside of a pillar (Oric, OC hall)
@@ -1701,6 +1840,19 @@ void GameScript::invokeRefreshAtInsert(Npc& npc) {
   vm.call_function<void>(B_RefreshAtInsert);
   }
 
+/// C_DropUnconscious(self: who has lost his health, other: who has hit him): the engine of Gothic 2 asks it whether a beaten man is
+/// knocked out (true) or dies (false). No value: the scripts do not have it (Gothic 1)
+std::optional<bool> GameScript::canDropUnconscious(Npc& npc, Npc& attacker) {
+  if(owner.version().game==1)
+    return std::nullopt;
+  auto fn = vm.find_symbol_by_name("C_DropUnconscious");
+  if(fn==nullptr || fn->type()!=zenkit::DaedalusDataType::FUNCTION || !fn->has_return())
+    return std::nullopt;
+  ScopeVar self (*vm.global_self(),  npc.handlePtr());
+  ScopeVar other(*vm.global_other(), attacker.handlePtr());
+  return vm.call_function<int>(fn)!=0;
+  }
+
 CollideMask GameScript::canNpcCollideWithSpell(Npc& npc, Npc* shooter, int32_t spellId) {
   if(owner.version().game==1) {
     auto& spl = spellDesc(spellId);
@@ -1931,14 +2083,16 @@ bool GameScript::isFriendlyFire(const Npc& src, const Npc& dst) const {
   }
 
 BodyState GameScript::schemeToBodystate(std::string_view sc) {
+  // the order of the vanilla: a scheme can be in two lists. The sleepers of Gothic 1 depend on it (BED is a part of LOVEBED in
+  // MOB_NOTINTERRUPTABLE): with BS_LIE ZS_SleepBed_Loop sent everybody out of the bed after 3 seconds
+  if(searchScheme(sc,"MOB_NOTINTERRUPTABLE"))
+    return BS_MOBINTERACT;
   if(searchScheme(sc,"MOB_SIT"))
     return BS_SIT;
   if(searchScheme(sc,"MOB_LIE"))
     return BS_LIE;
   if(searchScheme(sc,"MOB_CLIMB"))
     return BS_CLIMB;
-  if(searchScheme(sc,"MOB_NOTINTERRUPTABLE"))
-    return BS_MOBINTERACT;
   return BS_MOBINTERACT_INTERRUPT;
   }
 
@@ -1967,9 +2121,12 @@ void GameScript::makeCurrent(Item* w) {
 
 bool GameScript::searchScheme(std::string_view sc, std::string_view listName) {
   std::string_view list = findSymbol(listName)->get_string();
+  // the vanilla looks for a part of the name: the scheme in the whole list (Gothic 1), a word of the list in the scheme (Gothic 2)
+  if(owner.version().game==1)
+    return !sc.empty() && list.find(sc)!=std::string_view::npos;
   for(size_t i=0; i<=list.size(); ++i) {
     if(i==list.size() || list[i]==',') {
-      if(sc==list.substr(0,i))
+      if(i>0 && sc.find(list.substr(0,i))!=std::string_view::npos)
         return true;
       if(i==list.size())
          break;
@@ -1999,7 +2156,10 @@ uint64_t GameScript::tickCount() const {
   return owner.tickCount();
   }
 
+uint32_t GameScript::scriptErrors = 0;
+
 void GameScript::tick(uint64_t dt) {
+  scriptErrors = 0;
   if(dma!=nullptr)
     dma->tick(dt);
   }
@@ -2537,7 +2697,7 @@ void GameScript::wld_insertnpc(int npcInstance, std::string_view spawnpoint) {
 
   auto npc = world().addNpc(size_t(npcInstance),spawnpoint);
   if(npc!=nullptr)
-    fixNpcPosition(*npc,0,150);
+    fixNpcPosition(*npc,0,100,true);
   }
 
 void GameScript::wld_removenpc(int npcInstance) {
@@ -3141,8 +3301,9 @@ bool GameScript::npc_isinplayersroom(std::shared_ptr<zenkit::INpc> npcRef) {
   auto pl  = world().player();
 
   if(npc!=nullptr && pl!=nullptr) {
-    auto g1 = pl ->portalName();
-    auto g2 = npc->portalName();
+    // a room has floors of many materials, both are in it whatever they stand on
+    auto g1 = World::roomName(pl ->portalName());
+    auto g2 = World::roomName(npc->portalName());
     if(g1==g2)
       return true;
     }
@@ -3719,6 +3880,16 @@ void GameScript::ai_snd_play(std::shared_ptr<zenkit::INpc> npcRef, std::string_v
     npc->aiPush(AiQueue::aiSndPlay(name));
   }
 
+void GameScript::ai_snd_play3d(std::shared_ptr<zenkit::INpc> npcRef, std::shared_ptr<zenkit::INpc> atRef, std::string_view sound) {
+  std::string name(sound);
+  for(auto& c:name)
+    c = char(std::toupper(static_cast<unsigned char>(c)));
+  auto* npc = findNpc(npcRef);
+  auto* at  = findNpc(atRef);
+  if(npc!=nullptr)
+    npc->aiPush(AiQueue::aiSndPlay3d(at!=nullptr ? *at : *npc,name));
+  }
+
 void GameScript::ai_stopfx(std::shared_ptr<zenkit::INpc> npcRef, std::string_view effect) {
   if(auto* npc = findNpc(npcRef))
     npc->aiPush(AiQueue::aiStopFx(effect));
@@ -3761,7 +3932,7 @@ void GameScript::ai_gotofp(std::shared_ptr<zenkit::INpc> npcRef, std::string_vie
   if(npc) {
     auto to = world().findFreePoint(*npc,waypoint);
     if(to!=nullptr)
-      npc->aiPush(AiQueue::aiGoToPoint(*to));
+      npc->aiPush(AiQueue::aiGoToPoint(*to,waypoint));
     }
   }
 
@@ -4167,8 +4338,15 @@ void GameScript::sort(std::vector<GameScript::DlgChoice> &dlg) {
     });
   }
 
+/// Who knows a talk: the hero in the shape of an animal is still the hero. The original has one mark for each talk; here the talks of the hero were
+/// not known any more after the change (QA401 of CoM: the smugglers' cave, that is walked through as a meatbug, never came to its end).
+static uint32_t knowerOfInfo(const zenkit::INpc& npc) {
+  auto* n = reinterpret_cast<const Npc*>(npc.user_ptr);
+  return n!=nullptr ? n->ownInstanceSymbol() : uint32_t(npc.symbol_index());
+  }
+
 void GameScript::setNpcInfoKnown(const zenkit::INpc& npc, const zenkit::IInfo& info) {
-  auto id = std::make_pair(vm.find_symbol_by_instance(npc)->index(),vm.find_symbol_by_instance(info)->index());
+  auto id = std::make_pair(size_t(knowerOfInfo(npc)),size_t(vm.find_symbol_by_instance(info)->index()));
   dlgKnownInfos.insert(id);
   }
 
@@ -4176,7 +4354,7 @@ bool GameScript::setInfoKnown(Npc& npc, std::string_view infoName, bool known) {
   auto* sym = vm.find_symbol_by_name(infoName);
   if(sym==nullptr || !sym->is_instance_of<zenkit::IInfo>())
     return false;
-  const auto key = std::make_pair(size_t(npc.instanceSymbol()),size_t(sym->index()));
+  const auto key = std::make_pair(size_t(npc.ownInstanceSymbol()),size_t(sym->index()));
   if(known)
     dlgKnownInfos.insert(key); else
     dlgKnownInfos.erase(key);
@@ -4215,6 +4393,6 @@ DialogTest& GameScript::dialogTest() {
   }
 
 bool GameScript::doesNpcKnowInfo(const zenkit::INpc& npc, size_t infoInstance) const {
-  auto id = std::make_pair(vm.find_symbol_by_instance(npc)->index(),infoInstance);
+  auto id = std::make_pair(size_t(knowerOfInfo(npc)),infoInstance);
   return dlgKnownInfos.find(id)!=dlgKnownInfos.end();
   }

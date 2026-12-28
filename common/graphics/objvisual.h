@@ -31,6 +31,8 @@ class ObjVisual {
 
     const Animation::Sequence* startAnimAndGet(std::string_view name, uint64_t tickCount, bool force = false);
     bool hasAnim(std::string_view name) const;
+    /// zCMorphMesh::StartAni: a script of a mod starts an animation of the morph mesh from its first frame
+    void startMorphAnim(std::string_view name);
 
     bool updateAnimation(Npc* npc, Interactive* mobsi, World& world, uint64_t dt, bool force);
     void processLayers(World& world);
@@ -74,6 +76,7 @@ class ObjVisual {
     bool                mdlShown     = true;
     zenkit::AnimationType animMode   = zenkit::AnimationType::NONE;
     float               animStrength = 0;
+    std::string         morphAnim;
 
     void cleanup();
     void setType(Type t);

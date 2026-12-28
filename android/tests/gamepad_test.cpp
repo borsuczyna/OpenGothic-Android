@@ -492,6 +492,62 @@ void blocked() {
   CHECK(r.count(Event::Down,Key::Action)==0 && r.count(Event::Down,Key::Up)==0);
   }
 
+void hideTouch() {
+  using P = PadHide;
+  {
+  P h;                                    // hides by itself
+  h.update(P::Auto,false,false,1000);
+  CHECK(!h.isHidden());
+  h.update(P::Auto,true,false,2000);      // the pad comes: before its first button
+  CHECK(h.isHidden() && !h.isLocked());
+  CHECK(h.touched(3000) && !h.isHidden());
+  h.update(P::Auto,true,true,4000);       // the pad and a finger together
+  CHECK(!h.isHidden());
+  h.update(P::Auto,true,false,20000);     // the pad lies there: nothing changes
+  CHECK(!h.isHidden());
+  h.update(P::Auto,true,true,20001);
+  CHECK(h.isHidden());
+  h.update(P::Auto,false,false,21000);    // it has gone
+  CHECK(!h.isHidden());
+  }
+  {
+  P h;                                    // never with a pad
+  h.update(P::Always,true,false,1000);
+  CHECK(h.isLocked() && !h.touched(2000) && h.isHidden());
+  h.update(P::Always,false,false,3000);
+  CHECK(!h.isHidden() && h.touched(3001));
+  h.update(P::Always,true,false,4000);
+  h.update(P::Show,true,true,5000);       // the setting is changed
+  CHECK(!h.isHidden());
+  }
+  {
+  P h;                                    // a pad that the system does not list: its buttons are enough
+  h.update(P::Always,false,false,1000);
+  CHECK(!h.isHidden());
+  h.update(P::Always,false,true,2000);
+  h.update(P::Always,false,false,3000);
+  CHECK(h.isHidden());
+  }
+
+  Controls c;
+  auto game = [&](bool hotbar) {
+    int keys = 0, bar = 0;
+    for(const auto& b:c.buttons())
+      (b.key>=Key::One && b.key<=Key::Zero ? bar : keys)++;
+    return keys==0 && (bar==10)==hotbar;
+    };
+  c.configure(1920,1080,Mode::Game);
+  c.desk(true);
+  CHECK(game(true));                      // a keyboard: its numbers are the hotbar
+  c.desk(true,false);
+  CHECK(game(false));                     // a gamepad: nothing at all
+  c.configure(1920,1080,Mode::Menu);
+  CHECK(!c.buttons().empty());            // the settings are still there
+  c.configure(1920,1080,Mode::Game);
+  c.desk(false);
+  CHECK(!game(true) && !game(false));
+  }
+
 void badInput() {
   Rig r;
   r.pad.axes(NAN,INFINITY,-INFINITY,NAN,NAN,NAN);
@@ -522,6 +578,7 @@ int main() {
   transformation();
   independentOfTouch();
   blocked();
+  hideTouch();
   badInput();
   std::puts("gamepad_test: ok");
   return 0;

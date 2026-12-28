@@ -25,6 +25,7 @@ class RainFx final {
 
     /// The weather that is on now (0..1), the same for the whole world: it darkens the sky, the scripts ask for it (Wld_IsRaining)
     float overcast() const;
+    float lightning() const { return flash; }
     bool  isRaining() const { return weather>0.2f; }
     /// How wet the ground is (0..1): the rain wets it in ~20 s, it dries in ~3 minutes. The rooms stay dry (dryZones). The renderer draws the reflections.
     float wetness() const { return wet; }
@@ -62,6 +63,7 @@ class RainFx final {
     void         updateShelter(const Tempest::Vec3& cam);
     void         updateCover(const Tempest::Vec3& cam);
     void         updateSound(const Tempest::Vec3& pos, float volume);
+    void         updateLightning(const Tempest::Vec3& pos, uint64_t dt);
 
     World&                              owner;
     std::unique_ptr<ParticleFx>         declNear, declFar, declSplash;
@@ -75,6 +77,11 @@ class RainFx final {
     int                                 forced     = -1;     // Marvin: 1 on, 0 off, -1 the weather of the day
     float                               weather    = 0;      // the weather of the world, smoothed
     float                               shelter    = 0;      // 1: a roof or a room is over the camera
+    float                               dark       = 0;      // the dark sky of the scripts, smoothed
+    float                               flash      = 0;      // the light of the lightning 0..1
+    uint64_t                            nextFlash  = 0;      // ms until the next lightning
+    uint64_t                            thunderIn  = 0;      // ms until its thunder is heard, 0 is no thunder
+    Sound                               thunder;
     bool                                covered    = false;
     float                               roofShare  = 0;       // 0 open sky .. 1 a roof (the rays up)
     bool                                inRoom     = false;   // a room of the world is around the camera (not only a roof)

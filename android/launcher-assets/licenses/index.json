@@ -1,0 +1,796 @@
+{
+ "components": [
+  {
+   "group": "engine",
+   "name": "OpenGothic",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2019 Try",
+   "url": "https://github.com/Try/OpenGothic",
+   "files": [
+    "opengothic.txt"
+   ],
+   "use": {
+    "en": "The engine of Gothic, Gothic II and the mods; this application is a fork of it",
+    "pl": "Silnik Gothica, Gothica II i modów; ta aplikacja jest jego odgałęzieniem"
+   }
+  },
+  {
+   "group": "engine",
+   "name": "OpenGothic-Android",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2019 Try; borsuczyna, matixds99, Quple and contributors",
+   "url": "https://github.com/borsuczyna/OpenGothic-Android",
+   "files": [
+    "opengothic.txt"
+   ],
+   "use": {
+    "en": "This application: the launcher, the touch controls and the engine of New Balance (fork of matixds99)",
+    "pl": "Ta aplikacja: launcher, sterowanie dotykowe i silnik New Balance (odgałęzienie matixds99)"
+   }
+  },
+  {
+   "group": "engine",
+   "name": "Gothic-3-Android",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2026 matixds99 and Gothic-3-Android contributors",
+   "url": "https://github.com/matixds99/Gothic-3-Android",
+   "files": [
+    "gothic3-android.txt"
+   ],
+   "use": {
+    "en": "The engine of Gothic 3",
+    "pl": "Silnik Gothica 3"
+   }
+  },
+  {
+   "group": "native",
+   "name": "FFmpeg (Bink decoder)",
+   "license": "LGPL-2.1-or-later",
+   "copyright": "Copyright (c) 2009 Konstantin Shishkov; Copyright (c) 2007-2011 Peter Ross; Copyright (c) 2009 Daniel Verkamp",
+   "url": "https://github.com/FFmpeg/FFmpeg",
+   "files": [
+    "lgpl-2.1.txt"
+   ],
+   "use": {
+    "en": "The films of the games (common/bink): code of FFmpeg changed and rewritten in C++ by the authors of OpenGothic. All three engines",
+    "pl": "Filmy w grach (common/bink): kod FFmpeg zmieniony i przepisany na C++ przez autorów OpenGothic. Wszystkie trzy silniki"
+   },
+   "note": {
+    "en": "Covered by the LGPL. Its source code is in the repository of this application together with the whole source code and the build files, so you may change the library and build the application again with your version.",
+    "pl": "Objęte licencją LGPL. Kod źródłowy jest w repozytorium tej aplikacji razem z całym jej kodem i plikami budowania, więc możesz zmienić bibliotekę i zbudować aplikację ze swoją wersją."
+   }
+  },
+  {
+   "group": "native",
+   "name": "OpenAL Soft",
+   "license": "LGPL-2.0-or-later",
+   "copyright": "Copyright (C) 1999-2007 by authors; Christopher Robinson and contributors",
+   "url": "https://github.com/kcat/openal-soft",
+   "files": [
+    "openal-lgpl-2.0.txt",
+    "openal-bsd.txt",
+    "openal-pffft.txt"
+   ],
+   "use": {
+    "en": "The sound of all three engines",
+    "pl": "Dźwięk we wszystkich trzech silnikach"
+   },
+   "note": {
+    "en": "Covered by the LGPL. Its source code is in the repository of this application together with the whole source code and the build files, so you may change the library and build the application again with your version.",
+    "pl": "Objęte licencją LGPL. Kod źródłowy jest w repozytorium tej aplikacji razem z całym jej kodem i plikami budowania, więc możesz zmienić bibliotekę i zbudować aplikację ze swoją wersją."
+   }
+  },
+  {
+   "group": "native",
+   "name": "Tempest",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018 Try",
+   "url": "https://github.com/Try/Tempest",
+   "files": [
+    "tempest.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   },
+   "note": {
+    "en": "Changed: patches/tempest-opengothic.patch and patches/tempest-gpu-driver.patch",
+    "pl": "Zmieniony: patches/tempest-opengothic.patch i patches/tempest-gpu-driver.patch"
+   }
+  },
+  {
+   "group": "native",
+   "name": "ZenKit",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2021-2024 GothicKit Contributors",
+   "url": "https://github.com/GothicKit/ZenKit",
+   "files": [
+    "zenkit.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   },
+   "note": {
+    "en": "Changed: patches/zenkit-opengothic.patch",
+    "pl": "Zmieniony: patches/zenkit-opengothic.patch"
+   }
+  },
+  {
+   "group": "native",
+   "name": "dmusic",
+   "license": "MIT (modern variant)",
+   "copyright": "Copyright (c) 2024 GothicKit Contributors",
+   "url": "https://github.com/GothicKit/dmusic",
+   "files": [
+    "dmusic.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   }
+  },
+  {
+   "group": "native",
+   "name": "TinySoundFont",
+   "license": "MIT",
+   "copyright": "Copyright (C) 2017-2023 Bernhard Schelling; based on SFZero, Copyright (C) 2012 Steve Folta",
+   "url": "https://github.com/schellingb/TinySoundFont",
+   "files": [
+    "tinysoundfont.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   }
+  },
+  {
+   "group": "native",
+   "name": "Bullet Physics",
+   "license": "zlib",
+   "copyright": "Bullet Continuous Collision Detection and Physics Library, http://bulletphysics.org",
+   "url": "https://github.com/bulletphysics/bullet3",
+   "files": [
+    "bullet.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   }
+  },
+  {
+   "group": "native",
+   "name": "QuickJS-ng",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017-2026 Fabrice Bellard; Charlie Gordon; Ben Noordhuis; Saúl Ibarra Corretgé",
+   "url": "https://github.com/quickjs-ng/quickjs",
+   "files": [
+    "quickjs.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   }
+  },
+  {
+   "group": "native",
+   "name": "Dear ImGui",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2025 Omar Cornut",
+   "url": "https://github.com/ocornut/imgui",
+   "files": [
+    "imgui.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   }
+  },
+  {
+   "group": "native",
+   "name": "RapidJSON",
+   "license": "MIT",
+   "copyright": "Copyright (C) 2015 THL A29 Limited, a Tencent company, and Milo Yip",
+   "url": "https://github.com/Tencent/rapidjson",
+   "files": [
+    "rapidjson.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   }
+  },
+  {
+   "group": "native",
+   "name": "miniz",
+   "license": "MIT",
+   "copyright": "Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC",
+   "url": "https://github.com/richgel999/miniz",
+   "files": [
+    "miniz.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "native",
+   "name": "libsquish",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2006 Simon Brown",
+   "url": "https://sourceforge.net/projects/libsquish/",
+   "files": [
+    "libsquish.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "native",
+   "name": "libpng",
+   "license": "PNG Reference Library License version 2",
+   "copyright": "Copyright (c) 1995-2026 The PNG Reference Library Authors",
+   "url": "http://www.libpng.org/pub/png/libpng.html",
+   "files": [
+    "libpng.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "native",
+   "name": "zlib",
+   "license": "zlib",
+   "copyright": "(C) 1995-2024 Jean-loup Gailly and Mark Adler",
+   "url": "https://zlib.net",
+   "files": [
+    "zlib.txt"
+   ],
+   "use": {
+    "en": "All three engines, libarchive",
+    "pl": "Wszystkie trzy silniki, libarchive"
+   }
+  },
+  {
+   "group": "native",
+   "name": "minivorbis (libogg, libvorbis)",
+   "license": "BSD-3-Clause",
+   "copyright": "Copyright (c) 2002-2020 Xiph.org Foundation; Copyright (c) 2020 Eduardo Bart",
+   "url": "https://github.com/edubart/minivorbis",
+   "files": [
+    "minivorbis.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "native",
+   "name": "SPIRV-Cross",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2015-2021 Arm Limited and contributors",
+   "url": "https://github.com/KhronosGroup/SPIRV-Cross",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "native",
+   "name": "NanoSVG",
+   "license": "zlib",
+   "copyright": "Copyright (c) 2013-14 Mikko Mononen",
+   "url": "https://github.com/memononen/nanosvg",
+   "files": [
+    "nanosvg.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "native",
+   "name": "stb (stb_image, stb_image_write, stb_truetype)",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 Sean Barrett",
+   "url": "https://github.com/nothings/stb",
+   "files": [
+    "stb.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "native",
+   "name": "volk",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018-2026 Arseny Kapoulkine",
+   "url": "https://github.com/zeux/volk",
+   "files": [
+    "volk.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "native",
+   "name": "libadrenotools, linkernsbypass",
+   "license": "BSD-2-Clause",
+   "copyright": "Copyright (c) 2021, Billy Laws",
+   "url": "https://github.com/bylaws/libadrenotools",
+   "files": [
+    "libadrenotools.txt"
+   ],
+   "use": {
+    "en": "Custom GPU drivers",
+    "pl": "Własny sterownik GPU"
+   }
+  },
+  {
+   "group": "native",
+   "name": "dr_mp3 (dr_libs)",
+   "license": "MIT-0 / Unlicense",
+   "copyright": "David Reid",
+   "url": "https://github.com/mackron/dr_libs",
+   "files": [
+    "dr_libs.txt"
+   ],
+   "use": {
+    "en": "New Balance engine",
+    "pl": "Silnik New Balance"
+   }
+  },
+  {
+   "group": "native",
+   "name": "CMAA2",
+   "license": "Apache-2.0",
+   "copyright": "Copyright (c) 2018, Intel Corporation; author: Filip Strugar",
+   "url": "https://github.com/GameTechDev/CMAA2",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   },
+   "note": {
+    "en": "Changed: rewritten in GLSL by the authors of OpenGothic (shader/antialiasing/cmaa2)",
+    "pl": "Zmienione: przepisane na GLSL przez autorów OpenGothic (shader/antialiasing/cmaa2)"
+   }
+  },
+  {
+   "group": "native",
+   "name": "DirectX-Graphics-Samples (R11G11B10 packing)",
+   "license": "MIT",
+   "copyright": "Copyright (c) Microsoft Corporation",
+   "url": "https://github.com/microsoft/DirectX-Graphics-Samples",
+   "files": [
+    "directx-samples.txt"
+   ],
+   "use": {
+    "en": "OpenGothic and New Balance engines",
+    "pl": "Silniki OpenGothic i New Balance"
+   }
+  },
+  {
+   "group": "native",
+   "name": "LLVM libc++, compiler-rt, libunwind",
+   "license": "Apache-2.0 WITH LLVM-exception",
+   "copyright": "The LLVM Project contributors",
+   "url": "https://llvm.org",
+   "files": [
+    "llvm-exception.txt",
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "The C++ runtime of the native libraries (Android NDK)",
+    "pl": "Biblioteka C++ w bibliotekach natywnych (Android NDK)"
+   }
+  },
+  {
+   "group": "native",
+   "name": "native_app_glue (Android NDK)",
+   "license": "Apache-2.0",
+   "copyright": "Copyright (C) 2010 The Android Open Source Project",
+   "url": "https://android.googlesource.com/platform/ndk",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "java",
+   "name": "JavaSteam",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018 Long Tran",
+   "url": "https://github.com/Longi94/JavaSteam",
+   "files": [
+    "javasteam.txt",
+    "lgpl-2.1.txt",
+    "gpl-2.0.txt"
+   ],
+   "use": {
+    "en": "Sign-in to Steam and downloads",
+    "pl": "Logowanie do Steam i pobieranie"
+   },
+   "gradle": [
+    "in.dragonbra:javasteam",
+    "in.dragonbra:javasteam-depotdownloader"
+   ],
+   "note": {
+    "en": "Published by its authors under the MIT license. It is a Java port of SteamKit2 by SteamRE (LGPL-2.1), and its download module follows DepotDownloader by SteamRE (GPL-2.0); the texts of these licenses are included. It is not a product of Valve.",
+    "pl": "Autorzy udostępniają ją na licencji MIT. To przeniesiony na Javę SteamKit2 (SteamRE, LGPL-2.1), a jej moduł pobierania jest wzorowany na DepotDownloader (SteamRE, GPL-2.0); treści tych licencji są dołączone. To nie jest produkt firmy Valve."
+   }
+  },
+  {
+   "group": "java",
+   "name": "Bouncy Castle",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc.",
+   "url": "https://www.bouncycastle.org",
+   "files": [
+    "bouncycastle.txt"
+   ],
+   "use": {
+    "en": "Sign-in to Steam and downloads",
+    "pl": "Logowanie do Steam i pobieranie"
+   },
+   "gradle": [
+    "org.bouncycastle:bcprov-jdk18on"
+   ]
+  },
+  {
+   "group": "java",
+   "name": "Protocol Buffers",
+   "license": "BSD-3-Clause",
+   "copyright": "Copyright 2008 Google Inc.",
+   "url": "https://github.com/protocolbuffers/protobuf",
+   "files": [
+    "protobuf.txt"
+   ],
+   "use": {
+    "en": "Sign-in to Steam and downloads",
+    "pl": "Logowanie do Steam i pobieranie"
+   },
+   "gradle": [
+    "com.google.protobuf:protobuf-java"
+   ]
+  },
+  {
+   "group": "java",
+   "name": "OkHttp, Okio",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2019 Square, Inc.",
+   "url": "https://square.github.io/okhttp/",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "Sign-in to Steam and downloads",
+    "pl": "Logowanie do Steam i pobieranie"
+   },
+   "gradle": [
+    "com.squareup.okhttp3:okhttp",
+    "com.squareup.okio:okio"
+   ]
+  },
+  {
+   "group": "java",
+   "name": "Public Suffix List",
+   "license": "MPL-2.0",
+   "copyright": "Mozilla Foundation and contributors",
+   "url": "https://publicsuffix.org",
+   "files": [
+    "mpl-2.0.txt"
+   ],
+   "use": {
+    "en": "Data of OkHttp (PublicSuffixDatabase.list), unchanged; its source is at publicsuffix.org",
+    "pl": "Dane OkHttp (PublicSuffixDatabase.list), bez zmian; źródło jest na publicsuffix.org"
+   }
+  },
+  {
+   "group": "java",
+   "name": "Ktor",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2000-2025 JetBrains s.r.o.",
+   "url": "https://github.com/ktorio/ktor",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "Sign-in to Steam and downloads",
+    "pl": "Logowanie do Steam i pobieranie"
+   }
+  },
+  {
+   "group": "java",
+   "name": "Kotlin, kotlinx (coroutines, serialization, io), JetBrains annotations",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2010-2025 JetBrains s.r.o. and Kotlin Programming Language contributors",
+   "url": "https://github.com/JetBrains/kotlin",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "Sign-in to Steam and downloads",
+    "pl": "Logowanie do Steam i pobieranie"
+   },
+   "gradle": [
+    "org.jetbrains.kotlin:kotlin-stdlib",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core"
+   ]
+  },
+  {
+   "group": "java",
+   "name": "Apache Commons Lang",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2001-2025 The Apache Software Foundation",
+   "url": "https://commons.apache.org/proper/commons-lang/",
+   "files": [
+    "commons-lang3-notice.txt",
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "Sign-in to Steam and downloads",
+    "pl": "Logowanie do Steam i pobieranie"
+   }
+  },
+  {
+   "group": "java",
+   "name": "SLF4J",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2004-2022 QOS.ch Sarl",
+   "url": "https://www.slf4j.org",
+   "files": [
+    "slf4j.txt"
+   ],
+   "use": {
+    "en": "Steam, RAR archives",
+    "pl": "Steam, archiwa RAR"
+   }
+  },
+  {
+   "group": "java",
+   "name": "XZ for Java",
+   "license": "0BSD",
+   "copyright": "Copyright (C) The XZ for Java authors and contributors",
+   "url": "https://tukaani.org/xz/java.html",
+   "files": [
+    "xz-java.txt"
+   ],
+   "use": {
+    "en": "Sign-in to Steam and downloads",
+    "pl": "Logowanie do Steam i pobieranie"
+   },
+   "gradle": [
+    "org.tukaani:xz"
+   ]
+  },
+  {
+   "group": "java",
+   "name": "zstd-jni, Zstandard",
+   "license": "BSD-2-Clause, BSD-3-Clause",
+   "copyright": "Copyright (c) 2015-present, Luben Karavelov; Copyright (c) Meta Platforms, Inc. and affiliates",
+   "url": "https://github.com/luben/zstd-jni",
+   "files": [
+    "zstd-jni.txt",
+    "zstd.txt"
+   ],
+   "use": {
+    "en": "Steam, libarchive",
+    "pl": "Steam, libarchive"
+   },
+   "gradle": [
+    "com.github.luben:zstd-jni"
+   ]
+  },
+  {
+   "group": "java",
+   "name": "junrar (UnRAR)",
+   "license": "UnRAR",
+   "copyright": "Alexander L. Roshal; junrar contributors",
+   "url": "https://github.com/junrar/junrar",
+   "files": [
+    "unrar.txt"
+   ],
+   "use": {
+    "en": "RAR and 7z archives of the mods",
+    "pl": "Archiwa RAR i 7z z modami"
+   },
+   "gradle": [
+    "com.github.junrar:junrar"
+   ],
+   "note": {
+    "en": "This code may not be used to develop a RAR (WinRAR) compatible archiver.",
+    "pl": "Tego kodu nie wolno użyć do stworzenia programu pakującego zgodnego z RAR (WinRAR)."
+   }
+  },
+  {
+   "group": "java",
+   "name": "libarchive-android",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2023-2025 Google LLC; Hai Zhang",
+   "url": "https://github.com/zhanghai/libarchive-android",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "RAR and 7z archives of the mods",
+    "pl": "Archiwa RAR i 7z z modami"
+   },
+   "gradle": [
+    "me.zhanghai.android.libarchive:library"
+   ]
+  },
+  {
+   "group": "java",
+   "name": "libarchive",
+   "license": "BSD-2-Clause",
+   "copyright": "Copyright (c) 2003-2018 Tim Kientzle and contributors",
+   "url": "https://www.libarchive.org",
+   "files": [
+    "libarchive.txt"
+   ],
+   "use": {
+    "en": "RAR and 7z archives of the mods",
+    "pl": "Archiwa RAR i 7z z modami"
+   }
+  },
+  {
+   "group": "java",
+   "name": "bzip2",
+   "license": "bzip2",
+   "copyright": "Copyright (C) 1996-2019 Julian R Seward",
+   "url": "https://sourceware.org/bzip2/",
+   "files": [
+    "bzip2.txt"
+   ],
+   "use": {
+    "en": "RAR and 7z archives of the mods",
+    "pl": "Archiwa RAR i 7z z modami"
+   }
+  },
+  {
+   "group": "java",
+   "name": "liblzma (XZ Utils)",
+   "license": "0BSD",
+   "copyright": "Copyright (C) The XZ Utils authors and contributors",
+   "url": "https://tukaani.org/xz/",
+   "files": [
+    "xz.txt"
+   ],
+   "use": {
+    "en": "RAR and 7z archives of the mods",
+    "pl": "Archiwa RAR i 7z z modami"
+   }
+  },
+  {
+   "group": "java",
+   "name": "LZ4",
+   "license": "BSD-2-Clause",
+   "copyright": "Copyright (c) 2011-2020, Yann Collet",
+   "url": "https://github.com/lz4/lz4",
+   "files": [
+    "lz4.txt"
+   ],
+   "use": {
+    "en": "RAR and 7z archives of the mods",
+    "pl": "Archiwa RAR i 7z z modami"
+   }
+  },
+  {
+   "group": "java",
+   "name": "Mbed TLS",
+   "license": "Apache-2.0",
+   "copyright": "Copyright The Mbed TLS Contributors",
+   "url": "https://github.com/Mbed-TLS/mbedtls",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "RAR and 7z archives of the mods",
+    "pl": "Archiwa RAR i 7z z modami"
+   },
+   "note": {
+    "en": "Offered under Apache-2.0 or GPL-2.0-or-later, used here under Apache-2.0",
+    "pl": "Dostępna na Apache-2.0 albo GPL-2.0-or-later, tu użyta na Apache-2.0"
+   }
+  },
+  {
+   "group": "java",
+   "name": "AndroidX (annotation, startup, tracing)",
+   "license": "Apache-2.0",
+   "copyright": "Copyright The Android Open Source Project",
+   "url": "https://developer.android.com/jetpack/androidx",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "The launcher",
+    "pl": "Launcher"
+   }
+  },
+  {
+   "group": "other",
+   "name": "Roboto",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2011 Google Inc. All Rights Reserved.",
+   "url": "https://fonts.google.com/specimen/Roboto",
+   "files": [
+    "apache-2.0.txt"
+   ],
+   "use": {
+    "en": "The font in the engines (Tempest)",
+    "pl": "Czcionka w silnikach (Tempest)"
+   }
+  },
+  {
+   "group": "other",
+   "name": {
+    "en": "Icons of the touch controls",
+    "pl": "Ikony sterowania dotykowego"
+   },
+   "license": "MIT, CC0",
+   "copyright": "borsuczyna, matixds99, Quple and contributors",
+   "url": "https://github.com/borsuczyna/OpenGothic-Android",
+   "files": [
+    "opengothic.txt"
+   ],
+   "use": {
+    "en": "All three engines",
+    "pl": "Wszystkie trzy silniki"
+   }
+  },
+  {
+   "group": "other",
+   "name": {
+    "en": "Covers of the games",
+    "pl": "Okładki gier"
+   },
+   "license": "MIT",
+   "copyright": "OpenGothic-Android contributors",
+   "url": "https://github.com/borsuczyna/OpenGothic-Android",
+   "files": [
+    "opengothic.txt"
+   ],
+   "use": {
+    "en": "Made for this application by tools/launcher_covers.py; they are not covers of the games",
+    "pl": "Zrobione dla tej aplikacji skryptem tools/launcher_covers.py; to nie są okładki gier"
+   }
+  },
+  {
+   "group": "other",
+   "name": {
+    "en": "Icon of the application",
+    "pl": "Ikona aplikacji"
+   },
+   "license": "MIT",
+   "copyright": "OpenGothic-Android contributors",
+   "url": "https://github.com/borsuczyna/OpenGothic-Android",
+   "files": [
+    "opengothic.txt"
+   ],
+   "use": {
+    "en": "Made for this application by tools/launcher_icon.py; it is not a logo of the games",
+    "pl": "Zrobiona dla tej aplikacji skryptem tools/launcher_icon.py; to nie jest logo gier"
+   }
+  }
+ ]
+}

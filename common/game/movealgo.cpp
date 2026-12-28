@@ -160,22 +160,49 @@ void MoveAlgo::tick(uint64_t dt, MvFlags moveFlg) {
     setState(InAir);
     }
 
-  if(npc.interactive()!=nullptr) {
-    tickMobsi(dt);
-    return;
-    }
+  if(npc.interactive()!=nullptr)
+    tickMobsi(dt); else
+    implTick(dt,moveFlg);
 
-  if(!implTick(dt,moveFlg))
-    return;
-
-  if(cache.sector!=nullptr && portal!=cache.sector) {
-    formerPortal = portal;
-    portal       = cache.sector;
+  // also for those who stand or sit: the scripts put the characters into the rooms, many of them never take a step there
+  updateRoom();
+  if(roomEntered && npc.interactive()==nullptr) {
+    roomEntered = false;
     if(npc.isPlayer() && npc.bodyStateMasked()!=BS_SNEAK) {
       auto& w = npc.world();
       w.sendImmediatePerc(npc,npc,npc,PERC_ASSESSENTERROOM);
       }
     }
+  }
+
+void MoveAlgo::updateRoom() {
+  const auto pos = npc.position();
+  if((pos-roomPos).quadLength()<=eps*eps)
+    return;
+
+  rayMain(pos);
+  const char* sector = cache.sector;
+  if(sector==nullptr && cache.hasCol && (pos-roomPos).quadLength()>200.f*200.f) {
+    // The character was put on an object: the room is the one of the floor below it. While it walks, a carpet or a step
+    // leaves it in the room where it is.
+    float y = cache.v.y;
+    for(int i=0; i<3 && sector==nullptr; ++i) {
+      const auto r = npc.world().physic()->landRay(Tempest::Vec3(pos.x,y-5.f,pos.z),300.f);
+      if(!r.hasCol)
+        break;
+      sector = r.sector;
+      y      = r.v.y;
+      }
+    }
+  roomPos = pos;
+  if(sector==nullptr || portal==sector)
+    return;
+  // the name is the one of the material of the floor, a room has many of them
+  if(World::roomName(portal)!=World::roomName(sector)) {
+    formerPortal = portal;
+    roomEntered  = true;
+    }
+  portal = sector;
   }
 
 /// DIAGNOSTICS of the hero: where and why the walk stops (a void under the feet, a slope taken as a wall, a collision).
@@ -191,7 +218,17 @@ static void logHeroMove(Npc& npc, const char* what, const Tempest::Vec3& pos, fl
   Tempest::Log::d("[move] ", what, " at ", pos.x, " ", pos.y, " ", pos.z, " ground ", gValid ? ground : -99999.f, " dY ", dY, " state ", state);
   }
 
+/// Below every world of the games: nothing is there to stand on
+static constexpr float BottomOfWorlds = -500000.f;
+
 bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
+  if(npc.position().y<BottomOfWorlds) {
+    // The scripts put the player at a point without a ground (CoM hides him at TOT2 while the slides of the ending are shown):
+    // he fell for minutes, until the numbers were too long for the log and the game ended in the middle of the ending
+    clearSpeed();
+    return true;
+    }
+
   if(flags==ClimbUp) {
     tickClimb(dt);
     return true;
@@ -208,22 +245,25 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   const bool grav  = (state==InAir || state==Falling || state==JumpUp);
   const auto bs    = npc.bodyStateMasked();
   const auto pos0  = npc.position();
-  auto dp = (!grav && state!=Slide) ? npcMoveSpeed(dt,moveFlg) : npcFallSpeed(dt);
-  const bool endOfPlayerJump = state==Jump && npc.isPlayer() && npc.world().version().game==1 &&
-                               !npc.isCutsceneJump() && !npc.isJumpStartAnim();
-  if(endOfPlayerJump) {
-    // Limit horizontal travel to the takeoff clip, also when the first landing
-    // frame plays over a drop. Gravity must still run until there is support.
-    dp.x = dp.z = 0.f;
-    fallSpeed.x = fallSpeed.z = 0.f;
+  // the clip of a jump is over: the flight goes on in this very frame
+  const bool flight = state==Jump && !dead && !npc.isJumpStartAnim() && !npc.isCutsceneJump();
+  if(flight && npc.isGothic1Hero()) {
+    // Gothic 1: the way forward ends with the clip, from an edge the hero goes down and not on. The fall starts in this frame.
+    fallSpeed.x = 0.f;
+    fallSpeed.z = 0.f;
     }
+  const auto dp     = (!grav && !flight && state!=Slide) ? npcMoveSpeed(dt,moveFlg) : npcFallSpeed(dt);
   // the walk mode does not let a character step into the void, but a jump has to go off the edge, whatever the walk mode is
   // (the scripts of the mods set NPC_WALK for the whole scene)
   const bool jumping = bs==BS_JUMP || npc.isJumpAnim() || npc.isFlyAnim() || npc.isCutsceneJump();
   const bool walk  = npc.walkStopChasm() && bool(npc.wlkMode & WalkBit::WM_Walk) && (state==Run) && !jumping;
 
   DynamicWorld::CollisionTest info;
+  const auto speed0 = fallSpeed;                  // before the bounce
+  const bool rising = grav && fallSpeed.y>0.f;
+  bool refused = false;
   if(!tryMove(dp,info)) {
+    refused      = true;
     info.preFall = false;
     if(!grav && state==Run)
       logHeroMove(npc,info.vob!=nullptr ? "blocked by vob" : info.landCol ? "blocked by level" : info.npc!=nullptr ? "blocked by npc" : "blocked",
@@ -233,7 +273,9 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
       setState(InAir);
       }
     else if(grav) {
-      onGravityFailed(info,dt);
+      if(!dead && (jumped || npc.isPlayer()) && passInAir(dp,info))
+        refused = false; else
+        onGravityFailed(info,dt);
       }
     else if(swim) {
       // Khorinis port hack
@@ -251,12 +293,12 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
       return false;
       }
     else if(state==Jump && !dead && dt>0) {
-      // a jump into a wall: the player falls along it, with the speed up of the moment and none forward. The move refused,
-      // he stood in the air until the end of the animation and then flew on with the speed of the whole jump
-      clearSpeed();
-      fallSpeed.y = std::max(dp.y,0.f)/float(dt);
-      setState(InAir);
-      return true;
+      // a wall in the middle of the clip: the body goes along it, or over a low edge. Else the clip ends here and the character falls,
+      // pushed off the wall a little (the original switches the physics on, the speed of the clip is gone)
+      if(!passInAir(dp,info)) {
+        leaveJumpClip(info.normal);
+        return true;
+        }
       }
     else {
       onMoveFailed(dp,info,dt);
@@ -314,16 +356,48 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     dY      = std::min((pos.y+chest)-water, stickThreshold);
     }
 
+  if(state==Run && bs==BS_FALL && !dead && !npc.isFallingDeep() && std::abs(dY)<=stickThreshold) {
+    // The character stepped off a curb or a stair in the middle of a blow. The blow plays in a layer of its own and its body state
+    // hides the one of the fall, so the landing (Npc::takeFallDamage) did not see a fall to end. After the blow the pose of the
+    // fall was left alone and stayed for ever, as an attacking character does nothing while it falls. Here it stands up.
+    // It does not move in that pose, so this comes before the return for those who stand still.
+    npc.setAnim(AnimationSolver::Idle);
+    }
+
+  // The sides of the body rest on something, a piece of furniture at a wall, and the floor under its middle is a few centimeters
+  // lower: every step down is refused, so the fall had no end. Lewko was knocked down between a chest and the wall in his house
+  // and hung there in the pose of the fall, he did not fight, walk or talk any more. Who does not sink stands.
+  bool hanging = false;
+  if(state==InAir || state==Falling) {
+    if((pos-hangPos).quadLength()>5.f*5.f) {
+      hangPos  = pos;
+      hangTime = 0;
+      } else {
+      hangTime += dt;
+      }
+    hanging = hangTime>500 && gValid && dY<stepHeight();
+    } else {
+    hangTime = 0;
+    }
+
+  // The side of the body meets a slope before the ground is under its middle. The end of a deep fall was a bounce there, nearly as fast as
+  // the fall: a smuggler who jumps off the cliff in CoM (QA401) flew 27 meters along the beach, got up unhurt, and the scene waited for ever.
+  if(grav && refused && !rising && gValid && dY<stepHeight() && npc.isFallingDeep())
+    hanging = true;
+
   if(dp==Tempest::Vec3() && pos.y==ground && state!=Jump && state!=Slide)
     return false;
 
   // jump animation (lift off). The transition that lands (T_JUMP_2_STAND) is not a lift off: on the ground after a jump it
   // started a second one, the player went up again with the root motion of the landing and hung in the air for a moment
   if(bs==BS_JUMP && (npc.isFlyAnim() || npc.isJumpStartAnim()) && state!=InAir && state!=Jump && state!=JumpUp) {
-    if(npc.isPlayer() && npc.world().version().game==1) {
-      jumpVelocitySamples.fill(Tempest::Vec3());
-      nextJumpSample = 0;
-      }
+    jumpVelocitySamples.fill(Tempest::Vec3());
+    nextJumpSample = 0;
+    jumpSampleMove = Tempest::Vec3();
+    jumpSampleTime = 0;
+    jumpStep       = 0.f;
+    jumpLift       = 0.f;
+    clearSpeed();
     setState(Jump);
     return true;
     }
@@ -331,29 +405,32 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   // jump animation
   if(state==Jump) {
     if(gValid && dY<0) {
-      npc.tryMove(Tempest::Vec3(0,-dY,0));
+      if(!dead && Tempest::Vec3::dotProduct(normal,Tempest::Vec3(dp.x,0,dp.z))<0.f && testSlide(pos,normal,info)) {
+        // a slope on which nobody can stand is a wall: the hero was lifted by it, four metres up a cliff with one jump
+        npc.setPosition(pos0);
+        leaveJumpClip(normal);
+        return true;
+        }
+      if(npc.isGothic1Hero() && jumpLift-dY>stepHeight()) {
+        // Uphill: in Gothic 1 the ground does not carry the hero during the clip. A slope that has risen over his feet by more than a step
+        // stops him like a wall, so the steeper the hill the shorter the jump. Here he was lifted in every frame and slid up the hill.
+        npc.setPosition(pos0);
+        } else {
+        npc.tryMove(Tempest::Vec3(0,-dY,0));
+        jumpLift -= dY;
+        }
       }
 
-    if(npc.isJumpAnim() && !endOfPlayerJump) {
-      if(npc.isPlayer() && npc.world().version().game==1 && !npc.isCutsceneJump()) {
-        // G1 passes the model's eight most recent velocity samples to physics.
-        // Averaging the whole clip loses the downward motion at its end.
-        if(dt>0) {
-          jumpVelocitySamples[nextJumpSample] = dp/float(dt);
-          nextJumpSample = (nextJumpSample+1)%jumpVelocitySamples.size();
-          fallSpeed = {};
-          for(const auto& velocity : jumpVelocitySamples)
-            fallSpeed += velocity;
-          fallSpeed /= float(jumpVelocitySamples.size());
-          fallCount = 0.f;
-          }
-        } else {
-        fallSpeed += dp;
-        fallCount += float(dt);
-        }
+    if(npc.isCutsceneJump() && npc.isJumpAnim()) {
+      fallSpeed += dp;
+      fallCount += float(dt);
+      }
+    else if(npc.isJumpStartAnim()) {
+      sampleJump(dp,dt);
       }
     else if(!dead) {
       setState(InAir);
+      jumped = true;
       }
     return true;
     }
@@ -430,15 +507,24 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     return true;
     }
 
+  // Thrown up by a blow, at a slope: the ground under the middle of the body is over the feet there, so he landed before he had left his
+  // place and could not be thrown away from it ever again (a stone of the third circle in Archolos). He flies on as he bounces off.
+  if(rising && refused && !hanging && fallSpeed.y>0.f && gValid && pos.y<=ground && npc.isFallingDeep())
+    return true;
+
   // above ground/void
-  if(!gValid || (pos.y>ground && dY >= stickThreshold && state!=InWater)) {
+  if(!hanging && (!gValid || (pos.y>ground && dY >= stickThreshold && state!=InWater))) {
     if(!gValid && swim) {
       // sea monster condition?
       }
 
     logHeroMove(npc,"void under the feet",pos,ground,gValid,dY,int(state));
     const bool lowHeight = (dY < falldownHeight()*0.75f);
-    if((walk || swim) && !(lowHeight && !npc.isPlayer())) {
+    // A character on the way of a script that has just run into somebody turns aside. On a narrow landing stage the next step is off the edge:
+    // Kessel went into the water beside the hero in Q405, swam under his way point and nobody could talk to him any more.
+    const bool sideFall = !npc.isPlayer() && !dead && state==Run && !checkLastBounce() && npc.moveHint()==Npc::GT_Way && dY>100.f &&
+                          npc.go2.wp!=nullptr && npc.go2.wp->position().y>pos0.y-100.f;
+    if(sideFall || ((walk || swim) && !(lowHeight && !npc.isPlayer()))) {
       npc.setPosition(pos0);
 
       info.normal  = dp;
@@ -501,7 +587,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   // no longer in air - ground code
   if(state==InAir || state==Falling) {
     // attach to ground
-    npc.takeFallDamage(fallSpeed);
+    npc.takeFallDamage(refused && !rising ? speed0 : fallSpeed);
     setState(Run);
     }
 
@@ -812,6 +898,15 @@ bool MoveAlgo::isClose(const Npc& npc, const WayPoint& p) {
 
 bool MoveAlgo::isClose(const Npc& npc, const WayPoint& p, float dist) {
   auto  dp  = p.groundPos - npc.position();
+  if(npc.isSwim() && dp.y<0.f) {
+    // the point lies on the bottom, a swimmer stays at the surface: above the point he is there (Ivy on the way to the Wolf's Den in CoM)
+    dp.y = 0.f;
+    }
+  if(dp.y<0.f && dp.y>-150.f && !npc.isInAir()) {
+    // the point lies inside an object and the character stands on top of it, right above the point: he is there. He ran on the spot
+    // for ever (Duster on the heap of gold in the treasury of Vardhal)
+    dp.y = 0.f;
+    }
   float len = dp.quadLength();
   return (len<dist*dist);
   }
@@ -936,6 +1031,8 @@ void MoveAlgo::setState(State f) {
     diveStart = npc.world().tickCount();
     }
 
+  if(f!=InAir && f!=Falling)
+    jumped = false;
   flags = f;
   }
 
@@ -1128,6 +1225,70 @@ void MoveAlgo::onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::Collisi
     }
   }
 
+/// The speed that the clip of a jump leaves for the flight after it: the original (zCModel, zCAIPlayer, the same in Gothic 1 and 2) takes
+/// the mean of the last eight samples, one a frame, and 0.8 of it, in all directions. The mean of the whole clip had its way up in it: at
+/// the end of the jump the hero did not go down yet, he flew on, too far. A sample is at least a frame of 60 fps long.
+void MoveAlgo::sampleJump(const Tempest::Vec3& dp, uint64_t dt) {
+  jumpSampleMove += dp;
+  jumpSampleTime += dt;
+  if(jumpSampleTime<16)
+    return;
+  jumpVelocitySamples[nextJumpSample] = jumpSampleMove/float(jumpSampleTime);
+  nextJumpSample = (nextJumpSample+1)%jumpVelocitySamples.size();
+  jumpSampleMove = Tempest::Vec3();
+  jumpSampleTime = 0;
+
+  fallSpeed = {};
+  for(const auto& velocity : jumpVelocitySamples)
+    fallSpeed += velocity;
+  fallSpeed *= 0.8f/float(jumpVelocitySamples.size());
+  fallCount  = 0.f;
+  }
+
+/// A wall has ended the clip of a jump: the character falls, pushed off the wall a little.
+void MoveAlgo::leaveJumpClip(const Tempest::Vec3& wall) {
+  clearSpeed();
+  const float len = std::sqrt(wall.x*wall.x+wall.z*wall.z);
+  if(len>0.5f)
+    fallSpeed = Tempest::Vec3(wall.x/len,0,wall.z/len)*0.15f;
+  setState(InAir);
+  jumped = true;
+  }
+
+/// The body in the air has met something at its side. A wall does not stop a jump and does not throw the character back: the body goes
+/// along it and keeps its speed. An edge that is not higher than a step is no wall: the body goes over it. False: there is no way.
+bool MoveAlgo::passInAir(const Tempest::Vec3& dp, const DynamicWorld::CollisionTest& info) {
+  // In Gothic 1 a wall ends the jump of the hero, and he does not get onto an edge that the clip has not reached.
+  if(npc.isGothic1Hero())
+    return false;
+
+  const float move = std::sqrt(dp.x*dp.x+dp.z*dp.z);
+  DynamicWorld::CollisionTest out;
+  if(move>0.001f && fallSpeed.y<=0.f) {
+    const auto  pos  = npc.position();
+    const auto  at   = pos + Tempest::Vec3(dp.x/move,0,dp.z/move)*35.f;
+    const auto  edge = npc.world().physic()->landRay(Tempest::Vec3(at.x,pos.y+stepHeight(),at.z),stepHeight());
+    const float up   = edge.v.y-pos.y;
+    // one step for the whole jump, and onto a floor: with a step in every frame he ran up a cliff in the air
+    if(edge.hasCol && edge.n.y>0.7f && up>0.f && jumpStep+up<stepHeight() && npc.tryMove(Tempest::Vec3(dp.x,up+1.f,dp.z),out)) {
+      jumpStep += up+1.f;
+      return true;
+      }
+    }
+
+  const float len = std::sqrt(info.normal.x*info.normal.x+info.normal.z*info.normal.z);
+  if(len<0.5f)
+    return false;
+  const Tempest::Vec3 wall = Tempest::Vec3(info.normal.x/len,0,info.normal.z/len);
+  const float         into = Tempest::Vec3::dotProduct(dp,wall);
+  if(into>=0.f)
+    return false;
+  const auto along = dp - wall*into;
+  if((along.x*along.x+along.z*along.z)>0.04f*move*move && npc.tryMove(along,out))
+    return true;
+  return dp.y<0.f && flags!=Jump && npc.tryMove(Tempest::Vec3(0,dp.y,0),out);
+  }
+
 void MoveAlgo::onGravityFailed(const DynamicWorld::CollisionTest& info, uint64_t dt) {
   auto        norm      = info.normal;
   const float normXZ    = std::sqrt(norm.x*norm.x+norm.z*norm.z);
@@ -1170,7 +1331,13 @@ float MoveAlgo::waterRay(const Tempest::Vec3& pos) const {
   }
 
 void MoveAlgo::rayMain(const Tempest::Vec3& pos) const {
-  if(std::fabs(cache.x-pos.x)>eps || std::fabs(cache.y-pos.y)>eps || std::fabs(cache.z-pos.z)>eps) {
+  // The ground moves too: who stood still on a platform kept the ground of the moment when he had come, the platform rose
+  // through him and left him behind (CoM: the stone lifted by the whirlwind in the temple of the third circle).
+  const auto&    physic = *npc.world().physic();
+  const uint64_t moves  = physic.objectMoves();
+  const bool     moved  = cache.moves!=moves && physic.groundMoved(pos,cache.moves);
+  cache.moves = moves;
+  if(moved || std::fabs(cache.x-pos.x)>eps || std::fabs(cache.y-pos.y)>eps || std::fabs(cache.z-pos.z)>eps) {
     float threshold = npc.physic.groundOffset() + 1.f;
     float dy        = threshold+100;  // 1 meter extra offset
     if(fallSpeed.y<0 || false)
@@ -1206,9 +1373,11 @@ Tempest::Vec3 MoveAlgo::groundNormal() const {
   }
 
 std::string_view MoveAlgo::portalName() {
+  updateRoom(); // the scripts move a character and ask at once
   return portal;
   }
 
 std::string_view MoveAlgo::formerPortalName() {
+  updateRoom();
   return formerPortal;
   }

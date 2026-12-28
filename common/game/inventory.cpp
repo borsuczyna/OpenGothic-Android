@@ -92,7 +92,11 @@ void Inventory::Iterator::skipHidden() {
     }
   if(type==T_Ransack) {
     // the worn armor, rings and the like stay on the body, but a weapon can be taken also when it is on the belt or on the back
-    while(at<it.size() && it[at]->isEquipped() && !isWeapon(*it[at])) {
+    // an item that is not an armor and has its flag stays too: the scripts of CoM 2.0 mark so what cannot be taken (B_FuckItemFlags)
+    auto isLocked = [](const Item& i) {
+      return (uint32_t(i.itemFlag())&uint32_t(ITM_CAT_ARMOR))!=0 && (uint32_t(i.mainFlag())&uint32_t(ITM_CAT_ARMOR))==0;
+      };
+    while(at<it.size() && ((it[at]->isEquipped() && !isWeapon(*it[at])) || isLocked(*it[at]))) {
       ++at;
       }
     }
@@ -963,6 +967,8 @@ bool Inventory::use(size_t cls, Npc &owner, uint8_t slotHint, bool force) {
   setCurrentItem(it->clsId());
   if(itData.on_state[0]!=0){
     auto& vm = owner.world().script();
+    if(owner.isPlayer())
+      vm.dmaItemUse(*it);
     vm.invokeItem(&owner,uint32_t(itData.on_state[0]),it);
     }
 

@@ -68,6 +68,7 @@ class Pose final {
     bool               stopWalkAnim();
     void               interrupt();
     void               stopAllAnim();
+    void               stopOverlayAnim(const AnimationSolver &solver);
 
     void               setObjectMatrix(const Tempest::Matrix4x4& obj, bool sync);
     bool               update(uint64_t tickCount, bool force);

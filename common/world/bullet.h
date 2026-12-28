@@ -41,6 +41,7 @@ class Bullet final : public DynamicWorld::BulletCallback {
     Npc*     origin() const;
 
     void     setTarget(const Npc* n);
+    void     setAim(const Npc* n) { aim=n; }
 
     Flg      flags()     const { return flg;  }
     ItemMaterial itemMaterial() const;
@@ -63,11 +64,15 @@ class Bullet final : public DynamicWorld::BulletCallback {
     void     onMove() override;
     void     onCollide(zenkit::MaterialGroup matId) override;
     bool     onCollide(Npc& other) override;
+    bool     isTarget(const Npc& other) const override { return aim==&other; }
+    bool     isAimedPast(const Npc& other) const override { return aim!=nullptr && aim!=&other; }
 
   private:
     DynamicWorld::BulletBody* obj=nullptr;
     World*                    wrld=nullptr;
     Npc*                      ow=nullptr;
+    const Npc*                tg=nullptr;
+    const Npc*                aim=nullptr; // whom the shot was aimed at, setTarget is only for the effect of a spell
 
     DamageCalculator::Damage  dmg        = {};
     float                     hitCh      = 1.f;

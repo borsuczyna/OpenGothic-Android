@@ -29,16 +29,17 @@ void TouchDamage::onIntersect(Npc& n) {
   enableTicks();
   }
 
-void TouchDamage::moveEvent() {
-  AbstractTrigger::moveEvent();
-  movedAt = world.tickCount();
+void TouchDamage::setVobVisual(bool /*show*/, bool collideDynamic) {
+  collide = collideDynamic;
   }
 
 void TouchDamage::tick(uint64_t dt) {
   AbstractTrigger::tick(dt);
 
-  // A zone carried by a mover (a falling rock) hurts only while it travels, not after it has landed
-  if(onMover && (movedAt==0 || world.tickCount()>movedAt+200))
+  // zCTouchDamage::Unarchive (0x6161d0) switches the dynamic collision on for every zone, from then on only the scripts change it, with
+  // CHANGEVOBCOLLISION: CoM switches the rock of SQ117 off after it has landed, and the spikes in the pit of Q304 on after they have
+  // come up. The zone does not have to move to hurt
+  if(!collide)
     return;
 
   if(world.tickCount()<=repeatTimeout)

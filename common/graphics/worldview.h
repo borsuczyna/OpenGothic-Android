@@ -82,6 +82,7 @@ class WorldView {
     const SceneGlobals& sceneGlobals() const { return sGlobal; }
     const Sky&          sky() const { return gSky; }
     void                setOvercast(float v) { gSky.setOvercast(v); }
+    void                setLightning(float v) { gSky.setLightning(v); }
     void                setWetness(float wet, float rain, int mode) { gSky.setWetness(wet,rain,mode); }
     void                setCover(std::shared_ptr<const RainCover> c) { gSky.setCover(std::move(c)); }
     const Landscape&    landscape() const { return land; }

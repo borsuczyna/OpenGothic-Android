@@ -156,6 +156,20 @@ void Pose::load(Serialize &fin, const AnimationSolver& solver) {
   removeIf(layers,[](const Layer& l){
     return l.seq==nullptr;
     });
+  // the saves made before the fix of processLayers have the same animation many times, also next to the one that the character
+  // plays now in the same layer (he walks, with the copies of S_REPAIR_S1): one stays, and the copies are not the one
+  auto copies = [&layers](const Animation::Sequence* seq) {
+    return std::count_if(layers.begin(),layers.end(),[seq](const Layer& l){ return l.seq==seq; });
+    };
+  std::vector<Layer> single;
+  for(auto& i:layers) {
+    auto at = std::find_if(single.begin(),single.end(),[&i](const Layer& l){ return l.seq->layer==i.seq->layer; });
+    if(at==single.end())
+      single.push_back(i);
+    else if(copies(i.seq)<copies(at->seq))
+      *at = i;
+    }
+  layers = std::move(single);
   fin.read(name);
   const Animation::Sequence* rotationLd = nullptr;
   for(auto& i:layers) {
@@ -429,6 +443,30 @@ void Pose::stopAllAnim() {
   lay.clear();
   }
 
+// An overlay was taken off. Its loop goes on until another animation of the same layer comes, and that is the usual way: S_RUN of the
+// model replaces S_RUN of the overlay. When the overlay has the loop in another layer (HUMANS_MARVIN_SNEAK of CoM: S_RUN in the layer 25,
+// the model: 1), nothing ever comes to that layer: the character walked, fought and cast in the pose of the overlay to the end of the game.
+void Pose::stopOverlayAnim(const AnimationSolver& solver) {
+  size_t ret = 0;
+  for(size_t i=0; i<lay.size(); ++i) {
+    const auto* sq = lay[i].seq;
+    bool        rm = false;
+    if(sq->animCls==Animation::Loop && !(itemUseSt!=0 && lay[i].bs==BS_ITEMINTERACT)) {
+      const auto* now = solver.solveFrm(sq->name);
+      rm = (now!=nullptr && now->owner!=sq->owner && now->layer!=sq->layer);
+      }
+    if(rm) {
+      onRemoveLayer(lay[i]);
+      needToUpdate = true;
+      continue;
+      }
+    if(ret!=i)
+      lay[ret] = lay[i];
+    ret++;
+    }
+  lay.resize(ret);
+  }
+
 void Pose::processLayers(AnimationSolver& solver, uint64_t tickCount) {
   tickCount = modelTime(tickCount);
   if(hasTransitions==0)
@@ -444,10 +482,17 @@ void Pose::processLayers(AnimationSolver& solver, uint64_t tickCount) {
         needToUpdate = true;
         onRemoveLayer(l);
 
-        if(next!=nullptr) {
+        // The next animation can be of another layer, where one plays already (a random gesture over S_REPAIR_S1 leads to
+        // S_REPAIR_S1): that one goes on, the finished one only ends, a layer has one animation. Every gesture left one more
+        // copy: a crane worker of CoM had 111 of them, each computed in every frame, and he walked with them later
+        bool plays = false;
+        for(size_t r=0; r<lay.size() && next!=nullptr && next->layer!=l.seq->layer && !plays; ++r)
+          plays = (r<ret || r>i) && lay[r].seq->layer==next->layer;
+
+        if(next!=nullptr && !plays) {
           if(l.seq==rotation)
             rotation = next;
-          doSort  = l.seq->layer!=next->layer;
+          doSort |= l.seq->layer!=next->layer;
           auto bs = (l.bs & BS_MAX);
           // WA for:
           // 1. for swampshark, "T_STUMBLEB" has next animationn: "S_FISTRUN"
@@ -457,6 +502,8 @@ void Pose::processLayers(AnimationSolver& solver, uint64_t tickCount) {
           l.seq   = next;
           l.sAnim = tickCount;
           onAddLayer(l);
+          if(ret!=i)
+            lay[ret] = lay[i];
           ret++;
           }
         continue;
@@ -659,8 +706,12 @@ const Animation::Sequence* Pose::solveNext(const AnimationSolver &solver, const 
       ret = solver.solveFrm(T_ID_Sa_2_Sb);
       }
 
-    if(ret==nullptr && itemUseDestSt>=0)
-      return sq;
+    if(ret==nullptr && itemUseDestSt>=0) {
+      // the item has no such state (ZS_READ of CoM asks for the state 1 of a map that has only S0): the character stays in the state
+      // that he has reached, with its own animation, not with the last frame of the way to it
+      auto stay = solver.solveNext(*sq);
+      return stay!=nullptr ? stay : sq;
+      }
     itemUseSt = nextState;
     return ret;
     }

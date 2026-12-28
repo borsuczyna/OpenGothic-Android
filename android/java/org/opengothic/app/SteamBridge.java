@@ -45,18 +45,44 @@ final class SteamBridge {
         return new Intent().setClassName(c, "org.opengothic.app.SteamLoginActivity");
     }
 
-    static Intent downloadIntent(Context c, int appId, String folder, String title, String language, boolean classic) {
+    /**
+     * folder: where the files go; base: the folder name of the game (the version becomes the one that is played); depots: the packages,
+     * empty for the choice of the library; addon: only the files of addons, for a game that is installed.
+     */
+    static Intent downloadIntent(Context c, int appId, String base, String folder, String title, String language, boolean classic,
+                                 String branch, int[] depots, int[] dlc, boolean addon) {
         return new Intent().setClassName(c, "org.opengothic.app.SteamDownloadService")
                 .putExtra("app", appId)
                 .putExtra("folder", folder)
                 .putExtra("title", title)
                 .putExtra("language", language)
-                .putExtra("classic", classic);
+                .putExtra("classic", classic)
+                .putExtra("base", base)
+                .putExtra("branch", branch)
+                .putExtra("depots", depots)
+                .putExtra("dlc", dlc)
+                .putExtra("addon", addon);
     }
 
     static Intent stopIntent(Context c) {
         return new Intent().setClassName(c, "org.opengothic.app.SteamDownloadService")
                 .setAction("org.opengothic.app.STEAM_STOP");
+    }
+
+    /** The versions, the languages and the addons of a game. Blocks: not for the main thread. */
+    static SteamApp app(SteamStore.Session session, int appId) throws Denied {
+        try {
+            Class<?> k = Class.forName("org.opengothic.app.SteamOwnership");
+            Method m = k.getDeclaredMethod("app", String.class, String.class, int.class);
+            return (SteamApp) m.invoke(null, session.account, session.refreshToken, appId);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Denied)
+                throw (Denied) cause;
+            throw new Denied(String.valueOf(cause), false);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            throw new Denied("Steam is not in this build.", false);
+        }
     }
 
     /** Which of the apps the account owns. Blocks: not for the main thread. */

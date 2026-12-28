@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #ifdef OPENGOTHIC_RECORDED_MUSIC
 #define OV_EXCLUDE_STATIC_CALLBACKS
 #include <minivorbis/minivorbis.h>
@@ -24,7 +25,7 @@ static constexpr uint16_t SAMPLE_RATE = 44100;
 struct GameMusic::RecordedMusic : Tempest::SoundProducer {
 #ifdef OPENGOTHIC_RECORDED_MUSIC
   struct Source {
-    std::vector<uint8_t> bytes;
+    std::shared_ptr<std::vector<uint8_t>> data = std::make_shared<std::vector<uint8_t>>();
     size_t offset = 0;
     OggVorbis_File file = {};
     bool opened = false;
@@ -40,23 +41,37 @@ struct GameMusic::RecordedMusic : Tempest::SoundProducer {
       if(input==nullptr)
         throw std::runtime_error("Cannot read OGG music: "+path);
       input->seek(0,zenkit::Whence::END);
+      auto& bytes = *data;
       bytes.resize(input->tell());
       input->seek(0,zenkit::Whence::BEG);
       if(input->read(bytes.data(),bytes.size())!=bytes.size())
         throw std::runtime_error("Incomplete OGG music: "+path);
+      open(path);
+      uint32_t fingerprint = 2166136261u;
+      for(const auto byte:bytes)
+        fingerprint = (fingerprint^byte)*16777619u;
+      Log::i("CoM music data: ",path," bytes=",bytes.size()," fnv1a32=",fingerprint,
+             " rate=",rate," channels=",channels);
+      }
+    /// the second copy of the same track: the loop plays its start over the end of the first one
+    Source(const Source& other, const std::string& path) : data(other.data) {
+      open(path);
+      }
+
+    void open(const std::string& path) {
       ov_callbacks cb = {};
       cb.read_func = [](void* dst, size_t size, size_t n, void* p) -> size_t {
         auto& s = *static_cast<Source*>(p);
         if(size==0) return 0;
-        const size_t count = std::min(n,(s.bytes.size()-s.offset)/size);
-        std::memcpy(dst,s.bytes.data()+s.offset,count*size);
+        const size_t count = std::min(n,(s.data->size()-s.offset)/size);
+        std::memcpy(dst,s.data->data()+s.offset,count*size);
         s.offset += count*size;
         return count;
         };
       cb.seek_func = [](void* p, ogg_int64_t offset, int mode) -> int {
         auto& s = *static_cast<Source*>(p);
-        const int64_t base = mode==SEEK_SET ? 0 : mode==SEEK_CUR ? int64_t(s.offset) : mode==SEEK_END ? int64_t(s.bytes.size()) : -1;
-        if(base<0 || offset < -base || offset>int64_t(s.bytes.size())-base) return -1;
+        const int64_t base = mode==SEEK_SET ? 0 : mode==SEEK_CUR ? int64_t(s.offset) : mode==SEEK_END ? int64_t(s.data->size()) : -1;
+        if(base<0 || offset < -base || offset>int64_t(s.data->size())-base) return -1;
         s.offset = size_t(base+offset);
         return 0;
         };
@@ -77,64 +92,121 @@ struct GameMusic::RecordedMusic : Tempest::SoundProducer {
         opened = false;
         throw std::runtime_error("Unsupported OGG music format: "+path);
         }
-      uint32_t fingerprint = 2166136261u;
-      for(const auto byte:bytes)
-        fingerprint = (fingerprint^byte)*16777619u;
-      Log::i("CoM music data: ",path," bytes=",bytes.size()," fnv1a32=",fingerprint,
-             " rate=",rate," channels=",channels);
       }
     };
-  std::unique_ptr<Source> source;
-  double loopStart = 0;
-  float gain = 0.f, target = 1.f;
-  uint64_t ramp = 0;
+  /// One copy of the track with its volume
+  struct Voice {
+    std::unique_ptr<Source> source;
+    float    gain   = 0.f, target = 1.f;
+    uint64_t ramp   = 0;       // frames of the volume change that are left
+    bool     active = false;
+
+    void fade(float to, int ms) {
+      target = to;
+      ramp   = uint64_t(std::max(ms,0))*uint64_t(source->rate)/1000;
+      if(ramp==0)
+        gain = to;
+      }
+    };
+  Voice    voice[2];
+  int      current     = 0;
+  int64_t  loopFrame   = -1;    // the next copy starts here (-1: a simple loop)
+  double   loopStart   = 0;     // seconds
+  int      loopFadeOut = 0, loopFadeIn = 0;
+  bool     outgoing    = false; // another track plays already
   std::atomic<int32_t> fadeOut{-1};
 
-  RecordedMusic(std::unique_ptr<Source> input, int loopMs, int fadeMs)
-    : SoundProducer(uint16_t(input->rate),2), source(std::move(input)) {
-    const double duration = ov_time_total(&source->file,-1);
-    loopStart = double(loopMs)/1000.0;
-    if(loopStart<0 || loopStart>=duration)
-      loopStart = 0;
-    ramp = uint64_t(std::max(fadeMs,0))*uint64_t(source->rate)/1000;
-    if(ramp==0) gain = 1.f;
+  RecordedMusic(std::unique_ptr<Source> input, const std::string& path, const MusicDefinitions::RecordedTrack& track, int startMs)
+    : SoundProducer(uint16_t(input->rate),2) {
+    auto&         v     = voice[0];
+    const int64_t total = ov_pcm_total(&input->file,-1);
+    const int64_t shift = int64_t(track.loopOffset)*input->rate/1000;
+    v.source = std::move(input);
+    v.active = true;
+    v.fade(1.f,track.fadeIn);
+    if(shift>0 && shift<total) {
+      voice[1].source = std::make_unique<Source>(*v.source,path);
+      loopFrame       = total-shift;
+      loopStart       = double(track.loopStart)/1000.0;
+      loopFadeOut     = track.loopFadeOut;
+      loopFadeIn      = track.loopFadeIn;
+      if(loopStart*double(v.source->rate)>=double(loopFrame))
+        loopStart = 0;
+      }
+    if(startMs>0 && double(startMs)/1000.0<ov_time_total(&v.source->file,-1))
+      ov_time_seek(&v.source->file,double(startMs)/1000.0);
     }
 
-  void renderSound(int16_t* out, size_t frames) override {
-    if(const int ms = fadeOut.exchange(-1); ms>=0) {
-      target = 0.f;
-      ramp = std::max(uint64_t(1),uint64_t(ms)*uint64_t(source->rate)/1000);
-      }
-    size_t done = 0;
-    bool sought = false;
-    while(done<frames) {
+  /// adds the copy to the mix
+  void mix(Voice& v, float* out, size_t frames, bool loop) {
+    size_t done   = 0;
+    bool   sought = false;
+    while(done<frames && v.active) {
       int16_t buffer[2048];
       const size_t wanted = std::min(frames-done,size_t(1024));
       int section = 0;
-      const long bytes = ov_read(&source->file,reinterpret_cast<char*>(buffer),int(wanted*size_t(source->channels)*2),0,2,1,&section);
-      if(bytes<=0) {
-        if(bytes<0 || sought || ov_time_seek(&source->file,loopStart)!=0) {
-          std::fill(out+done*2,out+frames*2,int16_t(0));
+      const long bytes = ov_read(&v.source->file,reinterpret_cast<char*>(buffer),int(wanted*size_t(v.source->channels)*2),0,2,1,&section);
+      const size_t count = bytes>0 ? size_t(bytes)/(size_t(v.source->channels)*2) : 0;
+      if(count==0) {
+        if(!loop || bytes<0 || sought || ov_pcm_seek(&v.source->file,0)!=0) {
+          v.active = false;
           return;
           }
         sought = true;
         continue;
         }
       sought = false;
-      const size_t count = size_t(bytes)/(size_t(source->channels)*2);
-      if(count==0) {
-        std::fill(out+done*2,out+frames*2,int16_t(0));
-        return;
-        }
       for(size_t i=0; i<count; ++i) {
-        if(ramp>0) {
-          gain += (target-gain)/float(ramp);
-          --ramp;
+        if(v.ramp>0) {
+          v.gain += (v.target-v.gain)/float(v.ramp);
+          --v.ramp;
           }
-        const size_t at = i*size_t(source->channels);
-        out[(done+i)*2]   = int16_t(float(buffer[at])*gain);
-        out[(done+i)*2+1] = int16_t(float(buffer[at+(source->channels==2 ? 1 : 0)])*gain);
+        const size_t at = i*size_t(v.source->channels);
+        out[(done+i)*2]   += float(buffer[at])*v.gain;
+        out[(done+i)*2+1] += float(buffer[at+(v.source->channels==2 ? 1 : 0)])*v.gain;
         }
+      if(v.ramp==0 && v.target==0.f)
+        v.active = false;
+      done += count;
+      }
+    }
+
+  void renderSound(int16_t* out, size_t frames) override {
+    if(const int ms = fadeOut.exchange(-1); ms>=0) {
+      outgoing = true;
+      for(auto& v:voice)
+        if(v.source!=nullptr)
+          v.fade(0.f,ms);
+      }
+    float  sum[2048];
+    size_t done = 0;
+    while(done<frames) {
+      size_t count = std::min(frames-done,size_t(1024));
+      auto&  cur   = voice[current];
+      if(loopFrame>=0 && !outgoing && cur.active) {
+        const int64_t at = ov_pcm_tell(&cur.source->file);
+        if(at>=loopFrame) {
+          auto& next = voice[1-current];
+          if(ov_time_seek(&next.source->file,loopStart)==0) {
+            next.gain   = 0.f;
+            next.active = true;
+            next.fade(1.f,loopFadeIn);
+            if(loopFadeOut>0)
+              cur.fade(0.f,loopFadeOut);
+            current = 1-current;
+            } else {
+            loopFrame = -1;
+            }
+          } else {
+          count = size_t(std::min<int64_t>(int64_t(count),loopFrame-at));
+          }
+        }
+      std::fill(sum,sum+count*2,0.f);
+      for(auto& v:voice)
+        if(v.active)
+          mix(v,sum,count,loopFrame<0);
+      for(size_t i=0; i<count*2; ++i)
+        out[done*2+i] = int16_t(std::clamp(sum[i],-32768.f,32767.f));
       done += count;
       }
     }
@@ -568,7 +640,11 @@ void GameMusic::playCurrent() {
       return;
     try {
       auto input = std::make_unique<RecordedMusic::Source>(theme.file);
-      auto producer = std::make_unique<RecordedMusic>(std::move(input),track->loopStart,track->fadeIn);
+      // a track of a tavern or of a fight goes on from one of the places that its author has chosen
+      int start = 0;
+      if(recordedStartNext && !track->startingPositions.empty())
+        start = track->startingPositions[size_t(std::rand())%track->startingPositions.size()];
+      auto producer = std::make_unique<RecordedMusic>(std::move(input),theme.file,*track,start);
       auto* implementation = producer.get();
       auto next = device.load(std::move(producer));
       outgoingSound = SoundEffect();
@@ -580,6 +656,7 @@ void GameMusic::playCurrent() {
       recordedImpl = implementation;
       recordedFile = theme.file;
       recordedFadeOut = track->fadeOut;
+      recordedStartNext = track->startNext==1;
       recordedSound.setVolume(Gothic::settingsGetF("SOUND","musicVolume"));
       impl->setEnabled(false);
       sound.pause();

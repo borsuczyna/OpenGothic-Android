@@ -64,6 +64,9 @@ Vob::~Vob() {
 void Vob::setVobVisual(bool, bool) {
   }
 
+void Vob::startMorphAnim(std::string_view) {
+  }
+
 void Vob::filterVisual() {
   }
 

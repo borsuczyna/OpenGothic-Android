@@ -33,12 +33,16 @@ class DialogMenu : public Tempest::Widget {
     /// a character that speaks in the dialog besides the two of it (a trialog of the mods)
     void addGuest(Npc& guest);
     bool isNpcInDialog(const Npc* npc) const;
+    /// a line that a character speaks to the hero in a scene, without a dialog: only the window with the subtitle
+    void sceneLine(Npc& npc, std::string_view msg);
 
     bool isActive() const;
     bool hasContent() const;
 #ifdef OPENGOTHIC_TOUCH_UI
     /// Answers are chosen with a tap, a tap during the phrase skips it
     void mobileTap(float x, float y);
+    /// the cards with the answers are on the screen
+    bool answersShown() const { return isActive() && !prompt.active && isChoiceMenuActive(); }
     void mobileTouch(float x, float y, int phase);
 #endif
 
@@ -150,6 +154,7 @@ class DialogMenu : public Tempest::Widget {
     bool hasPrintMsg() const;
     bool haveToShowSubtitles(bool isPl) const;
 
+    void paintSubtitle(Tempest::Painter& p, const Entry& line, bool isPl);
     void drawTextMultiline(Tempest::Painter& p, int x, int y, int w, int h, std::string_view txt, bool isPl);
     Tempest::Size processTextMultiline(Tempest::Painter* p, int x, int y, int w, int h, std::string_view txt, bool isPl);
 
@@ -181,6 +186,9 @@ class DialogMenu : public Tempest::Widget {
     State                               state=State::Idle;
     Entry                               current;
     Tempest::SoundEffect                currentSnd;
+    Entry                               scene;             // the line of a scene without a dialog, and who speaks it
+    std::string                         sceneName;
+    bool                                sceneIsPl=false;
     bool                                ttsLine = false;   // the line is read by the synthesizer of the phone (a mod, dialog:line)
     uint64_t                            ttsHold = 0;       // how long it has been read (ms)
     bool                                curentIsPl=false;

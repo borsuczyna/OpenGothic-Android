@@ -82,6 +82,7 @@ class MoveAlgo final {
     zenkit::MaterialGroup groundMaterial() const;
     auto    groundNormal() const -> Tempest::Vec3;
 
+    void    updateRoom();
     auto    portalName() -> std::string_view;
     auto    formerPortalName() -> std::string_view;
     int32_t diveTime() const;
@@ -120,6 +121,9 @@ class MoveAlgo final {
     auto    go2WpMoveSpeed  (Tempest::Vec3 dp, const Tempest::Vec3& to) -> Tempest::Vec3;
 
     void    onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::CollisionTest& info, uint64_t dt);
+    void    sampleJump     (const Tempest::Vec3& dp, uint64_t dt);
+    void    leaveJumpClip  (const Tempest::Vec3& wall);
+    bool    passInAir      (const Tempest::Vec3& dp, const DynamicWorld::CollisionTest& info);
     void    onGravityFailed(const DynamicWorld::CollisionTest& info, uint64_t dt);
 
     float   stepHeight()  const;
@@ -134,7 +138,8 @@ class MoveAlgo final {
     auto    normalRay(const Tempest::Vec3& pos) const -> Tempest::Vec3;
 
     struct CacheLand : DynamicWorld::RayLandResult {
-      float x=0, y=0, z=std::numeric_limits<float>::infinity();
+      float    x=0, y=0, z=std::numeric_limits<float>::infinity();
+      uint64_t moves=0; // DynamicWorld::objectMoves() of the moment
       };
     struct CacheWater : DynamicWorld::RayWaterResult {
       float x=0, y=0, z=std::numeric_limits<float>::infinity();
@@ -146,12 +151,21 @@ class MoveAlgo final {
 
     std::string_view    portal;
     std::string_view    formerPortal;
+    Tempest::Vec3       roomPos     = Tempest::Vec3(0,std::numeric_limits<float>::infinity(),0); // the place where the room was found
+    bool                roomEntered = false;
     State               flags = Run;
 
     float               mulSpeed  =1.f;
     Tempest::Vec3       fallSpeed ={};
+    Tempest::Vec3       hangPos   ={};
+    uint64_t            hangTime  =0;
     float               fallCount=0.f;
     std::array<Tempest::Vec3,8> jumpVelocitySamples = {};
+    Tempest::Vec3       jumpSampleMove;
+    uint64_t            jumpSampleTime = 0;
+    bool                jumped         = false;
+    float               jumpStep       = 0.f;
+    float               jumpLift       = 0.f;
     size_t              nextJumpSample = 0;
 
     uint64_t            climbStart=0;

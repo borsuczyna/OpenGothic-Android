@@ -12,6 +12,7 @@
 #include "world/aiqueue.h"
 #include "logbudget.h"
 #include "world/objects/item.h"
+#include "world/objects/interactive.h"
 #include "world/objects/npc.h"
 #include "world/world.h"
 #include "world/worldsound.h"
@@ -27,6 +28,7 @@ using namespace Compatibility;
 static constexpr uint32_t OCGAME__TRIGGERCHANGELEVEL = 7109360;
 static constexpr uint32_t ZCVOB__SETPOSITIONWORLD    = 6404976;
 static constexpr uint32_t OCNPC__GETMODEL            = 7571232;
+static constexpr uint32_t OCMOB__GETMODEL            = 0x71BEE0;
 static constexpr uint32_t ZCMODEL__STARTANIMATION    = 5746544;
 static constexpr uint32_t ZCMODEL__ISANIMATIONACTIVE  = 5727888;
 static constexpr uint32_t OCINFOMANAGER__GETINFORMATION = 7350544;
@@ -57,6 +59,16 @@ void DirectMemory::syncHandleObject(uint8_t* raw, zenkit::DaedalusInstance& inst
   const Tempest::Vec3 pos = npc!=nullptr ? npc->position() : item->position();
   float m[16] = {};
   std::memcpy(m,raw+TRAFO,sizeof(m));
+
+  // the attributes of a character: the scripts of CoM 2.0 lower them for a moment through _@(npc.attribute), and give them back
+  if(npc!=nullptr) {
+    auto& attr = npc->handle().attribute;
+    if(auto* asym = vm.find_symbol_by_name("OCNPC.ATTRIBUTE"); asym!=nullptr && asym->offset_as_member()+sizeof(attr)<=InstanceHandles::SlotSize) {
+      if(write)
+        std::memcpy(attr,raw+asym->offset_as_member(),sizeof(attr)); else
+        std::memcpy(raw+asym->offset_as_member(),attr,sizeof(attr));
+      }
+    }
 
   if(write) {
     // a script has moved it
@@ -118,6 +130,11 @@ void DirectMemory::observeHandleAccess(ptr32_t region, ptr32_t address, uint32_t
   if(!isNpc && !isItem)
     return;
   auto inside = [&](size_t begin, size_t length) { return off>=begin && off+size<=begin+length; };
+  if(isNpc) {
+    auto* asym = vm.find_symbol_by_name("OCNPC.ATTRIBUTE");
+    if(asym!=nullptr && inside(asym->offset_as_member(),sizeof(zenkit::INpc::attribute)))
+      return;
+    }
   if(write) {
     // only the position in the matrix of the vob is taken back (a teleport by the scripts)
     if(inside(TRAFO+3*4,4) || inside(TRAFO+7*4,4) || inside(TRAFO+11*4,4))
@@ -411,6 +428,11 @@ void DirectMemory::setupEngineCalls() {
     return int32_t(self);
     });
 
+  // the same for a mob: its model is the mob. The board of noughts and crosses, the dice, the cups, the wheels of CoM
+  cpu.register_thiscall(OCMOB__GETMODEL,[this](ptr32_t self) -> int32_t {
+    return mobAt(self)!=nullptr ? int32_t(self) : 0;
+    });
+
   // oCNpc::SetWalkStopChasm(int). The installed Gothic2.exe confirms this
   // sets bit 2 at GetHumanAI()+0xb8; it does not disable world collision.
   // CoM uses FALSE in Q204 and every frame for Q304's trap bodyguards.
@@ -449,6 +471,11 @@ void DirectMemory::setupEngineCalls() {
     });
 
   cpu.register_thiscall(ZCMODEL__STARTANIMATION,[this](ptr32_t self, std::string name, int) -> int32_t {
+    if(auto* mob = mobAt(self)) {
+      for(char& c:name)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+      return mob->startModelAnim(name) ? 1 : 0;
+      }
     auto* npc = npcOf(handles.instanceAt(self));
     if(npc==nullptr)
       return 0;

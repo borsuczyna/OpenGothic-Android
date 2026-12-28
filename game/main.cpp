@@ -21,6 +21,9 @@
 #endif
 
 #include <chrono>
+#include <cstring>
+#include <unordered_map>
+#include <string>
 #include <filesystem>
 #include <system_error>
 
@@ -149,9 +152,23 @@ int main(int argc,const char** argv) {
   zenkit::Logger::set(zenkit::LogLevel::INFO, [] (zenkit::LogLevel lvl, const char* cat, const char* message) {
     (void)cat;
     switch (lvl) {
-      case zenkit::LogLevel::ERROR:
+      case zenkit::LogLevel::ERROR: {
+        // A script asks for a character that is not in the world yet, in every frame (the last quest of CoM: a million lines
+        // in a quarter of an hour, and on Android each one goes to the disk at once). The same line is written so many times.
+        static constexpr int MaxSame = 200;
+        static std::unordered_map<std::string,int> same;
+        if(std::strstr(message,"without an instance set")!=nullptr) {
+          const int n = ++same[message];
+          if(n>MaxSame)
+            break;
+          if(n==MaxSame) {
+            Tempest::Log::e("[zenkit] ", message, " - the last time in the log");
+            break;
+            }
+          }
         Tempest::Log::e("[zenkit] ", message);
         break;
+        }
       case zenkit::LogLevel::WARNING:
         Tempest::Log::e("[zenkit] ", message);
         break;

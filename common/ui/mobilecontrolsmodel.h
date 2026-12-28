@@ -93,6 +93,7 @@ enum Setting : int {
   SettingOpacity,
   SettingDialogSize,
   SettingBarrier,
+  SettingPadHide,      // the touch controls when a gamepad is used, see PadHide
   SettingCount
   };
 
@@ -178,12 +179,35 @@ struct Button {
   };
 
 struct Event {
-  enum Kind { Down, Up, Look, Text, Tap, Scroll, Special, MenuTouch, Opacity };
+  enum Kind { Down, Up, Look, Text, Tap, Scroll, Special, MenuTouch, Opacity, Zoom };
 
   Kind     kind = Down;
   Key      key  = Key::Enter;
   float    x = 0, y = 0;
   uint32_t code = 0;
+  };
+
+/// When the touch controls go away for a gamepad (the setting "Touch buttons with a gamepad"). The model only decides, see Controls::desk
+class PadHide {
+  public:
+    enum Policy : int { Show = 0, Auto = 1, Always = 2 };   // Auto: a touch of the screen brings them back
+
+    /// Every frame. `connected`: the system has a gamepad; `used`: a button or a stick has been moved since the last call
+    void  update(Policy policy, bool connected, bool used, uint64_t now);
+    /// the screen has been touched; true when the touch controls may come back
+    bool  touched(uint64_t now);
+    /// the touch controls are hidden because of the gamepad
+    bool  isHidden() const { return hidden; }
+    /// ... and a touch does not play
+    bool  isLocked() const { return hidden && policy==Always; }
+
+  private:
+    static constexpr uint64_t TouchHold = 10000;   // ms: a player may walk with a gamepad and turn the camera with a finger
+    Policy   policy    = Show;
+    bool     connected = false;
+    bool     system    = false;   // the system knows gamepads: only then it can say that one has gone
+    bool     hidden    = false;
+    uint64_t touchAt   = 0;     // 0: none yet
   };
 
 class Controls {
@@ -194,6 +218,8 @@ class Controls {
     void  inventoryLists(bool two);
     /// Dialog answers are tapped. The cross with OK is an alternative that is hidden by default.
     void  dialogPad(bool visible);
+    /// The answers are on the screen: the arrow back does nothing then and it stood in the place of the cards
+    void  dialogAnswers(bool shown);
     /// Scale of the interface, the inventory follows it
     void  gui(float scale);
     /// What the HUD has: the button of the speed is shown only when a mod asks for it, the step buttons (the side steps and the arrows forward and back)
@@ -221,6 +247,20 @@ class Controls {
     void  resetPointers();
     void  tick(uint64_t now);
     void  physical(Key key, bool down);
+
+    /// The player has a keyboard or a mouse (a phone on a monitor, Samsung DeX): the buttons of the game, the stick and the
+    /// keyboard of the screen are not drawn and not there. The hotbar stays (its numbers are the keys), and so do the
+    /// buttons of the menus and of the inventory, a mouse clicks them. Keys and fingers that are held stay held.
+    void  desk(bool on, bool withHotbar=true);
+    bool  isDesk() const { return deskMode; }
+    /// The hero is played: a mouse turns the camera and its buttons are keys. Else it is a pointer that clicks
+    bool  playing() const { return current==Mode::Game && !settingsOpen && !editing && !dead; }
+    /// A move of a mouse in its counts, and the notches of its wheel (positive: away from the player)
+    void  mouseLook(float dx, float dy);
+    void  mouseWheel(int notches);
+    /// A character of a real keyboard, for a field of text
+    void  text(uint32_t character);
+    void  tapKey(Key key) { pulse(key); }
 
     /// A gamepad (see Gamepad): its keys are counted apart from the keyboard and the fingers, so they do not release each other
     void  padKey(Key key, bool down);
@@ -319,6 +359,7 @@ class Controls {
     void  joystick(float x, float y, float ox, float oy);
     void  cancelFinger(Finger& f);
     bool  hasOwner(bool Finger::* role) const;
+    bool  keyboardShown() const { return keyboard && !deskMode; }
     void  activate(Button button);
 
     float    width  = 1000, height = 500;
@@ -334,12 +375,15 @@ class Controls {
 
     Mode     current  = Mode::Loading;
     bool     keyboard = false;
+    bool     deskMode = false;   // a real keyboard or a mouse is used, see desk()
+    bool     deskHotbar = true;  // the hotbar stays then: its numbers are the keys, a gamepad has none
     bool     shift    = false;   // the next letter of the keyboard is a capital one
     bool     settingsOpen = false;
     int      lang         = 0;
     bool     modsOpen     = false;   // the menu of the mods covers the screen
     bool     twoLists = false; // the inventory shows the other list too
     bool     padVisible = false;
+    bool     answersShown = false;
     bool     featureSpeed  = false;   // a mod has asked for the fast forward
     bool     featureStrafe = true;    // the step buttons: the side steps and the arrows forward and back
     bool     dead          = false;   // the player is dead

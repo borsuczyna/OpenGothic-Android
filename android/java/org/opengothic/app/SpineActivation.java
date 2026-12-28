@@ -34,6 +34,20 @@ final class SpineActivation {
         return journal(spineRoot).isFile();
     }
 
+    /** Has {@link #activate} put a file of this name in the folder of the game, and it is still there. */
+    static boolean placed(File spineRoot, String name) {
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(journal(spineRoot)), StandardCharsets.UTF_8))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                String[] f = line.split("\t");
+                if (f[0].equals("M") && f.length == 3 && new File(f[2]).getName().equalsIgnoreCase(name))
+                    return true;
+            }
+        } catch (IOException ignored) {
+            // no mod is active
+        }
+        return false;
+    }
+
     /**
      * Moves the files of the mod to the game folder. After a failure the game folder is as it was.
      * @return the name of the ini in System, which the engine starts with.

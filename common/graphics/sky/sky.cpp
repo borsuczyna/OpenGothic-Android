@@ -94,7 +94,7 @@ Sky::Sky(std::string_view wname) {
   }
 
 void Sky::loadBarrier() {
-  const auto* asset = Resources::vdfsIndex().find("MAGICFRONTIER_OUT.MSH");
+  const auto* asset = Resources::findFile("MAGICFRONTIER_OUT.MSH");
   if(asset==nullptr)
     return;
   try {
@@ -225,6 +225,7 @@ void Sky::updateLight(const gtime gameTime) {
 
   sun.setColor(direct*sunMul);
   ambient = ambient*ambMul;
+  ambient = ambient*(1.f+3.f*lightning);
   }
 
 Vec2 Sky::cloudsOffset(int layer, uint64_t tickCount) const {

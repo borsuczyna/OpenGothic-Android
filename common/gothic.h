@@ -178,6 +178,7 @@ class Gothic final {
     Tempest::Signal<void(std::string_view,std::string_view)>            onSaveGame;
 
     Tempest::Signal<void(Npc&,Npc&,AiOuputPipe*&)>                      onDialogPipe;
+    Tempest::Signal<void(Npc&,std::string_view)>                        onSceneLine;     // a line of a scene of a mod, spoken to the hero without a dialog
     Tempest::Signal<void(Npc&)>                                         onDialogGuest;   // a third character speaks in the dialog (Trialoge of LeGo)
     Tempest::Signal<void()>                                            onDialogCameraReset;
     Tempest::Signal<void()>                                            onStopAllSounds;
@@ -273,6 +274,9 @@ class Gothic final {
     std::unique_ptr<MusicDefinitions>       music;
 
     std::mutex                              syncSnd;
+    enum { MaxGlobalSounds = 64 };
+    template<class F>
+    void                                    playGlobalSound(const F& load);
     Tempest::SoundDevice                    sndDev;
     bool                                    soundOutputPaused = false;
     std::unordered_map<std::string,SoundFx> sndFxCache;

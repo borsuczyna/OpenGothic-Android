@@ -8,12 +8,18 @@
 #include <Tempest/Platform>
 #include <Tempest/Fence>
 
+#include <algorithm>
+#include <charconv>
 #include <cstddef>
+#include <cstdio>
 
 #include "bink/video.h"
 #include "graphics/shaders.h"
 #include "gamemusic.h"
 #include "gothic.h"
+#include "utils/gthfont.h"
+#include "utils/string_frm.h"
+#include "world/world.h"
 
 using namespace Tempest;
 
@@ -258,7 +264,7 @@ VideoWidget::~VideoWidget() {
 
 void VideoWidget::pushVideo(std::string_view filename) {
   const int scaleVideos = Gothic::settingsGetI("GAME", "scaleVideos");
-  if(scaleVideos<0)
+  if(scaleVideos<0 && !Credits::isCreditsFile(filename))
     return;
   std::lock_guard<std::mutex> guard(syncVideo);
   pendingVideo.emplace(filename);
@@ -266,7 +272,7 @@ void VideoWidget::pushVideo(std::string_view filename) {
   }
 
 bool VideoWidget::isActive() const {
-  return ctx!=nullptr || hasPendingVideo.load();
+  return ctx!=nullptr || credits!=nullptr || hasPendingVideo.load();
   }
 
 void VideoWidget::tick() {
@@ -274,7 +280,10 @@ void VideoWidget::tick() {
     stopVideo();
     }
 
-  if(ctx!=nullptr)
+  if(credits!=nullptr && credits->isFinished())
+    stopVideo();
+
+  if(ctx!=nullptr || credits!=nullptr)
     return;
 
   if(!hasPendingVideo)
@@ -291,11 +300,17 @@ void VideoWidget::tick() {
     hasPendingVideo.store(false);
   }
 
+  if(Credits::isCreditsFile(filename)) {
+    if(!startCredits(filename))
+      stopVideo();
+    return;
+    }
+
   std::unique_ptr<zenkit::Read> read;
-  if(auto* entry = Resources::vdfsIndex().find(filename)) {
+  if(auto* entry = Resources::findFile(filename)) {
     read = entry->open_read();
     }
-  else if(auto* entry = Resources::vdfsIndex().find(filename+".bik")) {
+  else if(auto* entry = Resources::findFile(filename+".bik")) {
     // some api-calls are missing extension
     read = entry->open_read();
     }
@@ -307,6 +322,7 @@ void VideoWidget::tick() {
 
   try {
     ctx.reset(new Context(std::move(read)));
+    loadSubtitles(filename);
     if(!active) {
       active       = true;
       restoreMusic = GameMusic::inst().isEnabled();
@@ -316,6 +332,116 @@ void VideoWidget::tick() {
   catch(...){
     Log::e("unable to play video: \"",filename,"\"");
     stopVideo();
+    }
+  }
+
+/// The authors of the game (CoM 2.0): a text that moves up, the music of the game plays
+bool VideoWidget::startCredits(std::string_view filename) {
+  auto* entry = Resources::findFile(filename);
+  if(entry==nullptr) {
+    Log::e("unable to locate the credits: \"",filename,"\"");
+    return false;
+    }
+  auto        read = entry->open_read();
+  std::string text;
+  read->seek(0,zenkit::Whence::END);
+  text.resize(read->tell());
+  read->seek(0,zenkit::Whence::BEG);
+  text.resize(read->read(text.data(),text.size()));
+  credits.reset(new Credits(text));
+  creditsStart = Application::tickCount();
+  if(active) {
+    // a video before them has stopped the music
+    GameMusic::inst().setEnabled(restoreMusic);
+    }
+  active       = true;
+  restoreMusic = GameMusic::inst().isEnabled();
+  update();
+  return true;
+  }
+
+/// The subtitles of a video: a file .SRT next to it (CoM 2.0). "$NAME" is a text of the scripts.
+void VideoWidget::loadSubtitles(std::string_view filename) {
+  subtitles.clear();
+  if(Gothic::settingsGetI("GAME","subTitles")==0)
+    return;
+  std::string name(filename.substr(0,filename.rfind('.')));
+  auto* entry = Resources::findFile(name+".SRT");
+  if(entry==nullptr)
+    return;
+  auto        read = entry->open_read();
+  std::string src;
+  read->seek(0,zenkit::Whence::END);
+  src.resize(read->tell());
+  read->seek(0,zenkit::Whence::BEG);
+  src.resize(read->read(src.data(),src.size()));
+
+  bool scripts = false;
+  for(size_t at=0; at<src.size(); ) {
+    const size_t nl   = std::min(src.find('\n',at),src.size());
+    std::string  line = src.substr(at,nl-at);
+    at = nl+1;
+    while(!line.empty() && (line.back()=='\r' || line.back()==' '))
+      line.pop_back();
+    unsigned a[4] = {}, b[4] = {};
+    if(std::sscanf(line.c_str(),"%u:%u:%u,%u --> %u:%u:%u,%u",&a[0],&a[1],&a[2],&a[3],&b[0],&b[1],&b[2],&b[3])==8) {
+      Subtitle s;
+      s.from = ((a[0]*60ull+a[1])*60ull+a[2])*1000ull+a[3];
+      s.to   = ((b[0]*60ull+b[1])*60ull+b[2])*1000ull+b[3];
+      subtitles.push_back(std::move(s));
+      continue;
+      }
+    if(subtitles.empty() || line.empty())
+      continue;
+    if(line.find_first_not_of("0123456789")==std::string::npos)
+      continue; // the number of the next one
+    auto& text = subtitles.back().text;
+    if(!text.empty())
+      text += '\n';
+    text += line;
+    scripts |= line[0]=='$';
+    }
+  if(!scripts)
+    return;
+
+  // the scripts of the game are not loaded yet when the video is started from the main menu
+  std::unique_ptr<zenkit::DaedalusScript> file;
+  zenkit::DaedalusScript* vm = nullptr;
+  if(auto* w = Gothic::inst().world())
+    vm = &w->script().getVm();
+  if(vm==nullptr) {
+    try {
+      file.reset(new zenkit::DaedalusScript(Gothic::inst().loadScript("GOTHIC.DAT",ScriptLang(Gothic::settingsGetI("GAME","language")))));
+      vm = file.get();
+      }
+    catch(const std::exception& e) {
+      Log::e("the texts of the subtitles cannot be read: ",e.what());
+      }
+    }
+  for(auto& s:subtitles) {
+    if(s.text.empty() || s.text[0]!='$')
+      continue;
+    auto* sym = vm==nullptr ? nullptr : vm->find_symbol_by_name(std::string_view(s.text).substr(1));
+    if(sym!=nullptr && sym->type()==zenkit::DaedalusDataType::STRING)
+      s.text = sym->get_string(); else
+      s.text.clear();
+    }
+  }
+
+void VideoWidget::paintSubtitles(Painter& p) {
+  if(ctx==nullptr || subtitles.empty())
+    return;
+  const uint64_t now = (1000*uint64_t(ctx->vid.fps().den)*ctx->vid.currentFrame())/std::max<uint64_t>(1,ctx->vid.fps().num);
+  for(auto& s:subtitles) {
+    if(now<s.from || now>=s.to || s.text.empty())
+      continue;
+    auto&     fnt = Resources::font(std::max(1.f,float(h())/600.f));
+    const int tw  = w()*8/10;
+    const int th  = fnt.textSize(tw,s.text).h;
+    const int x   = (w()-tw)/2;
+    const int y   = h()-h()/16-th;
+    fnt.tinted(Color(0.f,0.f,0.f,0.9f)).drawText(p,x+2,y+fnt.pixelSize()+2,tw,0,s.text,AlignHCenter);
+    fnt.drawText(p,x,y+fnt.pixelSize(),tw,0,s.text,AlignHCenter);
     }
   }
 
@@ -344,6 +470,11 @@ void VideoWidget::mouseDownEvent(Tempest::MouseEvent& event) {
 
 void VideoWidget::stopVideo() {
   ctx.reset();
+  subtitles.clear();
+  if(credits!=nullptr) {
+    credits.reset();
+    GameMusic::inst().stopMusic();
+    }
   if(!hasPendingVideo) {
     if(restoreMusic && !GameMusic::inst().isEnabled())
       GameMusic::inst().setEnabled(true);
@@ -370,6 +501,12 @@ void VideoWidget::paint(Tempest::Device& device, uint8_t fId) {
   }
 
 void VideoWidget::paintEvent(PaintEvent& e) {
+  if(credits!=nullptr) {
+    Painter p(e);
+    credits->paint(p,w(),h(),Application::tickCount()-creditsStart);
+    update();
+    return;
+    }
   if(ctx==nullptr || frame==nullptr)
     return;
   float k  = float(w())/float(frame->w());
@@ -382,4 +519,5 @@ void VideoWidget::paintEvent(PaintEvent& e) {
   p.setBrush(Brush(*frame,Painter::NoBlend,ClampMode::ClampToEdge));
   p.drawRect(0,(h()-vh)/2,w(),vh,
              0,0,p.brush().w(),p.brush().h());
+  paintSubtitles(p);
   }

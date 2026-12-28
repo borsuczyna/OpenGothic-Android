@@ -146,6 +146,8 @@ void AbstractTrigger::onGotoMsg(const TriggerEvent&) {
 
 void AbstractTrigger::moveEvent() {
   boxNpc.setPosition(position()+bboxOrigin);
+  // a trigger that a mover carries (the shooting targets of CoM that come up from the ground): arrows look for it at its place too
+  box.setPosition(position()+bboxOrigin);
   }
 
 bool AbstractTrigger::hasTicksEnabled() const {
@@ -164,6 +166,7 @@ void AbstractTrigger::onIntersect(Npc& n) {
   if(boxNpc.intersections().size()>0) {
     // enableTicks();
     TriggerEvent e(target,vobName,TriggerEvent::T_Touch);
+    e.instigator = n.handlePtr();   // who has come in is SELF of an oCTriggerScript (the plates of the throne room in Vardhal)
     processEvent(e);
     }
   }

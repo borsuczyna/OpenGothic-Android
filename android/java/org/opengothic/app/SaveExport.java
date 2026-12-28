@@ -214,11 +214,17 @@ final class SaveExport {
             return false;
         }
         if ("gothic1".equals(gameId)) return prefix.equals("g1_");
-        if ("myrtana".equals(gameId)) return prefix.equals("thechroniclesofmyrtana_");
+        if ("myrtana".equals(gameId)) return isMyrtana(prefix);
         if ("gothic2".equals(gameId) || "gothic2_notr".equals(gameId))
             // Gothic 2 itself has no prefix, the mods of the Spine have the name of their ini ("archolos_save_slot_1.sav")
-            return !prefix.equals("g1_") && !prefix.equals("thechroniclesofmyrtana_");
+            return !prefix.equals("g1_") && !isMyrtana(prefix);
         return false;
+    }
+
+    /** The version 1.x, the version 2.0 and its addon Hardcore keep saves of their own (Gothic::saveGameId). */
+    private static boolean isMyrtana(String prefix) {
+        return prefix.equals("thechroniclesofmyrtana_") || prefix.equals("thechroniclesofmyrtanamotd_")
+                || prefix.equals("thechroniclesofmyrtanamotdhardcore_");
     }
 
     static boolean isSave(String name) {

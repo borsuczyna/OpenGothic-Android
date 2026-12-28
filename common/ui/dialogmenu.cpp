@@ -97,6 +97,7 @@ void DialogMenu::tick(uint64_t dt) {
     const auto* entry = isChoiceMenuActive() && !prompt.active && dlgSel<choice.size() ? &choice[dlgSel] : nullptr;
     const bool subChoice = entry!=nullptr && entry->isSubChoice;
     pl->world().script().dmaDialogChoice(entry,subChoice,int(dlgSel));
+    pl->world().script().dmaDialogUpdate(other,pl,choice,entry!=nullptr,int(dlgSel));
     }
 
   if(state==State::PreStart) {
@@ -107,8 +108,9 @@ void DialogMenu::tick(uint64_t dt) {
     return;
     }
 
-  if(remPrint>0 || choiceAnimTime>0 || current.time>0 || pscreen.size()>0)
+  if(remPrint>0 || choiceAnimTime>0 || current.time>0 || scene.time>0 || pscreen.size()>0)
     update();
+  scene.time = scene.time>dt ? scene.time-dt : 0;
 
   if(remPrint<dt) {
     for(size_t i=1;i<MAX_PRINT;++i)
@@ -249,6 +251,7 @@ void DialogMenu::clear() {
   for(auto& i:printMsg)
     i=PScreen();
   pscreen.clear();
+  scene = Entry();
   }
 
 void DialogMenu::onWorldChanged() {
@@ -366,6 +369,15 @@ bool DialogMenu::aiOutput(Npc &npc, std::string_view msg) {
   return true;
   }
 
+void DialogMenu::sceneLine(Npc& npc, std::string_view msg) {
+  scene.txt     = Gothic::inst().messageByName(msg);
+  scene.msgTime = Gothic::inst().messageTime(msg);
+  scene.time    = scene.txt.empty() ? 0 : scene.msgTime + (dlgAnimation ? ANIM_TIME*2 : 0);
+  sceneIsPl     = npc.isPlayer();
+  sceneName     = npc.displayName();
+  update();
+  }
+
 bool DialogMenu::aiPrintScr(Npc& npc, int time, std::string_view msg, int x, int y, std::string_view font) {
   if(current.time>0)
     return false;
@@ -396,6 +408,13 @@ bool DialogMenu::hasContent() const {
 
 bool DialogMenu::onStart(Npc &p, Npc &ot, bool important) {
   choice         = ot.dialogChoices(p,except,important || state==State::PreStart);
+  // A permanent important info is only for the start of a talk: put after another important info, it would close
+  // the talk before the player can pick anything (Iker: his greeting, then his remark that ends the talk)
+  while(important && state!=State::PreStart && !choice.empty() && choice[0].title.empty() &&
+        choice[0].handle!=nullptr && choice[0].handle->permanent) {
+    except.push_back(choice[0].scriptFn);
+    choice = ot.dialogChoices(p,except,true);
+    }
   // DIAGNOSTICS: the talk that starts again and again (Ramirez): who, at which step, what the list of the choices holds
   Tempest::Log::d("[talk] the dialog with ",ot.displayName()," (",ot.instanceSymbol(),") ",state==State::PreStart ? "starts" : "goes on",
                   ", choices ",choice.size(),", important ",choice.size()>0 && choice[0].title.empty() ? 1 : 0,
@@ -513,8 +532,10 @@ void DialogMenu::close() {
   if(prevNpc!=nullptr)
     Tempest::Log::d("[talk] the dialog with ",prevNpc->displayName()," (",prevNpc->instanceSymbol(),") is closed");
 
-  if(pl!=nullptr)
+  if(pl!=nullptr) {
     pl->world().script().dmaDialogChoice(nullptr,false,-1);
+    pl->world().script().dmaDialogUpdate(nullptr,nullptr,{},false,-1);
+    }
 
   if(pl!=nullptr) {
     // the guests of a trialog go back to the speech that is not a dialog
@@ -635,53 +656,61 @@ void DialogMenu::onEntry(const GameScript::DlgChoice &e) {
     }
   }
 
-void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
-  const float scale = Gothic::interfaceScale(this);
-
-  Painter p(e);
-  const uint64_t da = dlgAnimation ? ANIM_TIME : 0;
+void DialogMenu::paintSubtitle(Painter& p, const Entry& line, bool isPl) {
+  const float    scale = Gothic::interfaceScale(this);
+  const uint64_t da    = dlgAnimation ? ANIM_TIME : 0;
 #ifdef OPENGOTHIC_TOUCH_UI
   const int dw = std::max(1,w()*4/5);
 #else
   const int dw = std::min(w(),int(600*scale));
 #endif
 
+  subtitleColor = isPl ? 0xFFFFFFFFu : 0xFFFFFF1Au;
+  bool bottom = false;
+  if(auto* world = Gothic::inst().world())
+    world->script().dmaDialogMessage(subtitleName,subtitleColor,bottom,isPl);
+  int dh = int(100*scale);
+#ifdef OPENGOTHIC_TOUCH_UI
+  const int needed = processTextMultiline(nullptr,0,0,dw,h(),line.txt,isPl).h;
+  dh = std::min(std::max(1,h()-40),std::max(dh,needed+int(10*scale)));
+#endif
+  const int subtitleY = bottom ? std::max(20,h()-dh-20) : 20;
+  if(ambient!=nullptr) {
+    int dlgW = dw;
+    int dlgH = dh;
+
+    if(line.time>line.msgTime+da) {
+      float k = 1.f-float(line.time-line.msgTime-da)/float(da);
+      dlgW = int(float(dlgW)*k);
+      dlgH = int(float(dlgH)*k);
+      }
+    else if(line.time<da) {
+      float k = float(line.time)/float(da);
+      dlgW = int(float(dlgW)*k);
+      dlgH = int(float(dlgH)*k);
+      }
+
+    p.setBrush(*ambient);
+    p.drawRect((w()-dlgW)/2, subtitleY+(dh-dlgH)/2, dlgW, dlgH,
+               0,0,ambient->w(),ambient->h());
+    }
+
+  if(line.time>da && line.time<line.msgTime+da)
+    drawTextMultiline(p,(w()-dw)/2,subtitleY,dw,dh,line.txt,isPl);
+  }
+
+void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
+  Painter p(e);
+
   if(current.time>0 && trade.isOpen()==InventoryMenu::State::Closed && haveToShowSubtitles(curentIsPl)) {
     subtitleName.clear();
     if(!curentIsPl && other!=nullptr)
       subtitleName = (speaker!=nullptr && speaker!=pl) ? speaker->displayName() : other->displayName();
-    subtitleColor = curentIsPl ? 0xFFFFFFFFu : 0xFFFFFF1Au;
-    bool bottom = false;
-    if(auto* world = Gothic::inst().world())
-      world->script().dmaDialogMessage(subtitleName,subtitleColor,bottom,curentIsPl);
-    int dh = int(100*scale);
-#ifdef OPENGOTHIC_TOUCH_UI
-    const int needed = processTextMultiline(nullptr,0,0,dw,h(),current.txt,curentIsPl).h;
-    dh = std::min(std::max(1,h()-40),std::max(dh,needed+int(10*scale)));
-#endif
-    const int subtitleY = bottom ? std::max(20,h()-dh-20) : 20;
-    if(ambient!=nullptr) {
-      int dlgW = dw;
-      int dlgH = dh;
-
-      if(current.time>current.msgTime+da) {
-        float k = 1.f-float(current.time-current.msgTime-da)/float(da);
-        dlgW = int(float(dlgW)*k);
-        dlgH = int(float(dlgH)*k);
-        }
-      else if(current.time<da) {
-        float k = float(current.time)/float(da);
-        dlgW = int(float(dlgW)*k);
-        dlgH = int(float(dlgH)*k);
-        }
-
-      p.setBrush(*ambient);
-      p.drawRect((w()-dlgW)/2, subtitleY+(dh-dlgH)/2, dlgW, dlgH,
-                 0,0,ambient->w(),ambient->h());
-      }
-
-    if(current.time>da && current.time<current.msgTime+da)
-      drawTextMultiline(p,(w()-dw)/2,subtitleY,dw,dh,current.txt,curentIsPl);
+    paintSubtitle(p,current,curentIsPl);
+    }
+  else if(current.time==0 && scene.time>0 && haveToShowSubtitles(sceneIsPl)) {
+    subtitleName = sceneIsPl ? std::string() : sceneName;
+    paintSubtitle(p,scene,sceneIsPl);
     }
 
   if(prompt.active)
@@ -713,7 +742,8 @@ void DialogMenu::paintEvent(Tempest::PaintEvent &e) {
   }
 
 #ifdef OPENGOTHIC_TOUCH_UI
-/// Answers are small cards at the bottom of the screen. When there are many of them, the list is scrolled with a finger.
+/// Answers are cards at the bottom of the screen, wide and high enough for a finger, with a gap that no tap can miss. When there are
+/// many of them, the list is scrolled with a finger.
 DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
   TouchGeometry g;
   if(choice.empty())
@@ -721,10 +751,10 @@ DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
 
   const float scale = dialogueTextScale(this);
   ReadingFont fnt(30*scale);
-  const int   padd  = std::max(6,int(float(fnt.pixelSize())*0.35f));
-  const int   gap   = std::max(4,int(float(h())*0.008f));
-  const int   cw    = int(float(w())*0.76f);
-  const int   minH  = int(float(fnt.pixelSize())*1.9f);
+  const int   padd  = std::max(8,int(float(fnt.pixelSize())*0.5f));
+  const int   gap   = std::max(8,int(float(h())*0.018f));
+  const int   cw    = int(float(w())*0.83f);
+  const int   minH  = std::max(int(float(fnt.pixelSize())*2.2f),int(float(h())*0.085f));
 
   int y = 0;
   for(auto& c:choice) {
@@ -735,8 +765,8 @@ DialogMenu::TouchGeometry DialogMenu::touchGeometry() const {
     }
   g.content = std::max(0,y-gap);
 
-  const int viewH = std::min(g.content,int(float(h())*0.36f));
-  g.view      = Rect((w()-cw)/2,h()-int(float(h())*0.04f)-viewH,cw,viewH);
+  const int viewH = std::min(g.content,int(float(h())*0.46f));
+  g.view      = Rect((w()-cw)/2,h()-int(float(h())*0.03f)-viewH,cw,viewH);
   g.maxScroll = g.content-viewH;
   g.padd      = padd;
   g.scale     = scale;
@@ -930,6 +960,10 @@ void DialogMenu::onSelect() {
     }
 
   if(dlgSel<choice.size()) {
+    // A tap highlights the answer and picks it at once, the original highlights it first: the recipes of Archolos show their ingredients
+    // then and make the groups (any beer, any meat) that way. Without it the first try said that ingredients are missing.
+    if(pl!=nullptr)
+      pl->world().script().dmaDialogChoice(&choice[dlgSel],choice[dlgSel].isSubChoice,int(dlgSel));
     onEntry(choice[dlgSel]);
     choiceAnimTime = dlgAnimation ? ANIM_TIME : 0;
     }

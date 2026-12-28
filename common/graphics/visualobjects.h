@@ -41,7 +41,7 @@ class VisualObjects final {
       void     setAsGhost  (bool g);
       void     setFatness  (float f);
       void     setWind     (zenkit::AnimationType m, float intensity);
-      void     startMMAnim (std::string_view anim, float intensity, uint64_t timeUntil);
+      void     startMMAnim (std::string_view anim, float intensity, uint64_t timeUntil, bool restart = false);
 
       const Material&    material() const;
       const Bounds&      bounds()   const;
@@ -133,7 +133,7 @@ class VisualObjects final {
     uint32_t clusterId(const PackedMesh::Cluster* cx, size_t firstMeshlet, size_t meshletCount, uint16_t bucketId, uint16_t commandId);
     uint32_t clusterId(const DrawBuckets::Bucket& bucket, size_t firstMeshlet, size_t meshletCount, uint16_t bucketId, uint16_t commandId);
 
-    void     startMMAnim(size_t i, std::string_view animName, float intensity, uint64_t timeUntil);
+    void     startMMAnim(size_t i, std::string_view animName, float intensity, uint64_t timeUntil, bool restart = false);
     void     setAsGhost(size_t i, bool g);
 
     void     notifyTlas(const Material& m, RtScene::Category cat);

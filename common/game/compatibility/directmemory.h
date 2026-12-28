@@ -91,6 +91,34 @@ class DirectMemory {
     void        eventSpellBegin(Npc& caster);
     bool        spellKeepsItem(int spellId);
     bool        hidesPartyFocus() const;
+    // the callbacks of the engine patch of Archolos 2.0, see directmemory_union.cpp
+    bool        hasUnionCallbacks() const { return unionCalls.active; }
+    /// CoM 2.0 (Npc_SetTurnSpeedModifier): a faster or a slower character also turns so
+    bool        isTurnWithTime() const { return turnFollowsTime; }
+    bool        canOpenInventory();
+    bool        canShowManaBar();
+    bool        canProgressTime();
+    bool        forceUntransform();
+    bool        canUntransform();
+    bool        canParadeBlock(Npc& npc, Npc& enemy);
+    bool        canParadeJump (Npc& npc, Npc& enemy);
+    bool        canFocusNpc(Npc& npc, bool armed);
+    bool        showFocusBar(Npc& npc);
+    // the hooks of the scripts of Archolos 2.0, see directmemory_archolos2.cpp
+    bool        eventNpcDie(Npc& npc);
+    bool        eventOpenDeadNpc(Npc& body);
+    void        eventItemDescription(const std::shared_ptr<zenkit::IItem>& item, bool created);
+    void        eventItemUse(Item& item);
+    bool        isUnreadDocument(const Item& item);
+    int         lockPickBreakLimit(int limit);
+    bool        eventArrowHit(Npc& target, Npc& offender);
+    void        eventShootArrow(Npc& npc);
+    bool        menuEnabled(bool& save);
+    void        eventTradeBegin();
+    void        eventTradeEnd() { tradeOpen = false; }
+    void        eventGodMode();
+    GameScript::LogSection logSection(bool bounties);
+    void        eventDialogUpdate(Npc* npc, Npc* player, const std::vector<GameScript::DlgChoice>& choices, bool active, int selection);
     bool        dialogCameraDisabled() const { return dialogCameraOff; }
     bool        saveDisabled() const { return saveOff; }
     bool        loadDisabled() const { return loadOff; }
@@ -99,6 +127,9 @@ class DirectMemory {
     bool        cutsceneStatusHidden();
     /// oCGame.showPlayerStatus: the scripts set it to 0 to hide the status of the player (the bars, the focus)
     bool        playerStatusShown() const { return memGame.SHOWPLAYERSTATUS!=0; }
+    bool        alwaysShowHpBar();
+    /// CoM 2.0 (the spell over the health limit): how much of the life of the player is only borrowed, 0 is none
+    int32_t     overheal() const;
     void        eventDialogMessage(std::string& name, uint32_t& color, bool& bottom, bool playerLine);
     /// who OTHER was in the last command that AI_Function ran (for the developer tests)
     const std::string& lastCallOther() const { return lastCallOtherName; }
@@ -161,6 +192,9 @@ class DirectMemory {
 
     ptr32_t     oGame_Pointer   = 0;
     ptr32_t     gameman_Ptr     = 0;
+    ptr32_t     skyCtrl_Ptr     = 0;       // zCSkyControler_Outdoor: the weather of the scripts
+    bool        skyCtrlInit     = false;
+    void        syncSkyControler();
     ptr32_t     zFactory_Ptr    = 0;
     ptr32_t     fontMan_Ptr     = 0;
     ptr32_t     zRenderer_Ptr   = 0;
@@ -174,6 +208,45 @@ class DirectMemory {
     auto        varAddress(uint32_t symbol, uint32_t element = 0) const -> ptr32_t;
     auto        varSymbolAt(ptr32_t address) const -> int64_t;   // the index of the symbol, -1 if it is not a variable
     ptr32_t     scriptSymbols   = 0;
+
+    struct UnionCalls {
+      bool                    active           = false;
+      zenkit::DaedalusSymbol* perFrame         = nullptr;
+      zenkit::DaedalusSymbol* worldName        = nullptr;
+      zenkit::DaedalusSymbol* keyEvent         = nullptr;
+      zenkit::DaedalusSymbol* canOpenInventory = nullptr;
+      zenkit::DaedalusSymbol* canShowManaBar   = nullptr;
+      zenkit::DaedalusSymbol* canProgressTime  = nullptr;
+      zenkit::DaedalusSymbol* canFocusNpc      = nullptr;
+      zenkit::DaedalusSymbol* showFocusBar     = nullptr;
+      zenkit::DaedalusSymbol* forceUntransform = nullptr;
+      zenkit::DaedalusSymbol* canUntransform   = nullptr;
+      zenkit::DaedalusSymbol* canParadeBlock   = nullptr;
+      zenkit::DaedalusSymbol* canParadeJump    = nullptr;
+      };
+    UnionCalls  unionCalls;
+    // the dialog as oCInformationManager
+    ptr32_t              infoManager = 0;
+    ptr32_t              dlgView     = 0;      // zCViewDialogChoice
+    bool                 dlgOpen     = false;
+    std::string          dlgKey;
+    std::vector<ptr32_t> dlgMemory;
+    std::vector<ptr32_t> dlgTexts;             // zString with a buffer of its own
+    void        setupArcholos2Functions();
+    bool        turnFollowsTime = false;
+    bool        tradeOpen       = false;
+    void        setupLogSections();
+    // what the scripts write into the lists and the texts of the log menu (the bestiary, the wanted posters)
+    std::vector<GameScript::LogCard>             logList;
+    std::unordered_map<std::string,std::string>  logItems;
+    void        freeDialogView();
+    int32_t     memberOffset(std::string_view name);
+    void        writeMember(ptr32_t object, std::string_view name, int32_t value);
+    void        setupUnionCallbacks();
+    void        tickUnionCallbacks();
+    bool        unionCondition(zenkit::DaedalusSymbol* fn, bool fallback, Npc* self = nullptr, Npc* other = nullptr);
+    bool        unionWorldName(std::string& name);
+    void        unionKeyEvent(int key);
 
     void        setupFunctionTable();
     void        setupIkarusLoops();
@@ -281,6 +354,7 @@ class DirectMemory {
     uint8_t                          keyToggles[1100] = {};
     int                              lastSpellFocus = -1;
     auto        mobPointer(Interactive& mob) -> ptr32_t;
+    auto        mobAt(ptr32_t ptr) const -> Interactive*;
     void        setupFocusMagic();
     void        setupQuiverFunctions();
     void        setupTrialogFunctions();

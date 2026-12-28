@@ -56,6 +56,7 @@ int DirectMemory::eventChangeAttribute(Npc& npc, int attribute, int change) {
 
 /// A key that nobody in the game has taken: oCGame::HandleEvent, the default case
 void DirectMemory::eventKey(int key) {
+  unionKeyEvent(key);
   if(!hasHook(HookAdr::KeyEvent))
     return;
   HookRegs r;
@@ -201,10 +202,23 @@ auto DirectMemory::mobPointer(Interactive& mob) -> ptr32_t {
   return mobBase + i*uint32_t(sizeof(Compatibility::MobSlot));
   }
 
+/// The mob of a pointer that mobPointer() has given
+auto DirectMemory::mobAt(ptr32_t ptr) const -> Interactive* {
+  const auto size = uint32_t(sizeof(Compatibility::MobSlot));
+  if(mobBase==0 || ptr<mobBase || (ptr-mobBase)%size!=0)
+    return nullptr;
+  const size_t i = (ptr-mobBase)/size;
+  return i<mobs.size() ? mobs[i] : nullptr;
+  }
+
 void DirectMemory::clearMobs() {
   std::fill(mobs.begin(),mobs.end(),nullptr);
   mobIndex.clear();
   lastSpellFocus = -1;
+  // the movers are gone with their world too, but a function of every frame still holds the pointer of one (CoM, the way to
+  // Volfzacke): it reads the last state, the next search by name makes the list of the new world
+  movers.list.clear();
+  movers.world = nullptr;
   }
 
 void DirectMemory::memoryCallback(Compatibility::MobSlot& m, uint32_t index, std::memory_order ord) {
@@ -245,6 +259,10 @@ void DirectMemory::memoryCallback(Compatibility::MobSlot& m, uint32_t index, std
   // the table of virtual functions says what it is: a chest, a door or another mob
   const int32_t vtbl = mob->isContainer() ? 8637284 : (mob->isDoor() ? 8638548 : 8639884);
   put(0,vtbl);
+  // zCVob.trafoObjToWorld at 60: the place of the mob
+  const auto at = mob->position();
+  const float mt[16] = {1,0,0,at.x, 0,1,0,at.y, 0,0,1,at.z, 0,0,0,1};
+  std::memcpy(m.raw+60,mt,sizeof(mt));
   put(offset("BITFIELD"),(locked ? 1 : 0) | int32_t(mob->pickLockProgress()<<2));
 
   auto text = [&](const char* name, std::string_view v) {
@@ -699,7 +717,10 @@ bool DirectMemory::eventSellItem(Npc& npc, Item& item) {
   if(!hasHook(HookAdr::SellItem))
     return false;
   constexpr int32_t ITEM_IMPORTANT = 134217728;
-  if((int32_t(item.handle().flags) & ITEM_IMPORTANT)!=ITEM_IMPORTANT)
+  // the quest MG102 of CoM: nothing at all can be given away in the meantime
+  auto*      locked   = vm.find_symbol_by_name("DISABLEGOBALREMOVEITEM");
+  const bool nothing  = locked!=nullptr && locked->type()==zenkit::DaedalusDataType::INT && locked->get_int()==1;
+  if(!nothing && (int32_t(item.handle().flags) & ITEM_IMPORTANT)!=ITEM_IMPORTANT)
     return false;
   npc.playAnimByName("T_CANNOTTAKE",BS_NONE);
   return true;
@@ -1178,6 +1199,21 @@ void DirectMemory::setupQuiverFunctions() {
       return 0;
     gameScript.world().setMobFocusName(vobName,sym);
     return 1;
+    });
+
+  // NPC_GETCURRENTMOB(npc): oCNpc.interactMob. The member is kept up to date only for the player (tick), the opponents of the
+  // games of CoM have a mob of their own: the board with the noughts, the cups
+  safe("NPC_GETCURRENTMOB", [this](std::shared_ptr<zenkit::INpc> ref) -> int {
+    auto* npc = ref==nullptr ? nullptr : reinterpret_cast<Npc*>(ref->user_ptr);
+    auto* mob = npc==nullptr ? nullptr : npc->interactive();
+    return mob==nullptr ? 0 : int(mobPointer(*mob));
+    });
+
+  // MORPHMESH_STARTANIMATION(vobName, aniName): zCMorphMesh::StartAni (0x5a2e10) of the visual of the vob. The bridges and the
+  // rocks of CoM that fall (MG101, MG103, SQ117), the veins of the crawlers, the crows
+  safe("MORPHMESH_STARTANIMATION", [this](std::string_view vobName, std::string_view ani) {
+    if(!gameScript.world().startVobMorphAnim(vobName,ani))
+      Log::d("Ikarus: MORPHMESH_STARTANIMATION: there is no vob ",vobName);
     });
 
   // the quivers of the characters of the world: the scripts walk through oWorld.voblist_npcs, here the hook of equipping is

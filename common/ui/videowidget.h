@@ -5,6 +5,7 @@
 #include <queue>
 
 #include "resources.h"
+#include "ui/credits.h"
 
 class VideoWidget : public Tempest::Widget {
   public:
@@ -30,6 +31,17 @@ class VideoWidget : public Tempest::Widget {
     struct Context;
 
     void  stopVideo();
+    bool  startCredits (std::string_view filename);
+    void  loadSubtitles(std::string_view filename);
+    void  paintSubtitles(Tempest::Painter& p);
+
+    struct Subtitle {
+      uint64_t    from = 0, to = 0;    // milliseconds
+      std::string text;
+      };
+    std::vector<Subtitle>         subtitles;
+    std::unique_ptr<Credits>      credits;
+    uint64_t                      creditsStart = 0;
 
     std::unique_ptr<Context>      ctx;
     Tempest::Texture2d            tex[Resources::MaxFramesInFlight];

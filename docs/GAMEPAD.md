@@ -54,6 +54,17 @@ Lewa gałka: `AXIS_X/Y`, prawa: `AXIS_Z/RZ`, spusty: `LTRIGGER/RTRIGGER` albo `B
 `AXIS_HAT_X/Y` albo klawisze `DPAD_*` ze źródła pada. `AXIS_RX/RY` pomijam, bo na części padów (DualShock) to spusty.
 Zdarzenia ruchu z pada nie trafiają już do obsługi dotyku, wcześniej gałki były czytane jak palec.
 
+## Przyciski dotykowe przy padzie
+
+Ustawienia OpenGothic → Sterowanie → **Przyciski przy padzie**:
+
+- **same się chowają** (domyślnie): znikają przyciski, gałka i pasek szybkiego wyboru, gdy pad się połączy albo gdy się go użyje. Dotknięcie
+  ekranu je przywraca; pad chowa je znowu, gdy przez 10 s nikt nie dotknął ekranu.
+- **nigdy**: dopóki pad jest połączony, w grze nie ma nic na ekranie i dotyk nie steruje postacią. Menu i ekwipunek dalej można dotykać.
+- **widoczne**: jak dawniej.
+
+Po odłączeniu pada wszystko wraca samo.
+
 ## Testy
 
 ```

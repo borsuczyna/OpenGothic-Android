@@ -117,6 +117,7 @@ class MdlVisual final {
     const Animation::Sequence*     startAnimSpell (Npc& npc, std::string_view scheme, bool invest, float speed=1.f);
     bool                           startAnimDialog(Npc& npc);
     void                           startMMAnim    (Npc& npc, std::string_view anim, std::string_view node);
+    void                           startBodyMMAnim(std::string_view anim);
     void                           startFaceAnim  (Npc& npc, std::string_view anim, float intensity, uint64_t duration);
     void                           stopDlgAnim    (Npc& npc);
     void                           stopAnim       (Npc& npc, std::string_view anim);

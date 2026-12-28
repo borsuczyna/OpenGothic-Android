@@ -64,5 +64,6 @@ class GameMusic final {
     RecordedMusic*       recordedImpl = nullptr;
     std::string          recordedFile;
     int32_t              recordedFadeOut = 0;
+    bool                 recordedStartNext = false;
     std::optional<zenkit::IMusicTheme> overrideTheme;
   };

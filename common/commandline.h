@@ -31,6 +31,10 @@ class CommandLine {
     std::u16string      cutscenePath() const;
     std::u16string      cutscenePath(ScriptLang lang) const;
     std::u16string_view modPath() const { return gmod; }
+    /// The Chronicles of Myrtana: Archolos 2.0 (since December 2026): no ini of a mod in System and no _work, the game is the volumes
+    bool                isArcholos2() const { return archolos2; }
+    /// The free addon Hardcore of Archolos 2.0 (KM_Patches_Hardcore.mod): a game of its own, with its own saves
+    bool                isHardcore()  const { return hardcore; }
     std::string         commandLine() const;
     std::string         parameterValue(std::string_view name) const;
     std::u16string      nestedPath(const std::initializer_list<const char16_t*> &name, Tempest::Dir::FileType type) const;
@@ -62,6 +66,8 @@ class CommandLine {
   private:
     bool                validateGothicPath() const;
 
+    bool                archolos2 = false;
+    bool                hardcore  = false;
     GraphicBackend      graphics = GraphicBackend::Vulkan;
     std::u16string      gpath, gmod;
     std::u16string      gscript;
@@ -87,6 +93,7 @@ class CommandLine {
 #endif
     bool                isBindlessSh = true;
     int                 safeGpu      = -1;
+    int                 hardcoreArg  = -1;
     bool                isVsm        = false;
     bool                isRtSm       = false;
     GiMethod            isGi         = GiMethod::None;

@@ -31,6 +31,12 @@ public final class SteamDownloadService extends Service {
     static final String EXTRA_LANGUAGE = "language";
     /** Gothic II only: keep Gothic II without the addon (the mod Classic of Steam) next to Night of the Raven. */
     static final String EXTRA_CLASSIC = "classic";
+    /** The name of the game among the folders, the version, its packages, the addons, and "only addons" (SteamBridge.downloadIntent). */
+    static final String EXTRA_BASE = "base";
+    static final String EXTRA_BRANCH = "branch";
+    static final String EXTRA_DEPOTS = "depots";
+    static final String EXTRA_DLC = "dlc";
+    static final String EXTRA_ADDON = "addon";
 
     private static final String CHANNEL = "steam-download";
     private static final int NOTIFICATION = 7;
@@ -122,11 +128,60 @@ public final class SteamDownloadService extends Service {
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "opengothic:steam");
             wake.acquire(6L * 60 * 60 * 1000);
         }
-        new Thread(() -> run(s, folder, language, classic), "steam-download").start();
+        final Request r = new Request();
+        r.folder = folder;
+        r.language = language;
+        r.classic = classic;
+        r.base = intent.getStringExtra(EXTRA_BASE) != null ? intent.getStringExtra(EXTRA_BASE) : folder;
+        r.branch = intent.getStringExtra(EXTRA_BRANCH) != null ? intent.getStringExtra(EXTRA_BRANCH) : SteamApp.PUBLIC;
+        r.addon = intent.getBooleanExtra(EXTRA_ADDON, false);
+        add(r.depots, intent.getIntArrayExtra(EXTRA_DEPOTS));
+        add(r.dlc, intent.getIntArrayExtra(EXTRA_DLC));
+        new Thread(() -> run(s, r), "steam-download").start();
         return START_NOT_STICKY;
     }
 
-    private void run(final Downloads.State s, String folder, String language, boolean classic) {
+    private static final class Request {
+        String folder;
+        String base;
+        String language;
+        String branch;
+        boolean classic;
+        boolean addon;
+        final java.util.Set<Integer> depots = new java.util.TreeSet<>();
+        final java.util.Set<Integer> dlc = new java.util.TreeSet<>();
+    }
+
+    private static void add(java.util.Set<Integer> to, int[] ids) {
+        if (ids != null) {
+            for (int id : ids)
+                to.add(id);
+        }
+    }
+
+    /** The files of an addon go into the game that is installed. */
+    private static void merge(File from, File to) throws java.io.IOException {
+        File[] children = from.listFiles();
+        if (children == null)
+            return;
+        for (File c : children) {
+            File place = GameRoots.child(to, c.getName());   // Data or DATA
+            if (c.isDirectory()) {
+                if (!place.isDirectory() && !place.mkdirs())
+                    throw new java.io.IOException(place.getPath());
+                merge(c, place);
+            } else {
+                if (place.exists() && !place.delete())
+                    throw new java.io.IOException(place.getPath());
+                if (!c.renameTo(place))
+                    throw new java.io.IOException(place.getPath());
+            }
+        }
+    }
+
+    private void run(final Downloads.State s, final Request r) {
+        final String folder = r.folder;
+        final String language = r.language;
         SteamSession steam = null;
         try {
             File external = getExternalFilesDir(null);
@@ -141,8 +196,18 @@ public final class SteamDownloadService extends Service {
             steam.connect();
             steam.resume(saved.account, saved.refreshToken);
 
-            File part = new File(external, folder + ".download");
-            steam.download(s.appId, part, part.exists(), language, new SteamSession.Progress() {
+            File target = new File(external, folder);
+            File part = new File(external, folder + (r.addon ? "@addon.download" : ".download"));
+            // the same part of another choice (a version, a language) would mix its files with these
+            String choice = r.branch + "/" + language + "/" + r.depots;
+            // (a part without the note is from before there were versions: the usual one)
+            String was = partOf(part);
+            if (part.exists() && (was == null ? !r.branch.equals(SteamApp.PUBLIC) || r.addon : !choice.equals(was)))
+                remove(part);
+            part.mkdirs();
+            writePart(part, choice);
+            steam.download(s.appId, part, new File(part, ".DepotDownloader").exists(), language, r.branch,
+                    new java.util.ArrayList<>(r.depots), new SteamSession.Progress() {
                 @Override
                 public void status(String text) {
                     s.text = text;
@@ -162,19 +227,39 @@ public final class SteamDownloadService extends Service {
                 }
             });
 
+            if (r.addon) {
+                if (!isInstallation(target))
+                    throw new SteamSession.Failure("The game is not installed.", false);
+                remove(new File(part, ".DepotDownloader"));
+                new File(part, CHOICE).delete();
+                if (part.list() == null || part.list().length == 0)
+                    throw new SteamSession.Failure("Steam did not give the files of the addon.", false);
+                merge(part, target);
+                java.util.Set<Integer> dlc = GameRoots.addonsOf(target);
+                dlc.addAll(r.dlc);
+                GameRoots.writeSteam(target, r.branch, language, dlc);
+                remove(part);
+                s.percent = 1.f;
+                s.text = "";
+                s.done = true;
+                return;
+            }
+
             File game = installationIn(part);
             if (game == null)
                 throw new SteamSession.Failure("The files of the game are not what was expected (no Data, _work and System).", false);
             remove(new File(game, ".DepotDownloader"));
-            if (!classic)
+            new File(game, CHOICE).delete();
+            if (!r.classic)
                 removeClassic(game);
-            File target = new File(external, folder);
             if (target.exists())
                 throw new SteamSession.Failure("The game is already installed.", false);
             if (!game.renameTo(target))
                 throw new SteamSession.Failure("The files could not be moved to the place of the game.", false);
             // the language that the player has chosen: a download can bring the volumes of more languages, the engine keeps this one
             Texts.writeGameLanguage(target, language, true);
+            GameRoots.writeSteam(target, r.branch, language, r.dlc);
+            GameRoots.activate(this, r.base, target);
             remove(part);
 
             s.percent = 1.f;
@@ -195,6 +280,24 @@ public final class SteamDownloadService extends Service {
             if (wake != null && wake.isHeld())
                 wake.release();
             finish(s);
+        }
+    }
+
+    /** What an interrupted download was for. */
+    private static final String CHOICE = "opengothic-download.txt";
+
+    private static String partOf(File part) {
+        try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new java.io.FileInputStream(new File(part, CHOICE)), java.nio.charset.StandardCharsets.UTF_8))) {
+            return in.readLine();
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
+
+    private static void writePart(File part, String choice) throws java.io.IOException {
+        try (java.io.OutputStream out = new java.io.FileOutputStream(new File(part, CHOICE))) {
+            out.write((choice + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
     }
 

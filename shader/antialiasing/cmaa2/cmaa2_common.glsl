@@ -1,3 +1,6 @@
+// Conservative Morphological Anti-Aliasing 2 (CMAA2), https://github.com/GameTechDev/CMAA2
+// Copyright (c) 2018, Intel Corporation. Author: Filip Strugar. SPDX-License-Identifier: Apache-2.0
+// Changed: ported from HLSL to GLSL and split into passes for OpenGothic. The text of the license: LICENSE-Apache-2.0.txt in this folder.
 #ifndef CMAA2_COMMON_GLSL
 #define CMAA2_COMMON_GLSL
 

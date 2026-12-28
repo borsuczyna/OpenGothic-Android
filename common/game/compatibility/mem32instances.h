@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 //#include "mem32.h"
 
@@ -165,6 +166,23 @@ struct oGame {
   int32_t VISUALLIST_NUMALLOC;
   int32_t VISUALLIST_NUMINARRAY;
   };
+
+// zCSkyControler_Outdoor of Gothic 2: only the members that the scripts use, at their places in the engine
+struct zCSkyControler_Outdoor {
+  uint8_t head[0x570];
+  int32_t M_BDARKSKY;
+  uint8_t fog[0x59c-0x574];
+  int32_t USERFARZSCALABILITY;
+  uint8_t layers[0x69c-0x5a0];
+  int32_t RAINFX_OUTDOORRAINFXWEIGHT;
+  uint8_t rain[0x6b0-0x6a0];
+  int32_t RAINFX_RENDERLIGHTNING;
+  int32_t RAINFX_M_BRAINING;
+  int32_t RAINFX_M_IRAINCTR;
+  uint8_t tail[8];
+  };
+static_assert(offsetof(zCSkyControler_Outdoor,M_BDARKSKY)==0x570,"zCSkyControler_Outdoor");
+static_assert(offsetof(zCSkyControler_Outdoor,RAINFX_RENDERLIGHTNING)==0x6b0,"zCSkyControler_Outdoor");
 
 struct oWorld {
   int32_t _VTBL;

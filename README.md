@@ -48,7 +48,7 @@ Each title has its own library entry. The full Gradle-built APK includes the ded
 | **Unified game library** | Separate game installations, individual launch cards, file import and built-in update notifications. |
 | **Touch-first gameplay** | Virtual movement stick, swipe camera, contextual actions, touch menus and inventory management. |
 | **Mobile graphics settings** | Adjustable 3D resolution, shadows, effects, FPS limit and interface scaling in the OpenGothic engine. |
-| **Steam integration** | Optional account sign-in, game downloads, language selection and resumable downloads. |
+| **Steam integration** | Optional account sign-in, game downloads, language, version and addon (DLC) selection and resumable downloads. |
 | **Mod library** | Browse and install Gothic I/II community mods from Spine and Sefaris, subject to compatibility. |
 | **JavaScript modding** | Import ZIP mods, manage them in the launcher or in-game, and use the built-in developer console. |
 | **Save management** | On-screen keyboard, save renaming, overwriting and deletion; accessible save locations where supported. |
@@ -83,7 +83,7 @@ Open the app and either sign in to Steam or select **Continue without an account
 
 Choose one of the following:
 
-- **Download** — download the supported game files from Steam using your account, and select the language.
+- **Download** — download the supported game files from Steam using your account, and select the version of the game, the language and the addons (DLC).
 - **Import** — select a ZIP containing your existing game installation.
 - **A folder on the phone** — select an existing unpacked installation without copying the entire game into app-specific storage.
 
@@ -174,6 +174,10 @@ Lowering the internal rendering resolution reduces GPU load while keeping the in
 By default, the OpenGothic game may close when Android destroys its rendering surface (for example, when switching apps or locking the screen). Enable **Game in the background** under System settings if you want to keep it running across these transitions, subject to Android's process management.
 
 ## Modding
+
+### Mods copied from the PC
+
+Copy the `.ini` file of an installed mod to `System` and its `.mod` files to `Data/ModVDF`. The window of **Play** then has the field **Mod** with the list of every mod that has an `.ini` there; the last choice is remembered, and each mod has saves of its own. New Balance is started with its own engine.
 
 ### Community mods: Spine & Sefaris
 
@@ -333,7 +337,21 @@ This project builds on the work of the Gothic community and the contributors to:
 - [matixds99/Gothic-3-Android](https://github.com/matixds99/Gothic-3-Android) — dedicated Gothic 3 engine port.
 - [Clockwork Origins / Spine](https://github.com/ClockworkOrigins/Spine) and [Sefaris](https://sefaris.eu) — community mod catalogs.
 
-OpenGothic is distributed under the [MIT License](LICENSE). Bundled dependencies and external ports retain their respective licenses. Gothic game assets, scripts and trademarks belong to their respective owners; this is an unofficial community project and does not distribute the original game files.
+The code of this repository is distributed under the [MIT License](LICENSE), except for the parts that keep a license of their own: `common/bink` (LGPL 2.1 or later, from FFmpeg), `shader/antialiasing/cmaa2` (Apache 2.0, Intel), the submodules and the libraries of the Android application. The whole list with the texts of the licenses is in [android/launcher-assets/licenses](android/launcher-assets/licenses) and in the launcher under **☰ → About, privacy, licenses**.
+
+### Legal notice
+
+- This is an unofficial, free project made by fans. It is not connected with, supported or approved by THQ Nordic, Piranha Bytes, the authors of The Chronicles of Myrtana: Archolos, the authors of New Balance, Valve (Steam) or any other owner of the games and brands named here. The names only say which files the application can open; the trademarks belong to their owners.
+- You need your own, legal copy of every game. The application does not contain the files of the games or of the mods. Do not share the files of the games.
+- The sign-in to Steam uses [JavaSteam](https://github.com/Longi94/JavaSteam), a library that Valve has neither made nor approved. It is optional: the games can also be imported from a ZIP or played from a folder.
+- The application has no server of its own and sends no statistics. What it keeps on the phone and which services it connects to is described in the launcher under **Privacy**.
+
+### Informacja prawna (PL)
+
+- To nieoficjalny, darmowy projekt fanów. Nie jest powiązany z THQ Nordic, Piranha Bytes, autorami Kronik Myrtany: Archolos, autorami New Balance, Valve (Steam) ani innymi właścicielami wymienionych tu gier i marek, a żaden z nich go nie wspiera ani nie zatwierdził. Nazwy mówią tylko, czyje pliki aplikacja potrafi otworzyć; znaki towarowe należą do ich właścicieli.
+- Do każdej gry potrzebna jest własna, legalna kopia. Aplikacja nie zawiera plików gier ani modów. Nie udostępniaj plików gier innym.
+- Logowanie do Steam używa JavaSteam, biblioteki, której Valve nie stworzyło ani nie zatwierdziło. Jest opcjonalne: gry można też zaimportować z pliku ZIP albo uruchomić z folderu.
+- Aplikacja nie ma własnego serwera i nie wysyła statystyk. Co zapisuje na telefonie i z czym się łączy, opisuje w launcherze zakładka **Prywatność**.
 
 ---
 

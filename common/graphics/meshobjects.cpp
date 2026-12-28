@@ -80,9 +80,9 @@ void MeshObjects::Mesh::setWind(zenkit::AnimationType m, float intensity) {
     sub[i].setWind(m,intensity);
   }
 
-void MeshObjects::Mesh::startMMAnim(std::string_view anim, float intensity, uint64_t timeUntil) {
+void MeshObjects::Mesh::startMMAnim(std::string_view anim, float intensity, uint64_t timeUntil, bool restart) {
   for(size_t i=0;i<subCount;++i)
-    sub[i].startMMAnim(anim,intensity,timeUntil);
+    sub[i].startMMAnim(anim,intensity,timeUntil,restart);
   }
 
 Bounds MeshObjects::Mesh::bounds() const {

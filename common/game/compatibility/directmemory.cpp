@@ -160,6 +160,7 @@ DirectMemory::DirectMemory(GameScript& owner, zenkit::DaedalusVm& vm) : gameScri
     Log::i("DMA mod detected: ", version);
     }
 
+  setupUnionCallbacks();
   setupFunctionTable();
   setupIkarusLoops();
   setupEngineText();
@@ -196,6 +197,7 @@ DirectMemory::DirectMemory(GameScript& owner, zenkit::DaedalusVm& vm) : gameScri
   setupUiFunctions();
   setupFontFunctions();
   setupNpcFunctions();
+  setupArcholos2Functions();
   setupWorldFunctions();
 
   // various
@@ -295,6 +297,7 @@ bool DirectMemory::isRequired(zenkit::DaedalusScript& vm) {
 void DirectMemory::tick(uint64_t dt) {
   // LeGo FrameFunctions must see this frame's timer, not the previous frame.
   tickTimers(dt);
+  syncSkyControler();
   tickTelekinesis();
   if(auto* pl = gameScript.world().player()) {
     auto* mob = pl->interactive();
@@ -312,6 +315,7 @@ void DirectMemory::tick(uint64_t dt) {
   if(auto* sym = vm.find_symbol_by_name("_FF_Hook")) {
     vm.call_function(sym);
     }
+  tickUnionCallbacks();
 
   if(!hooksReported && !hooksUnanswered.empty()) {
     hooksReported = true;
@@ -410,6 +414,25 @@ void DirectMemory::tickTimers(uint64_t dt) {
   zTimer.FORCEDMAXFRAMETIME = 1000;
 
   syncWorldTimer();
+  }
+
+/// The sky controller of the engine: the scripts write the dark sky and the lightning of the rain, they read whether it rains
+void DirectMemory::syncSkyControler() {
+  auto* sky = mem32.deref<zCSkyControler_Outdoor>(skyCtrl_Ptr);
+  if(sky==nullptr)
+    return;
+  auto& world = gameScript.world();
+  if(!skyCtrlInit) {
+    // a save: the weather of the world goes to the scripts first
+    skyCtrlInit                 = true;
+    sky->M_BDARKSKY             = world.skyOrder().darkSky   ? 1 : 0;
+    sky->RAINFX_RENDERLIGHTNING = world.skyOrder().lightning ? 1 : 0;
+    if(sky->USERFARZSCALABILITY==0)
+      sky->USERFARZSCALABILITY  = floatBitsToInt(1.f);
+    }
+  world.orderSky(sky->M_BDARKSKY!=0, sky->RAINFX_RENDERLIGHTNING!=0);
+  sky->RAINFX_M_BRAINING          = world.isRaining() ? 1 : 0;
+  sky->RAINFX_OUTDOORRAINFXWEIGHT = floatBitsToInt(world.isRaining() ? 1.f : 0.f);
   }
 
 void DirectMemory::syncWorldTimer() {
@@ -810,6 +833,10 @@ void DirectMemory::setupEngineMemory() {
   auto& mem_world = *mem32.deref<oWorld>(memGame._ZCSESSION_WORLD);
   mem_world.WAYNET       = BAD_BUILTIN_PTR; //TODO: add implement some proxy to waynet
   mem_world.VOBLIST_NPCS = 0; //BAD_BUILTIN_PTR; // zCListSort*
+  // the scripts order the rain, its lightning and the dark sky here
+  skyCtrl_Ptr = mem32.alloc(sizeof(zCSkyControler_Outdoor),"zCSkyControler_Outdoor");
+  mem_world.SKYCONTROLEROUTDOOR = skyCtrl_Ptr;
+  mem_world.ACTIVESKYCONTROLER  = int32_t(skyCtrl_Ptr);
 
   gameman_Ptr = mem32.alloc(512,"CGameManager");
   if(auto v = vm.find_symbol_by_name("CurrSymbolTableLength")) {
@@ -865,6 +892,9 @@ void DirectMemory::setupEngineMemory() {
   mem32.deref<oCViewStatusBar>(memGame.HPBAR)   ->VALUE_BAR = mem32.alloc(sizeof(zCView));
   mem32.deref<oCViewStatusBar>(memGame.FOCUSBAR)->RANGE_BAR = mem32.alloc(sizeof(zCView));
   mem32.deref<oCViewStatusBar>(memGame.FOCUSBAR)->VALUE_BAR = mem32.alloc(sizeof(zCView));
+  // CoM 2.0 sets the alpha of the parts of all three bars after a black screen
+  mem32.deref<oCViewStatusBar>(memGame.MANABAR) ->RANGE_BAR = mem32.alloc(sizeof(zCView));
+  mem32.deref<oCViewStatusBar>(memGame.MANABAR) ->VALUE_BAR = mem32.alloc(sizeof(zCView));
   }
 
 void DirectMemory::setupEngineText() {
@@ -1125,6 +1155,9 @@ std::string_view DirectMemory::demangleAddress(uint32_t addr){
   }
 
 std::string_view DirectMemory::menuMain() const {
+  // the engine patch of Archolos 2.0: a running game has a menu of its own (with "Resume" and "Save")
+  if(unionCalls.active && ::menuMain==menuName)
+    return "MENU_GAME";
   return menuName;
   }
 
@@ -1717,6 +1750,15 @@ auto DirectMemory::_takeref(zenkit::DaedalusVm& vm) -> zenkit::DaedalusNakedCall
         const ptr32_t ptr = d->address;
         vm.push_int(int32_t(ptr + ref->offset_as_member()));
         return zenkit::DaedalusNakedCall();
+        }
+      // the attributes of a character that the script holds as C_NPC: the same place in oCNpc
+      if(dynamic_cast<zenkit::INpc*>(context.get())!=nullptr && ref->name()=="C_NPC.ATTRIBUTE") {
+        const ptr32_t handle = handles.pointerTo(context);
+        auto*         a      = vm.find_symbol_by_name("OCNPC.ATTRIBUTE");
+        if(handle!=0 && a!=nullptr) {
+          vm.push_int(int32_t(handle + ptr32_t(a->offset_as_member())));
+          return zenkit::DaedalusNakedCall();
+          }
         }
       // a member of an item that the script holds as C_ITEM: its place in the memory of the handle is the member of oCItem
       if(dynamic_cast<zenkit::IItem*>(context.get())!=nullptr) {
@@ -2841,6 +2883,12 @@ void DirectMemory::setupNpcFunctions() {
       npc->dropFromSlot(slot);
     });
 
+  const ptr32_t ZCSKYCONTROLER_OUTDOOR__SETRAINFXWEIGHT = 6206000; // 0x5eb230: the strength at the start, the duration in days
+  cpu.register_thiscall(ZCSKYCONTROLER_OUTDOOR__SETRAINFXWEIGHT,[this](ptr32_t self, int32_t weight, int32_t days) {
+    if(self==skyCtrl_Ptr)
+      gameScript.world().orderRain(intBitsToFloat(weight),intBitsToFloat(days));
+    });
+
   const ptr32_t OCNPC__ISSPELLACTIVE = 7590720; // 0x73d340
   cpu.register_thiscall(OCNPC__ISSPELLACTIVE,[npcAt](ptr32_t self, int32_t spell) -> int32_t {
     auto* npc = npcAt(self);
@@ -3064,6 +3112,9 @@ void DirectMemory::setupWorldFunctions() {
   cpu.register_thiscall(OCWORLD__SEARCHVOBBYNAME_G2, [this](ptr32_t, std::string vob) -> ptr32_t {
     auto found = searchVobsByName(vob);
     if(found.empty()) {
+      // a mob: the tables of the dice of CoM (NPC_GETMOBBYVOBNAME)
+      if(auto* mob = gameScript.world().mobsiByName(vob))
+        return mobPointer(*mob);
       Log::d("Ikarus: MEM_SearchVobByName: there is no vob ", vob);
       return 0;
       }

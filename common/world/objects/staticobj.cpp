@@ -52,6 +52,10 @@ void StaticObj::setVobVisual(bool show, bool collideDynamic) {
   visual.setShown(shown && !filtered,collideDynamic ? 1 : 0,world,transform());
   }
 
+void StaticObj::startMorphAnim(std::string_view name) {
+  visual.startMorphAnim(name);
+  }
+
 bool StaticObj::ambientVobsHidden() {
   return Gothic::settingsHas("ENGINE","zAmbientVobsEnabled") && Gothic::settingsGetI("ENGINE","zAmbientVobsEnabled")==0;
   }

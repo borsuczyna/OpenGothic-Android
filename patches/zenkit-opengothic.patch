@@ -353,10 +353,10 @@ index f40ae33..10684b4 100644
  		return std::span<DaedalusSymbol const>(_m_symbols.begin() + parent->index() + 1,
  		                                       _m_symbols.begin() + parent->index() + parent->count() + 1);
 diff --git a/src/DaedalusVm.cc b/src/DaedalusVm.cc
-index 0b4420e..9470b4a 100644
+index 0b4420e..9b658ec 100644
 --- a/src/DaedalusVm.cc
 +++ b/src/DaedalusVm.cc
-@@ -105,11 +105,21 @@ namespace zenkit {
+@@ -105,12 +105,25 @@ namespace zenkit {
  
  	void DaedalusVm::unsafe_call(DaedalusSymbol const* sym) {
  		push_call(sym);
@@ -381,9 +381,13 @@ index 0b4420e..9470b4a 100644
 +			throw;
 +		}
  
++		// OpenGothic: the exception handler can leave this call from a function that it called (RETURN)
++		while (_m_call_stack.size() > depth)
++			pop_call();
  		pop_call();
  	}
-@@ -118,6 +128,46 @@ namespace zenkit {
+ 
+@@ -118,6 +131,46 @@ namespace zenkit {
  		this->jump(address);
  	}
  
@@ -430,7 +434,7 @@ index 0b4420e..9470b4a 100644
  	std::shared_ptr<DaedalusInstance> DaedalusVm::unsafe_get_gi() {
  		return _m_instance;
  	}
-@@ -232,12 +282,33 @@ namespace zenkit {
+@@ -232,12 +285,33 @@ namespace zenkit {
  				return false;
  			case DaedalusOpcode::BL: {
  				// Check if the function is overridden and if it is, call the resulting external.
@@ -467,7 +471,7 @@ index 0b4420e..9470b4a 100644
  					// The stack is left intact.
  					guard.inhibit();
  				} else {
-@@ -271,7 +342,20 @@ namespace zenkit {
+@@ -271,7 +345,20 @@ namespace zenkit {
  				}
  
  				push_call(sym);
@@ -489,7 +493,7 @@ index 0b4420e..9470b4a 100644
  				pop_call();
  
  				// The stack is left intact.
-@@ -330,7 +414,7 @@ namespace zenkit {
+@@ -330,7 +417,7 @@ namespace zenkit {
  					auto result = ref->get_int(idx, context.get()) + value;
  					ref->set_int(result, idx, context.get());
  				} else if (ref->is_member()) {
@@ -498,7 +502,7 @@ index 0b4420e..9470b4a 100644
  				}
  
  				break;
-@@ -348,7 +432,7 @@ namespace zenkit {
+@@ -348,7 +435,7 @@ namespace zenkit {
  					auto result = ref->get_int(idx, context.get()) - value;
  					ref->set_int(result, idx, context.get());
  				} else if (ref->is_member()) {
@@ -507,7 +511,7 @@ index 0b4420e..9470b4a 100644
  				}
  				break;
  			}
-@@ -365,7 +449,7 @@ namespace zenkit {
+@@ -365,7 +452,7 @@ namespace zenkit {
  					auto result = ref->get_int(idx, context.get()) * value;
  					ref->set_int(result, idx, context.get());
  				} else if (ref->is_member()) {
@@ -516,7 +520,7 @@ index 0b4420e..9470b4a 100644
  				}
  
  				break;
-@@ -387,7 +471,7 @@ namespace zenkit {
+@@ -387,7 +474,7 @@ namespace zenkit {
  					auto result = ref->get_int(idx, context.get()) / value;
  					ref->set_int(result, idx, context.get());
  				} else if (ref->is_member()) {
@@ -525,7 +529,7 @@ index 0b4420e..9470b4a 100644
  				}
  
  				break;
-@@ -514,7 +598,8 @@ namespace zenkit {
+@@ -514,7 +601,8 @@ namespace zenkit {
  		}
  
  		auto params = this->find_parameters_for_function(sym);
@@ -535,7 +539,7 @@ index 0b4420e..9470b4a 100644
  
  		// estimate stack storage for local copy of variables
  		std::uint32_t locals_size = 0;
-@@ -548,8 +633,9 @@ namespace zenkit {
+@@ -548,8 +636,9 @@ namespace zenkit {
  		// Move function arguments further back, since we're currently at the call instruction and the
  		// arguments for the next call have already been pushed.
  		_m_stack_ptr -= params.size();
@@ -547,7 +551,7 @@ index 0b4420e..9470b4a 100644
  		}
  
  		for (auto& l : locals) {
-@@ -602,7 +688,8 @@ namespace zenkit {
+@@ -602,7 +691,8 @@ namespace zenkit {
  			ret = std::move(_m_stack[--_m_stack_ptr]);
  		}
  
@@ -557,7 +561,7 @@ index 0b4420e..9470b4a 100644
  		for (size_t i = locals.size(); i > 0;) {
  			--i;
  			auto& l = locals[i];
-@@ -656,7 +743,13 @@ namespace zenkit {
+@@ -656,7 +746,13 @@ namespace zenkit {
  			throw DaedalusVmException {"stack overflow"};
  		}
  
@@ -572,7 +576,7 @@ index 0b4420e..9470b4a 100644
  	}
  
  	void DaedalusVm::push_string(std::string_view value) {
-@@ -699,6 +792,13 @@ namespace zenkit {
+@@ -699,6 +795,13 @@ namespace zenkit {
  			return std::get<int32_t>(v.value);
  		}
  
@@ -586,7 +590,7 @@ index 0b4420e..9470b4a 100644
  		throw DaedalusVmException {"tried to pop_int but frame does not contain a int."};
  	}
  
-@@ -787,7 +887,7 @@ namespace zenkit {
+@@ -787,7 +890,7 @@ namespace zenkit {
  				throw DaedalusNoContextError {s};
  			}
  
@@ -595,7 +599,7 @@ index 0b4420e..9470b4a 100644
  			return empty;
  		}
  
-@@ -1070,7 +1170,7 @@ namespace zenkit {
+@@ -1070,7 +1173,7 @@ namespace zenkit {
  				throw DaedalusNoContextError {sym};
  			}
  
@@ -604,7 +608,7 @@ index 0b4420e..9470b4a 100644
  			return 0;
  		}
  
-@@ -1090,7 +1190,7 @@ namespace zenkit {
+@@ -1090,7 +1193,7 @@ namespace zenkit {
  				throw DaedalusNoContextError {sym};
  			}
  
@@ -613,7 +617,7 @@ index 0b4420e..9470b4a 100644
  			return 0;
  		}
  
-@@ -1109,7 +1209,7 @@ namespace zenkit {
+@@ -1109,7 +1212,7 @@ namespace zenkit {
  		    !(_m_flags & DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS)) {
  			ref->set_int(value, index, context.get());
  		} else if (ref->is_member()) {
@@ -622,7 +626,7 @@ index 0b4420e..9470b4a 100644
  		}
  	}
  
-@@ -1125,7 +1225,7 @@ namespace zenkit {
+@@ -1125,7 +1228,7 @@ namespace zenkit {
  		    !(_m_flags & DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS)) {
  			ref->set_float(value, index, context.get());
  		} else if (ref->is_member()) {
@@ -631,7 +635,7 @@ index 0b4420e..9470b4a 100644
  		}
  	}
  
-@@ -1141,7 +1241,7 @@ namespace zenkit {
+@@ -1141,7 +1244,7 @@ namespace zenkit {
  		    !(_m_flags & DaedalusVmExecutionFlag::ALLOW_NULL_INSTANCE_ACCESS)) {
  			ref->set_string(value, index, context.get());
  		} else if (ref->is_member()) {
@@ -662,6 +666,27 @@ index 7327e5a..84cd37b 100644
  		auto path = _m_path / world_name;
  		path.replace_extension("SAV");
  
+diff --git a/src/archive/ArchiveBinary.cc b/src/archive/ArchiveBinary.cc
+index 6175abc..86c4f38 100644
+--- a/src/archive/ArchiveBinary.cc
++++ b/src/archive/ArchiveBinary.cc
+@@ -22,9 +22,15 @@ namespace zenkit {
+ 			}
+ 		}
+ 
+-		if (read->read_line_then_ignore("\n") != "END") {
++		if (read->read_line(false) != "END") {
+ 			throw ParserError {"ReadArchiveBinary", "second END missing"};
+ 		}
++
++		// Exactly one empty line ends the header. What follows is binary data, which may start with the byte of a line feed: the
++		// 3338 (0x0D0A) materials of a mesh were read as 0x4E00000D, because every line feed was skipped.
++		if (read->read_char() != '\n') {
++			read->seek(-1, Whence::CUR);
++		}
+ 	}
+ 
+ 	bool ReadArchiveBinary::read_object_begin(ArchiveObject& obj) {
 diff --git a/src/vobs/Misc.cc b/src/vobs/Misc.cc
 index c711191..df2eba3 100644
 --- a/src/vobs/Misc.cc

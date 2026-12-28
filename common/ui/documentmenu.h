@@ -41,6 +41,9 @@ class DocumentMenu : public Tempest::Widget {
     bool isActive() const { return active; }
     void close();
     void closeSpriteMap();
+    /// for the scripts: a document is on the screen; it closes with the next frame
+    static bool isShown() { return shown; }
+    static void requestClose() { closeAsked = shown; }
     void tick(uint64_t dt);
 
     void keyDownEvent(Tempest::KeyEvent &e);
@@ -54,5 +57,7 @@ class DocumentMenu : public Tempest::Widget {
     const KeyCodec&           keycodec;
     const Tempest::Texture2d* cursor = nullptr;
     bool                      active = false;
+    static bool               shown;
+    static bool               closeAsked;
   };
 

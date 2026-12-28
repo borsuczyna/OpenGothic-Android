@@ -58,6 +58,23 @@ namespace HookAdr {
   constexpr uint32_t ApplySomeSettings      = 0x4276B0; // the beginning
   constexpr uint32_t ApplySomeSettingsEnd   = 0x42926A; // the end
 
+  // CoM 2.0
+  constexpr uint32_t MenuEnabled            = 0x42AD3C; // CGameManager::MenuEnabled: eax = the menu, [edx] = the saving
+  constexpr uint32_t GodMode                = 0x43324C; // the cheat GODMODE
+  constexpr uint32_t InfoManagerUpdate      = 0x660BB0; // oCInformationManager::Update, every frame of a dialog
+  constexpr uint32_t TradeBegin             = 0x662E60; // oCInformationManager::OnTradeBegin
+  constexpr uint32_t DialogChoicesReset     = 0x68EF70; // zCViewDialogChoice::RemoveAllChoices
+  constexpr uint32_t ArrowCollision         = 0x6A1A0A; // ebp = oCAIArrow* (+92 the shooter), [esp+24] the chance to hit, [esp+28] = the target
+  constexpr uint32_t ItemInitByScript       = 0x711D8F; // oCItem::InitByScript, the end: esi = oCItem*
+  constexpr uint32_t ItemGetDescription     = 0x7120E0; // oCItem::GetDescription: ecx = oCItem*
+  constexpr uint32_t ItemStateFunc          = 0x712B8D; // oCItem::GetStateEffectFunc: ecx = oCItem*
+  constexpr uint32_t ItemRender             = 0x713AC0; // oCItem::RenderItem: ecx = oCItem*, [esp+8] = the view of the slot
+  constexpr uint32_t PickLockBreak          = 0x724001; // oCMobLockable::PickLock: the hook leaves in ecx the limit of rand()
+  constexpr uint32_t PlayerStatusCondition  = 0x6C316B; // oCGame::UpdatePlayerStatus: eax = the bars are drawn
+  constexpr uint32_t DoDie                  = 0x736898; // oCNpc::DoDie: esi = oCNpc*, in the place of DropAllInHand
+  constexpr uint32_t ShootArrow             = 0x7446B0; // oCNpc::DoShootArrow: ecx = oCNpc*
+  constexpr uint32_t OpenDeadNpc            = 0x762996; // oCNpc::OpenDeadNpc: eax = the body
+
   // Spine (its scripts in many mods): the vibration of the gamepad in an earthquake
   constexpr uint32_t EarthquakeTrigger      = 0x613F90; // zCEarthquake::OnTrigger: ecx = zCEarthquake*, [esp+4] other, [esp+8] instigator
   constexpr uint32_t EarthquakeUntrigger    = 0x613FE0; // zCEarthquake::OnUntrigger

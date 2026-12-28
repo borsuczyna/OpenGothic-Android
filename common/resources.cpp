@@ -113,7 +113,7 @@ Resources::Resources(Tempest::Device &device)
 
   DmLoader_addResolver(dmLoader, [](void* ctx, char const* name, size_t* len) -> void* {
       auto* slf = reinterpret_cast<Resources*>(ctx);
-      auto* node = slf->gothicAssets.find(name);
+      auto* node = slf->implFindFile(name);
 
       if (node == nullptr) {
         return nullptr;
@@ -133,6 +133,11 @@ Resources::Resources(Tempest::Device &device)
   }
 
 void Resources::mountWork(const std::filesystem::path& path) {
+  // Chronicles of Myrtana 2.0 has all its files in the volumes and no _work folder
+  std::error_code ec;
+  if(!std::filesystem::is_directory(path,ec))
+    return;
+  inst->dropFileIndex();
   inst->gothicAssets.mkdir("/_work");
   inst->gothicAssets.mount_host(path, "/_work", zenkit::VfsOverwriteBehavior::NONE);
   }
@@ -398,6 +403,7 @@ void Resources::loadVdfs(const std::vector<std::u16string>& modvdfs, bool modFil
   Log::i("archives (",archives.size(),", the first one wins): ",list);
   }
 
+  inst->dropFileIndex();
   for(auto& i:archives) {
     try {
 #ifdef __IOS__
@@ -453,6 +459,7 @@ void Resources::unloadAll() {
 
   std::lock_guard musicGuard(inst->musicSync);
   std::lock_guard<std::recursive_mutex> g(inst->sync);
+  inst->dropFileIndex();
   inst->gothicAssets = zenkit::Vfs();
   inst->texCache.clear();
   inst->upscaledTexCache.clear();
@@ -477,13 +484,13 @@ Resources::~Resources() {
 
 bool Resources::hasFile(std::string_view name) {
   std::lock_guard<std::recursive_mutex> g(inst->sync);
-  return inst->gothicAssets.find(name) != nullptr;
+  return inst->implFindFile(name) != nullptr;
   }
 
 bool Resources::getFileData(std::string_view name, std::vector<uint8_t> &dat) {
   dat.clear();
 
-  const auto* entry = Resources::vdfsIndex().find(name);
+  const auto* entry = Resources::findFile(name);
   if(entry==nullptr)
     return false;
 
@@ -505,14 +512,14 @@ std::vector<uint8_t> Resources::getFileData(std::string_view name) {
   }
 
 std::unique_ptr<zenkit::Read> Resources::getFileBuffer(std::string_view name) {
-  const auto* entry = Resources::vdfsIndex().find(name);
+  const auto* entry = Resources::findFile(name);
   if (entry == nullptr)
     throw std::runtime_error("failed to open resource: " + std::string{name});
   return entry->open_read();
   }
 
 std::unique_ptr<zenkit::ReadArchive> Resources::openReader(std::string_view name, std::unique_ptr<zenkit::Read>& read) {
-  const auto* entry = Resources::vdfsIndex().find(name);
+  const auto* entry = Resources::findFile(name);
   if(entry == nullptr)
     throw std::runtime_error("failed to open resource: " + std::string{name});
   auto buf = entry->open_read();
@@ -557,7 +564,7 @@ void Resources::detectVdf(std::vector<Archive>& ret, const std::u16string &root)
       ar.name  = root+vdf;
       ar.time  = vdfTimestamp(ar.name);
       ar.ord   = uint16_t(ret.size());
-      ar.isMod = vdf.rfind(u".mod")==vdf.size()-4;
+      ar.isMod = ext==u".mod";   // in any case: ODYSSEE.MOD was taken for a volume of the game and loaded without its mod
 
       if(std::filesystem::file_size(ar.name)>0)
         ret.emplace_back(std::move(ar));
@@ -632,6 +639,55 @@ const zenkit::Vfs& Resources::vdfsIndex() {
   return inst->gothicAssets;
   }
 
+const zenkit::VfsNode* Resources::findFile(std::string_view name) {
+  return inst->implFindFile(name);
+  }
+
+static char lowerAscii(char c) {
+  return ('A'<=c && c<='Z') ? char(c-'A'+'a') : c;
+  }
+
+size_t Resources::FileNameHash::operator()(std::string_view s) const {
+  uint64_t h = 14695981039346656037ull;
+  for(char c:s)
+    h = (h ^ uint8_t(lowerAscii(c)))*1099511628211ull;
+  return size_t(h);
+  }
+
+bool Resources::FileNameEq::operator()(std::string_view a, std::string_view b) const {
+  return std::equal(a.begin(),a.end(),b.begin(),b.end(),[](char x, char y){ return lowerAscii(x)==lowerAscii(y); });
+  }
+
+/// The same answer as Vfs::find: the folders are visited in the same order and the first file of the name is the one
+const zenkit::VfsNode* Resources::implFindFile(std::string_view name) {
+  if(!fileIndexReady.load(std::memory_order_acquire)) {
+    std::lock_guard<std::mutex> g(fileIndexSync);
+    if(!fileIndexReady.load(std::memory_order_relaxed)) {
+      std::vector<const zenkit::VfsNode*> tree = {&gothicAssets.root()};
+      while(!tree.empty()) {
+        auto* node = tree.back();
+        tree.pop_back();
+        for(auto& c:node->children()) {
+          fileIndex.try_emplace(c.name(),&c);
+          if(c.type()!=zenkit::VfsNodeType::FILE)
+            tree.push_back(&c);
+          }
+        }
+      fileIndexReady.store(true,std::memory_order_release);
+      }
+    }
+  while(!name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
+    name.remove_suffix(1);
+  auto it = fileIndex.find(name);
+  return it==fileIndex.end() ? nullptr : it->second;
+  }
+
+void Resources::dropFileIndex() {
+  std::lock_guard<std::mutex> g(fileIndexSync);
+  fileIndexReady.store(false,std::memory_order_release);
+  fileIndex.clear();
+  }
+
 const Tempest::IndexBuffer<uint16_t>& Resources::cubeIbo() {
   return inst->cube;
   }
@@ -690,7 +746,7 @@ Texture2d Resources::implLoadTextureUncached(std::string_view name, bool forceMi
     nameAlt.resize(nameAlt.size() + 2);
     std::memcpy(&nameAlt[0]+nameAlt.size()-6, "-C.TEX", 6);
 
-    if(const auto* entry = Resources::vdfsIndex().find(nameAlt)) {
+    if(const auto* entry = Resources::findFile(nameAlt)) {
       zenkit::Texture tex;
 
       auto reader = entry->open_read();
@@ -721,7 +777,7 @@ Texture2d Resources::implLoadTextureUncached(std::string_view name, bool forceMi
       }
     }
 
-  if(auto* entry = Resources::vdfsIndex().find(name)) {
+  if(auto* entry = Resources::findFile(name)) {
     auto reader = entry->open_read();
     return implLoadTextureUncached(name, *reader, forceMips, mipSkip);
     }
@@ -773,7 +829,7 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
   if(FileExt::hasExt(name,"3DS")) {
     FileExt::exchangeExt(name,"3DS","MRM");
 
-    const auto* entry = Resources::vdfsIndex().find(name);
+    const auto* entry = Resources::findFile(name);
     if(entry == nullptr)
       return nullptr;
 
@@ -792,7 +848,7 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
   if(FileExt::hasExt(name,"MMS") || FileExt::hasExt(name,"MMB")) {
     FileExt::exchangeExt(name,"MMS","MMB");
 
-    const auto* entry = Resources::vdfsIndex().find(name);
+    const auto* entry = Resources::findFile(name);
     if(entry == nullptr) {
       // a missing head is a character without a head in Gothic, not a game that cannot be loaded (the exception ended the
       // loading of the new game of Nostalgic Edition); implLoadMesh logs it as any missing mesh
@@ -825,13 +881,13 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
       mdhName = name;
     FileExt::assignExt(mdhName,"MDH");
 
-    const auto* entryMdh = Resources::vdfsIndex().find(mdhName);
+    const auto* entryMdh = Resources::findFile(mdhName);
     if(entryMdh==nullptr) {
       // the hierarchy of a model is named after the model, its mesh after the mesh (CoM: HumanS_Hay.mds is KM_STRAW.MDM with
       // HUMANS_HAY.MDH, the hay that a character hides in)
       auto byModel = std::string(name);
       FileExt::assignExt(byModel,"MDH");
-      if(const auto* e = Resources::vdfsIndex().find(byModel)) {
+      if(const auto* e = Resources::findFile(byModel)) {
         entryMdh = e;
         mdhName  = byModel;
         }
@@ -846,7 +902,7 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
       std::unique_ptr<Skeleton> sk{new Skeleton(mdh,anim,name)};
       std::unique_ptr<ProtoMesh> t;
 
-      if(const auto* entry = Resources::vdfsIndex().find(mesh)) {
+      if(const auto* entry = Resources::findFile(mesh)) {
         auto reader = entry->open_read();
 
         zenkit::ModelMesh mdm {};
@@ -861,7 +917,7 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
 
     // MDL files contain both the hirarchy and mesh, try to find one as a fallback
     FileExt::exchangeExt(mdhName,"MDH","MDL");
-    if(const auto* entryMdl = Resources::vdfsIndex().find(mdhName)) {
+    if(const auto* entryMdl = Resources::findFile(mdhName)) {
       if(entryMdl==nullptr)
         throw std::runtime_error("failed to open resource: " + mdhName);
 
@@ -881,7 +937,7 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
     if(!hasFile(name))
       return nullptr;
 
-    const auto* entry = Resources::vdfsIndex().find(name);
+    const auto* entry = Resources::findFile(name);
     if(entry == nullptr)
       return nullptr;
 
@@ -897,7 +953,7 @@ std::unique_ptr<ProtoMesh> Resources::implLoadMeshMain(std::string name) {
     if(!hasFile(name))
       return nullptr;
 
-    const auto* entry = Resources::vdfsIndex().find(name);
+    const auto* entry = Resources::findFile(name);
     if(entry == nullptr)
       throw std::runtime_error("failed to open resource: " + name);
     zenkit::Model mdm;
@@ -941,7 +997,7 @@ PfxEmitterMesh* Resources::implLoadEmiterMesh(std::string_view name) {
   if(FileExt::hasExt(cname,"3DS")) {
     FileExt::exchangeExt(cname,"3DS","MRM");
 
-    const auto* entry = Resources::vdfsIndex().find(cname);
+    const auto* entry = Resources::findFile(cname);
     if (entry == nullptr) return nullptr;
     zenkit::MultiResolutionMesh zmsh;
     auto reader = entry->open_read();
@@ -957,7 +1013,7 @@ PfxEmitterMesh* Resources::implLoadEmiterMesh(std::string_view name) {
 
   // The meshes of the items (weapons, ammunition) come here under the name that ProtoMesh keeps: the compiled one (3DS -> MRM, MMS -> MMB)
   if(FileExt::hasExt(cname,"MRM")) {
-    const auto* entry = Resources::vdfsIndex().find(cname);
+    const auto* entry = Resources::findFile(cname);
     if(entry == nullptr) return nullptr;
     zenkit::MultiResolutionMesh zmsh;
     auto reader = entry->open_read();
@@ -972,7 +1028,7 @@ PfxEmitterMesh* Resources::implLoadEmiterMesh(std::string_view name) {
     }
 
   if(FileExt::hasExt(cname,"MMB")) {
-    const auto* entry = Resources::vdfsIndex().find(cname);
+    const auto* entry = Resources::findFile(cname);
     if(entry == nullptr) return nullptr;
     zenkit::MorphMesh zmm;
     auto reader = entry->open_read();
@@ -990,7 +1046,7 @@ PfxEmitterMesh* Resources::implLoadEmiterMesh(std::string_view name) {
     if(!hasFile(name))
       return nullptr;
 
-    const auto* entry = Resources::vdfsIndex().find(cname);
+    const auto* entry = Resources::findFile(cname);
     if(entry == nullptr)
       throw std::runtime_error("failed to open resource: " + cname);
     zenkit::ModelMesh mdm;
@@ -1055,11 +1111,11 @@ std::unique_ptr<Animation> Resources::implLoadAnimation(std::string name) {
   if(Gothic::inst().version().game==2)
     FileExt::exchangeExt(name,"MDS","MSB");
 
-  const auto* entry = Resources::vdfsIndex().find(name);
+  const auto* entry = Resources::findFile(name);
   if(entry == nullptr && source!=name) {
     // no compiled MSB: the engine of Gothic II compiles the MDS of the mod at the start (Golden Gate 2: CHESTBIG_XARDAS.MDS is in
     // GoldenGate2.mod, its MSB is not), ZenKit reads the source too
-    entry = Resources::vdfsIndex().find(source);
+    entry = Resources::findFile(source);
     if(entry != nullptr)
       name = source;
     }
@@ -1159,7 +1215,7 @@ GthFont &Resources::implLoadFont(std::string_view name, FontType type, const flo
       break;
     }
 
-  const auto* entry = Resources::vdfsIndex().find(fnt);
+  const auto* entry = Resources::findFile(fnt);
   if(entry == nullptr) {
     Log::e("failed to open resource: ", fnt);
     // throw std::runtime_error("failed to open resource: " + std::string{fnt});
@@ -1190,16 +1246,20 @@ const Texture2d* Resources::loadUpscaledTexture(std::string_view name, bool tile
   std::string key(name);
   if(font!=nullptr)
     key.insert(0,"font:");
+  std::string prefix(name.substr(0,13));
+  for(auto& c:prefix)
+    c = char(std::toupper(static_cast<unsigned char>(c)));
+  const bool logo = prefix=="CREDITS_LOGO_";
   auto it = inst->upscaledTexCache.find(key);
   if(it==inst->upscaledTexCache.end()) {
     std::unique_ptr<Texture2d> texture;
     try {
       Pixmap pixels;
       const auto compiled = std::string(name.substr(0,name.rfind('.')))+"-C.TEX";
-      if(const auto* entry = vdfsIndex().find(compiled)) {
+      if(const auto* entry = findFile(compiled)) {
         zenkit::Texture source;
         source.load(entry->open_read().get());
-        if(std::max(source.width(),source.height())<=1024) {
+        if(std::max(source.width(),source.height())<=(font!=nullptr || logo ? 2048u : 1024u)) {
           pixels = Pixmap(source.width(),source.height(),TextureFormat::RGBA8);
           const auto rgba = source.as_rgba8(0);
           if(rgba.size()==pixels.dataSize())
@@ -1216,7 +1276,20 @@ const Texture2d* Resources::loadUpscaledTexture(std::string_view name, bool tile
             pixels = Pixmap(original,TextureFormat::RGBA8);
           }
         }
-      if(!pixels.isEmpty()) {
+      if(!pixels.isEmpty() && (font!=nullptr || logo)) {
+        // the fonts and the logos of the credits of CoM 2.0 are black, only their alpha has the letters: the color comes from the text
+        auto*  rgba  = reinterpret_cast<uint8_t*>(pixels.data());
+        bool   black = true;
+        for(size_t i=0; i+3<pixels.dataSize() && black; i+=4)
+          black = rgba[i+3]==0 || (rgba[i]<8 && rgba[i+1]<8 && rgba[i+2]<8);
+        if(black)
+          for(size_t i=0; i+3<pixels.dataSize(); i+=4)
+            rgba[i] = rgba[i+1] = rgba[i+2] = 255;
+        }
+      if(!pixels.isEmpty() && std::max(pixels.w(),pixels.h())>1024) {
+        texture = std::make_unique<Texture2d>(device().texture(pixels,true));
+        }
+      else if(!pixels.isEmpty()) {
         auto image = font!=nullptr ? FontArtwork::rasterize(pixels,*font,device().properties().tex2d.maxSize)
                                    : TextureQuality::upscaleArtwork(pixels,tile);
         texture = std::make_unique<Texture2d>(device().texture(image,true));
@@ -1466,7 +1539,7 @@ const Resources::VobTree* Resources::implLoadVobBundle(std::string_view filename
 
   std::vector<std::shared_ptr<zenkit::VirtualObject>> bundle;
   try {
-    const auto* entry = Resources::vdfsIndex().find(cname);
+    const auto* entry = Resources::findFile(cname);
     if(entry == nullptr)
       throw std::runtime_error("failed to open resource: " + cname);
 

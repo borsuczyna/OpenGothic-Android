@@ -42,6 +42,7 @@ class MoveTrigger : public AbstractTrigger {
 
     void     moveEvent() override;
     void     setVobVisual(bool show, bool collideDynamic) override;
+    void     startMorphAnim(std::string_view name) override;
     void     preProcessTrigger(State prev = Idle);
     void     postProcessTrigger();
 

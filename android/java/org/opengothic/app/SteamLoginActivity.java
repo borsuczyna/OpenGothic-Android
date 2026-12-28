@@ -71,6 +71,7 @@ public final class SteamLoginActivity extends Activity {
         SteamSession s = login;
         if (s != null)
             new Thread(s::close, "steam-close").start();
+        SteamLoginService.stop(this);
         ui.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -183,6 +184,7 @@ public final class SteamLoginActivity extends Activity {
         login = null;
         if (s != null)
             new Thread(s::close, "steam-close").start();
+        SteamLoginService.stop(this);
         showLogin("");
     }
 
@@ -224,6 +226,7 @@ public final class SteamLoginActivity extends Activity {
     private void beginLogin(final String account, final String password) {
         final int mine = ++generation;
         showBusy(Texts.t("Connecting to Steam...", "Łączenie ze Steam..."));
+        SteamLoginService.start(this);
         new Thread(() -> {
             SteamSession steam = null;
             SteamSession.Login result = null;
@@ -242,9 +245,12 @@ public final class SteamLoginActivity extends Activity {
                     }
 
                     @Override
-                    public void approve() {
-                        runUi(mine, () -> showBusy(Texts.t("Approve the login in the Steam app on your phone.",
-                                "Zatwierdź logowanie w aplikacji Steam na telefonie.")));
+                    public void approve(boolean again) {
+                        String ask = Texts.t("Approve the login in the Steam app, then come back. There is no hurry.",
+                                "Zatwierdź logowanie w aplikacji Steam i wróć tutaj. Nie musisz się spieszyć.");
+                        runUi(mine, () -> showBusy(again
+                                ? Texts.t("The last request has expired, Steam has sent a new one.", "Poprzednia prośba wygasła, Steam wysłał nową.") + "\n" + ask
+                                : ask));
                     }
                 });
                 kept = store.save(new SteamStore.Session(result.steamId, result.account, result.refreshToken));
@@ -255,13 +261,15 @@ public final class SteamLoginActivity extends Activity {
             } catch (Throwable e) {
                 error = "The login failed: " + e;
             } finally {
-                login = null;
+                if (login == steam)   // the next login may have begun already
+                    login = null;
                 if (steam != null)
                     steam.close();
             }
             final boolean ok = result != null && kept;
             final String failed = error;
             runUi(mine, () -> {
+                SteamLoginService.stop(this);
                 if (ok) {
                     // done: the launcher takes over
                     setResult(RESULT_OK);

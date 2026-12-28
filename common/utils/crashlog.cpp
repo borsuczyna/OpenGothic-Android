@@ -57,10 +57,36 @@ static void writeMiniDump(PEXCEPTION_POINTERS ex) {
   CloseHandle(file);
   }
 
+#if defined(_MSC_VER) && defined(_WIN64)
+/// The text of an exception of C++ that nobody caught (code 0xE06D7363): the filter runs before std::terminate, so terminateHandler does
+/// not see it. The record has the object and the list of its types, as the runtime of Visual C++ writes them (ehdata.h).
+static void describeCppException(const EXCEPTION_RECORD& r, char* out, size_t size) {
+  struct ThrowInfo  { uint32_t attributes; int32_t unwind, compat, types; };
+  struct TypeOf     { uint32_t properties; int32_t type, mdisp, pdisp, vdisp; };
+  struct Descriptor { const void* vtbl; void* spare; char name[1]; };
+
+  if(r.NumberParameters<4 || r.ExceptionInformation[1]==0 || r.ExceptionInformation[2]==0)
+    return;
+  const auto  base  = reinterpret_cast<const char*>(r.ExceptionInformation[3]);
+  const auto& info  = *reinterpret_cast<const ThrowInfo*>(r.ExceptionInformation[2]);
+  const auto  types = reinterpret_cast<const int32_t*>(base+info.types);
+  for(int32_t i=0; i<types[0]; ++i) {
+    const auto& t    = *reinterpret_cast<const TypeOf*>(base+types[i+1]);
+    const auto& name = reinterpret_cast<const Descriptor*>(base+t.type)->name;
+    if(i==0)
+      std::snprintf(out,size,", C++ %s",name);
+    if(std::strcmp(name,".?AVexception@std@@")==0 && t.pdisp<0) {
+      auto* e = reinterpret_cast<const std::exception*>(r.ExceptionInformation[1]+uintptr_t(t.mdisp));
+      std::snprintf(out+std::strlen(out),size-std::strlen(out),": %s",e->what());
+      }
+    }
+  }
+#endif
+
 static LONG WINAPI exceptionHandler(PEXCEPTION_POINTERS ex) {
   SetUnhandledExceptionFilter(nullptr);
   // the code and the place of the fault are the first line of crash.log (0xC0000005 access violation, 0xC00000FD stack overflow)
-  char sig[96] = "ExceptionFilter";
+  char sig[512] = "ExceptionFilter";
   if(ex!=nullptr && ex->ExceptionRecord!=nullptr) {
     auto& r = *ex->ExceptionRecord;
     std::snprintf(sig,sizeof(sig),"ExceptionFilter 0x%08lX at %p",static_cast<unsigned long>(r.ExceptionCode),r.ExceptionAddress);
@@ -68,6 +94,10 @@ static LONG WINAPI exceptionHandler(PEXCEPTION_POINTERS ex) {
       std::snprintf(sig+std::strlen(sig),sizeof(sig)-std::strlen(sig),", %s 0x%llx",
                     r.ExceptionInformation[0]==0 ? "read" : r.ExceptionInformation[0]==1 ? "write" : "execute",
                     static_cast<unsigned long long>(r.ExceptionInformation[1]));
+#if defined(_MSC_VER) && defined(_WIN64)
+    if(r.ExceptionCode==0xE06D7363)
+      describeCppException(r,sig+std::strlen(sig),sizeof(sig)-std::strlen(sig));
+#endif
     }
   writeMiniDump(ex);
   CrashLog::dumpStack(sig, nullptr);

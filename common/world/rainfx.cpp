@@ -17,6 +17,7 @@
 #include "resources.h"
 #include "world/objects/npc.h"
 #include "world/world.h"
+#include "world/skyorder.h"
 #include "camera.h"
 #include "gothic.h"
 
@@ -162,6 +163,9 @@ bool RainFx::isOutdoorWorld(std::string_view name) {
   std::string up(name);
   for(auto& c:up)
     c = char(std::toupper(static_cast<unsigned char>(c)));
+  // the island of the Chronicles of Myrtana: the engine has the same weather there
+  if(up.rfind("ARCHOLOS_MAINLAND",0)==0)
+    return true;
   return up.rfind("NEWWORLD",0)==0 || up.rfind("OLDWORLD",0)==0 || up.rfind("ADDONWORLD",0)==0 || up=="WORLD.ZEN" || up=="WORLD";
   }
 
@@ -193,14 +197,23 @@ float RainFx::strength(int level) {
 /// A rain is a storm fast: a part of the weather is enough for all of the cover.
 float RainFx::overcast() const {
   static const float cover[4] = {0.f, 0.5f, 0.78f, 1.f};
-  return std::min(1.f, weather*1.2f)*cover[std::clamp(level,0,3)];
+  return std::max(std::min(1.f, weather*1.2f)*cover[std::clamp(level,0,3)], dark*0.75f);
   }
 
 float RainFx::scheduled() const {
   if(forced>=0)
     return forced>0 ? 1.f : 0.f;
 
-  const gtime t    = owner.time();
+  const gtime t     = owner.time();
+  const auto& order = owner.skyOrder();
+  if(order.rain) {
+    const int64_t now = t.toInt();
+    if(order.from<=now && now<order.to)
+      return 1.f;
+    if(order.to/(24*60*60*1000)>=t.day())
+      return 0;   // the scripts have ended the rain: the next one is planned for the next day
+    }
+
   const Plan  plan = planOf(t.day());
   if(!plan.rain)
     return 0;
@@ -410,7 +423,7 @@ void RainFx::tick(uint64_t dt) {
     level      = 2;
     wetSetting = 2;
 #endif
-    outdoor = isOutdoorWorld(owner.name());
+    outdoor = isOutdoorWorld(owner.name()) || owner.skyOrder().rain;
     if(level!=loggedLevel || outdoor!=loggedOutdoor) {
       loggedLevel   = level;
       loggedOutdoor = outdoor;
@@ -439,7 +452,13 @@ void RainFx::tick(uint64_t dt) {
   // the weather comes and goes slowly
   const float target = (level>0 && outdoor) ? scheduled() : 0.f;
   const float step   = float(dt)/8000.f;
-  weather += std::clamp(target-weather,-step,step);
+  if(owner.takeRainAtOnce() && level>0) {
+    outdoor = true;
+    weather = 1.f;
+    } else {
+    weather += std::clamp(target-weather,-step,step);
+    }
+  dark += std::clamp((owner.skyOrder().darkSky ? 1.f : 0.f)-dark,-step,step);
 
   const float cover = std::min(1.f, float(dt)/500.f);
   shelter += ((inRoom ? 1.f : roofShare)-shelter)*cover;
@@ -503,4 +522,38 @@ void RainFx::tick(uint64_t dt) {
     }
 
   updateSound(pos, std::min(1.f, visible*(0.3f+0.7f*k))*0.85f);
+  updateLightning(pos,dt);
+  }
+
+/// The storm that the scripts ask for (rainFX.renderLightning): two short flashes light the clouds up, the thunder comes after them
+void RainFx::updateLightning(const Vec3& pos, uint64_t dt) {
+  if(flash>0.f)
+    flash = std::max(0.f, flash-float(dt)/260.f);
+
+  if(thunderIn>0) {
+    thunderIn = thunderIn>dt ? thunderIn-dt : 0;
+    if(thunderIn==0) {
+      thunder = ::Sound(owner,::Sound::T_Regular,"NEARTHUNDER.WAV",pos,100000.f,false);
+      thunder.setAmbient(true);
+      thunder.setVolume(0.35f+0.45f*(1.f-shelter));
+      thunder.play();
+      }
+    }
+
+  if(!owner.skyOrder().lightning || weather<0.5f) {
+    nextFlash = 0;
+    return;
+    }
+  if(nextFlash>dt) {
+    nextFlash -= dt;
+    return;
+    }
+  if(nextFlash>0) {
+    flash = 0.6f+0.4f*rnd();
+    if(thunderIn==0)
+      thunderIn = 250+uint64_t(rnd()*2200.f);
+    Log::d("[rain] a lightning ",flash,", the thunder in ",thunderIn," ms");
+    }
+  // one lightning of three has a second flash right after it
+  nextFlash = (flash>0.f && rnd()<0.33f) ? 180+uint64_t(rnd()*160.f) : 5000+uint64_t(rnd()*14000.f);
   }

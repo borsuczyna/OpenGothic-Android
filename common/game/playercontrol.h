@@ -50,6 +50,7 @@ class PlayerControl final {
     void  clearInput();
 
     void  setTarget(Npc* other);
+    void  logRefusedTalk() const;
     void  actionFocus(Npc& other);
     void  emptyFocus();
 
@@ -160,6 +161,8 @@ class PlayerControl final {
     bool           casting = false;
     size_t         pickLockProgress = 0;
 
+    uint64_t       jumpAskedAt = 0;
+    bool           jumpKeyDown = false;
     float          runAngleDest   = 0.f;
     float          padYaw         = 0.f;
     float          padSide        = 0.f;

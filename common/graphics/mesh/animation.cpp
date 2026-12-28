@@ -30,7 +30,8 @@ static uint64_t frameClamp(int32_t frame,uint32_t first,uint32_t numFrames,uint3
   }
 
 Animation::Animation(zenkit::ModelScript& p, std::string_view name, const bool ignoreErrChunks) {
-  ref = std::move(p.aliases);
+  ref    = std::move(p.aliases);
+  blends = std::move(p.blends);
 
   for(auto& ani : p.animations) {
     auto& data = loadMAN(ani, std::string(name) + '-' + ani.name + ".MAN");
@@ -111,6 +112,15 @@ const Animation::Sequence *Animation::sequenceAsc(std::string_view name) const {
   return nullptr;
   }
 
+std::string_view Animation::blendTarget(std::string_view name) const {
+  auto it = std::lower_bound(blends.begin(),blends.end(),name,[](const zenkit::MdsAnimationBlend& b,std::string_view n){
+    return b.name<n;
+    });
+  if(it!=blends.end() && it->name==name)
+    return it->next;
+  return "";
+  }
+
 void Animation::debug() const {
   for(auto& i:sequences)
     Log::d(i.name);
@@ -158,6 +168,16 @@ void Animation::setupIndex() {
     }
   ref.clear();
 
+  for(auto& b:blends) {
+    for(auto& i:b.name)
+      i = char(std::toupper(i));
+    for(auto& i:b.next)
+      i = char(std::toupper(i));
+    }
+  std::sort(blends.begin(),blends.end(),[](const zenkit::MdsAnimationBlend& a,const zenkit::MdsAnimationBlend& b){
+    return a.name<b.name;
+    });
+
   for(auto& sq:sequences) {
     for(auto& i:sq.name)
       i = char(std::toupper(i));
@@ -198,13 +218,24 @@ void Animation::setupIndex() {
     i.nextPtr = sequence(i.next);
     i.owner   = this;
     }
+
+  // Two animations that follow each other for ever (CoM: "T_Q405_MARVIN_ONKNEE_LOOP_01" and "_02", forward and back) are a loop, although
+  // neither of them is one: the next animation of the scene must be able to replace them.
+  for(auto& i:sequences) {
+    if(i.animCls!=Transition || !i.data->defWindow.empty())
+      continue;
+    auto s = i.nextPtr;
+    for(int r=0; r<8 && s!=nullptr && s!=&i; ++r)
+      s = s->nextPtr;
+    i.endless = (s==&i);
+    }
   // for(auto& i:sequences)
   //   Log::i(i.name);
   }
 
 
 Animation::Sequence::Sequence(const zenkit::MdsAnimation& hdr, std::string_view fname) {
-  const auto* entry = Resources::vdfsIndex().find(fname);
+  const auto* entry = Resources::findFile(fname);
   if(entry==nullptr)
     return;
 
@@ -259,6 +290,8 @@ float Animation::Sequence::atkTotalTime(uint16_t comboLen) const {
 
 bool Animation::Sequence::canInterrupt(uint64_t now, uint64_t sTime, uint16_t comboLen) const {
   const uint16_t cId = uint16_t(comboLen*2u);
+  if(endless)
+    return true;
   if(animCls==Animation::Transition) {
     if(size_t(cId+1)<data->defWindow.size() && data->defWindow.size()>0 && !data->defHitEnd.empty()) {
       return !((now-sTime)<=data->defWindow[cId+0]);
@@ -542,6 +575,13 @@ Tempest::Vec3 Animation::Sequence::translateXZ(uint64_t at) const {
     }
 
   float    fr     = float(data->fpsRate*float(at))/1000.f;
+  if(animCls==Transition && isFly() && d.tr.size()>1 && fr>float(d.tr.size())) {
+    // The time after the last frame of a jump: the body goes on as in the frame before. The frames were taken from the beginning again,
+    // and the hero stopped in the air, or was lifted, for a moment before the flight.
+    const Tempest::Vec3 last = d.moveTr;
+    const Tempest::Vec3 prev = d.tr.back();
+    return last + (last-prev)*(fr-float(d.tr.size()));
+    }
   float    a      = std::fmod(fr,1.f);
   uint64_t frameA = uint64_t(fr);
   uint64_t frameB = frameA+1;

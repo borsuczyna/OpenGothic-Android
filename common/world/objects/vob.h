@@ -47,6 +47,8 @@ class Vob {
 
     /// zCVob.showVisual and the dynamic collision, a script of a mod changes them (CHANGEVOBCOLLISION of CoM)
     virtual void  setVobVisual(bool show, bool collideDynamic);
+    /// zCMorphMesh::StartAni of the visual (MORPHMESH_STARTANIMATION of CoM)
+    virtual void  startMorphAnim(std::string_view name);
     virtual float extendedSearchRadius() const;
 
     /// The visuals that a mod asks to hide (VisualFilter) are hidden or shown again: this vob and all its children

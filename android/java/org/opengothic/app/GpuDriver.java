@@ -28,11 +28,13 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Custom GPU drivers: a Vulkan driver of the player (Turnip, the driver of Mesa for Adreno) instead of the one of the phone.
+ * Custom GPU drivers: a Vulkan driver of the player (of Mesa: Turnip for Adreno, PanVK for Mali) instead of the one of the phone.
  * <p>
  * The engine (Tempest, gapi/vulkanapi.cpp) loads it with libadrenotools when the environment names it (TEMPEST_VK_*), so only the
- * application uses it and nothing of the phone changes. libadrenotools works on Adreno only (Snapdragon: /dev/kgsl-3d0), on arm64 and
- * Android 9 or newer. A driver is a package of the emulators (Eden, Yuzu, Skyline...): a .zip with meta.json and the library.
+ * application uses it and nothing of the phone changes. libadrenotools works on arm64 and Android 9 or newer; what it does here (the
+ * loader of Android gets another library) is not tied to Adreno, the driver has to know the kernel driver of the phone: Turnip that of
+ * Qualcomm (/dev/kgsl-3d0), the builds of PanVK "on kbase" that of Arm (/dev/mali0). A driver is a package of the emulators (Eden,
+ * Winlator...): a .zip with meta.json and the library.
  * <p>
  * Files: files/gpu/drivers/NAME/ (meta.json and the library), files/gpu/selected (the NAME in use), files/gpu/off (the engines that
  * keep the driver of the phone, one key of {@link #ENGINES} a line), files/gpu/hooks/ (the hooks of
@@ -97,12 +99,22 @@ final class GpuDriver {
 
     // ---- can it work here
 
-    /** Adreno (the kernel driver of Qualcomm), arm64 and Android 9 or newer: what libadrenotools needs. */
+    /** Adreno or Mali, arm64 and Android 9 or newer: what libadrenotools and the drivers need. */
     static boolean supported() {
         boolean arm64 = false;
         for (String abi : Build.SUPPORTED_ABIS)
             arm64 |= "arm64-v8a".equals(abi);
-        return arm64 && Build.VERSION.SDK_INT >= 28 && new File("/dev/kgsl-3d0").exists();
+        return arm64 && Build.VERSION.SDK_INT >= 28 && (adreno() || mali());
+    }
+
+    /** The kernel driver of Qualcomm: the drivers are those of Turnip. */
+    static boolean adreno() {
+        return new File("/dev/kgsl-3d0").exists();
+    }
+
+    /** The kernel driver of Arm (kbase), in the phones with Exynos, MediaTek, Tensor, Kirin: the drivers are those of PanVK. */
+    static boolean mali() {
+        return new File("/dev/mali0").exists();
     }
 
     // ---- the drivers

@@ -3,14 +3,6 @@ package org.opengothic.app;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.RadialGradient;
-import android.graphics.Shader;
-import android.graphics.Typeface;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -160,28 +152,5 @@ final class Gothic3Engine {
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.putExtra(Intent.EXTRA_SUBJECT, "Gothic 3 log");
         a.startActivity(Intent.createChooser(send, Texts.t("Share the log", "Udostępnij log")));
-    }
-
-    /**
-     * The picture of the card. The art of the game is not in the APK (it is not ours to ship), so it is drawn: a dark card with a
-     * warm glow and the numeral, as the launcher of the port itself shows it without a cover.
-     */
-    static Bitmap cover() {
-        final int w = 480;
-        final int h = 720;
-        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bitmap);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setShader(new LinearGradient(0, 0, w, h, new int[] {0xff5e4930, 0xff2c2119, 0xff0d0a08}, null, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, w, h, paint);
-        paint.setShader(new RadialGradient(w * 0.5f, h * 0.38f, w * 0.9f, 0x66d4a64a, 0x00d4a64a, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, w, h, paint);
-        paint.setShader(null);
-        paint.setColor(Color.argb(70, 241, 230, 207));
-        paint.setTypeface(Typeface.create("serif", Typeface.BOLD));
-        paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTextSize(w * 0.62f);
-        canvas.drawText("III", w * 0.5f, h * 0.46f, paint);
-        return bitmap;
     }
 }

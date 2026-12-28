@@ -57,7 +57,7 @@ class MeshObjects final {
         void   setAsGhost  (bool g);
         void   setFatness  (float f);
         void   setWind     (zenkit::AnimationType m, float intensity);
-        void   startMMAnim (std::string_view anim, float intensity, uint64_t timeUntil);
+        void   startMMAnim (std::string_view anim, float intensity, uint64_t timeUntil, bool restart = false);
 
         bool   isEmpty()    const { return subCount==0; }
         size_t nodesCount() const { return subCount;    }

@@ -103,9 +103,9 @@ void VisualObjects::Item::setWind(zenkit::AnimationType m, float intensity) {
   owner->updateInstance(id);
   }
 
-void VisualObjects::Item::startMMAnim(std::string_view anim, float intensity, uint64_t timeUntil) {
+void VisualObjects::Item::startMMAnim(std::string_view anim, float intensity, uint64_t timeUntil, bool restart) {
   if(owner!=nullptr)
-    owner->startMMAnim(id, anim, intensity, timeUntil);
+    owner->startMMAnim(id, anim, intensity, timeUntil, restart);
   }
 
 const Material& VisualObjects::Item::material() const {
@@ -390,7 +390,7 @@ uint32_t VisualObjects::clusterId(const DrawBuckets::Bucket& bucket, size_t firs
   return uint32_t(ret);
   }
 
-void VisualObjects::startMMAnim(size_t i, std::string_view animName, float intensity, uint64_t timeUntil) {
+void VisualObjects::startMMAnim(size_t i, std::string_view animName, float intensity, uint64_t timeUntil, bool restart) {
   auto& obj        = objects[i];
   auto  staticMesh = obj.bucketId->staticMesh;
   if(staticMesh==nullptr || staticMesh->morph.anim==nullptr)
@@ -417,6 +417,8 @@ void VisualObjects::startMMAnim(size_t i, std::string_view animName, float inten
   for(auto& i:obj.morphAnim) {
     if(i.id!=id || i.timeUntil<scene.tickCount)
       continue;
+    if(restart)
+      i.timeStart = scene.tickCount;
     i.timeUntil = timeUntil;
     i.intensity = intensity;
     return;
@@ -429,6 +431,8 @@ void VisualObjects::startMMAnim(size_t i, std::string_view animName, float inten
     if(anim[i.id].layer!=m.layer)
       continue;
     i.id        = id;
+    if(restart)
+      i.timeStart = scene.tickCount;   // a fall starts with its first frame
     i.timeUntil = timeUntil;
     i.intensity = intensity;
     return;

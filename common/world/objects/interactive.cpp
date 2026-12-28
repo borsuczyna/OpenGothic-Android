@@ -455,10 +455,9 @@ std::string_view Interactive::focusName() const {
   }
 
 bool Interactive::checkMobName(std::string_view dest) const {
+  // as oCNpc::FindMobInter: the scheme has the word in it. Who looks for a THRONE sits down on a THRONENEW too, BED fits BEDHIGH and BEDLOW
   std::string_view scheme = schemeName();
-  if(scheme==dest)
-    return true;
-  return false;
+  return scheme==dest || (!dest.empty() && scheme.find(dest)!=std::string_view::npos);
   }
 
 std::string_view Interactive::ownerName() const {
@@ -550,7 +549,12 @@ std::string_view Interactive::schemeName() const {
 std::string_view Interactive::posSchemeName() const {
   for(auto& i:attPos)
     if(i.user!=nullptr) {
-      return i.posTag();
+      auto tag = i.posTag();
+      // as SearchFreePosition of oCMobBed and oCMobDoor: a place that is not the front one is the back one. The hammocks of CoM are
+      // doors with only a ZS_POS0, nobody could lie down there
+      if(tag.empty() && (vobType==zenkit::VirtualObjectType::oCMobBed || vobType==zenkit::VirtualObjectType::oCMobDoor))
+        tag = "BACK";
+      return tag;
       }
   return "";
   }
@@ -667,6 +671,14 @@ Interactive::Pos* Interactive::findNearest(const Npc& to) {
 float Interactive::qDistTo(const Npc &npc, const Interactive::Pos &to) const {
   auto p = nodePosition(&npc, to);
   return npc.qDistTo(p);
+  }
+
+void Interactive::startMorphAnim(std::string_view name) {
+  visual.startMorphAnim(name);
+  }
+
+bool Interactive::startModelAnim(std::string_view name) {
+  return visual.startAnimAndGet(name,world.tickCount(),true)!=nullptr;
   }
 
 void Interactive::setVobVisual(bool show, bool collideDynamic) {
@@ -817,6 +829,8 @@ bool Interactive::canQuitAtState(const Npc& npc, int32_t state) const {
   // should match with this->animNpc(npc,Interactive::ToStand);
   if(npc.hasAnim(anim))
     return true;
+  if(!pos.empty() && npc.hasAnim(string_frm("T_",scheme,"_S",state,"_2_STAND")))
+    return true;
   return state==stateNum && reverseState;
   }
 
@@ -929,7 +943,10 @@ bool Interactive::setPos(Npc &npc,const Tempest::Vec3& pos) {
   auto prev = npc.position();
   npc.setPosition(pos);
   world.script().fixNpcPosition(npc,0,0);
-  if(npc.hasCollision()) {
+  // A character is put at the place of the mob even when it touches a wall there, like in the original game: the beds of
+  // eleven sleepers of CoM stand at the walls. They were refused, their state asked again every frame, and each time the
+  // search above tried all the places around (~20 ms a character): 5 fps every night, anywhere in the world.
+  if(npc.hasCollision() && npc.isPlayer()) {
     npc.setPosition(prev);
     return false;
     }
@@ -1092,7 +1109,8 @@ const Animation::Sequence* Interactive::animNpc(const AnimationSolver &solver, A
 
   for(auto& i:attPos)
     if(i.user!=nullptr) {
-      point = string_frm("_",i.posTag());
+      point = string_frm("_",posSchemeName());
+      break;
       }
 
   st[1] = std::max(-1,std::min(st[1],stateNum));

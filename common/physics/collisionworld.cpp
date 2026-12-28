@@ -148,6 +148,8 @@ bool CollisionWorld::hasCollision(btRigidBody& it, Tempest::Vec3& normal, Intera
 
     bool needsCollision(btBroadphaseProxy* proxy0) const override {
       auto obj=reinterpret_cast<btCollisionObject*>(proxy0->m_clientObject);
+      if(obj->getUserIndex2()==DynamicWorld::P_Movable && src->getUserIndex2()==DynamicWorld::P_Movable)
+        return false; // a character that goes through the movers, see NpcItem::setPassMovers
       if(obj->getUserIndex()!=DynamicWorld::C_Water &&
          obj->getUserIndex()!=DynamicWorld::C_Ghost &&
          obj->getUserIndex()!=DynamicWorld::C_Item)

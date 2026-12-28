@@ -19,6 +19,8 @@
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
+    <!-- A keyboard and a mouse are enough (Samsung DeX, a monitor) -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.vulkan.level" android:version="0" android:required="true" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true" />
     <!-- The servers of the content of Steam answer on plain HTTP too: the data is encrypted and checked by Steam's own hashes -->
@@ -43,6 +45,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- What the application is, what it keeps and sends, the licenses of its parts -->
+        <activity android:name="org.opengothic.app.AboutActivity" android:exported="false"
+            android:screenOrientation="userLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <!-- Mods: adding of zip files and the choice of the mods that start with the game -->
         <activity android:name="org.opengothic.app.ModsActivity" android:exported="false"
             android:screenOrientation="userLandscape"
@@ -74,13 +80,16 @@
         <!-- The login to Steam, the first screen when nobody is signed in -->
         <activity android:name="org.opengothic.app.SteamLoginActivity" android:exported="false"
             android:screenOrientation="userLandscape" android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation" />
+        <!-- The application stays awake while the player approves the login in the app of Steam -->
+        <service android:name="org.opengothic.app.SteamLoginService" android:exported="false" android:stopWithTask="true"
+            android:foregroundServiceType="dataSync" />
         <service android:name="org.opengothic.app.SteamDownloadService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <!-- Runs in its own process, the launcher stays alive when the game exits -->
         <activity android:name="org.opengothic.app.GameActivity" android:exported="false" android:process=":game"
             android:screenOrientation="userLandscape"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
+            android:configChanges="touchscreen|keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
             <meta-data android:name="android.app.lib_name" android:value="Gothic2Notr" />
         </activity>
         <!-- Gothic II New Balance: the engine of the mod (nb/, libGothic2NotrNB.so) in a process of its own -->

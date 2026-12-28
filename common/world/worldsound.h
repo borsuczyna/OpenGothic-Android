@@ -35,6 +35,7 @@ class WorldSound final {
 
     void    aiOutput(const Tempest::Vec3& pos, std::string_view outputname);
     void    stopAllSounds();
+    void    stopSoundsAt(const Tempest::Vec3& pos, float radius);
 
     void    tick(Npc& player);
     bool    execTriggerEvent(const TriggerEvent& e);

@@ -29,6 +29,8 @@ class GlobalEffects {
     /// the earthquake of a vob (zCEarthquake): len 0 is until the vob is untriggered, amplitude in cm
     GlobalFx startQuake (const Tempest::Vec3& pos, float radius, uint64_t len, const Tempest::Vec3& amplitude);
     void     stopEffect (const VisualFx& vfx);
+    /// only the effect of this character (time.slw), the others keep theirs
+    void     stopEffect (const VisualFx& vfx, const Npc& npc);
 
     void     scaleTime(uint64_t& dt);
     void     morph(Tempest::Matrix4x4& proj);

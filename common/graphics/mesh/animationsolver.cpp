@@ -49,6 +49,17 @@ void AnimationSolver::load(Serialize &fin) {
   }
 
 void AnimationSolver::setSkeleton(const Skeleton *sk) {
+  if(baseSk==nullptr && sk!=nullptr) {
+    // the overlays that the script has set before the visual, see addOverlay
+    for(size_t i=0; i<overlay.size();) {
+      if(overlay[i].skeleton->nodes.size()==sk->nodes.size()) {
+        ++i;
+        continue;
+        }
+      Log::d("overlay '", overlay[i].skeleton->name(), "' is not compatible with the skeleton and is skipped");
+      overlay.erase(overlay.begin()+int(i));
+      }
+    }
   baseSk = sk;
   invalidateCache();
   }
@@ -63,8 +74,9 @@ bool AnimationSolver::hasOverlay(const Skeleton* sk) const {
 void AnimationSolver::addOverlay(const Skeleton* sk, uint64_t time) {
   if(sk==nullptr)
     return;
-  // incompatible overlay
-  if(baseSk==nullptr || sk->nodes.size()!=baseSk->nodes.size()) {
+  // incompatible overlay. A character without a visual keeps the overlay until it gets one (oCNpc::activeOverlays of the original):
+  // B_SetAttributesToLevel of Archolos 2.0 takes the blows of the fists from every human before Mdl_SetVisual of its instance
+  if(baseSk!=nullptr && sk->nodes.size()!=baseSk->nodes.size()) {
     Log::d("overlay '", sk->name(), "' is not compatible with the skeleton and is skipped");
     return;
     }
@@ -116,16 +128,19 @@ void AnimationSolver::clearOverlays() {
   invalidateCache();
   }
 
-void AnimationSolver::update(uint64_t tickCount) {
+bool AnimationSolver::update(uint64_t tickCount) {
+  bool ended = false;
   for(size_t i=0;i<overlay.size();){
     auto& ov = overlay[i];
     if(ov.time!=0 && ov.time<tickCount) {
       overlay.erase(overlay.begin()+int(i));
       invalidateCache();
+      ended = true;
       } else {
       ++i;
       }
     }
+  return ended;
   }
 
 const Animation::Sequence* AnimationSolver::solveAnim(AnimationSolver::Anim a, WeaponState st, WalkBit wlkMode, const Pose& pose) const {
@@ -570,4 +585,22 @@ const Animation::Sequence *AnimationSolver::solveFrm(std::string_view name) cons
   if(baseSk==nullptr)
     return nullptr;
   return baseSk->sequence(name);
+  }
+
+/// An animation that a script plays by its name. An aniBlend has no frames of its own: it is a soft way into another animation, and that one
+/// is played (CoM: "T_FINISH_VOLKER_BLEND" leads to "T_FINISH_VOLKER_START"; without it the last scene waited for the blow for ever).
+const Animation::Sequence* AnimationSolver::solvePlay(std::string_view name) const {
+  if(auto s = solveFrm(name))
+    return s;
+  if(name.empty())
+    return nullptr;
+  for(size_t i=overlay.size();i>0;) {
+    --i;
+    auto next = overlay[i].skeleton->blendTarget(name);
+    if(!next.empty())
+      return solveFrm(next);
+    }
+  if(baseSk==nullptr)
+    return nullptr;
+  return solveFrm(baseSk->blendTarget(name));
   }

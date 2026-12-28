@@ -103,8 +103,8 @@ public final class LauncherActivity extends Activity {
         // Gothic II with the mod New Balance in a folder of its own, played with the engine of the mod (NbGameActivity); no download from Steam
         new GameDef("NewBalance", "Gothic II", "New Balance", 0, "covers/newbalance.webp", NbEngine.INI),
         // Gothic 3 (the port of matixds99/Gothic-3-Android, the submodule g3/) is played from a folder of the PC copy on the phone: no
-        // download from Steam, no ZIP, no ini; the card has no cover file (Gothic3Engine.cover draws it)
-        new GameDef(Gothic3Engine.FOLDER, "Gothic 3", "", 0, "", "-"),
+        // download from Steam, no ZIP, no ini
+        new GameDef(Gothic3Engine.FOLDER, "Gothic 3", "", 0, "covers/gothic3.webp", "-"),
     };
     private static final int NB = 3;
     private static final int G3 = 4;
@@ -448,7 +448,7 @@ public final class LauncherActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    /** The one menu of the header: the mods (Spine, Sefaris, the installed ones), the saves, the tiles, the folders, Steam. */
+    /** The one menu of the header: the mods (Spine, Sefaris, the installed ones), the saves, the tiles, the folders, Steam, the licenses. */
     private void showMainMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         android.view.Menu m = menu.getMenu();
@@ -463,6 +463,7 @@ public final class LauncherActivity extends Activity {
         else if (SteamBridge.available())
             m.add(0, 7, 6, Texts.t("Sign in to Steam", "Zaloguj do Steam"));
         m.add(0, 8, 7, Texts.t("GPU driver", "Sterownik GPU"));
+        m.add(0, 9, 8, Texts.t("About, privacy, licenses", "O aplikacji, prywatność, licencje"));
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: startActivity(new Intent(this, SpineActivity.class)); break;
@@ -473,6 +474,7 @@ public final class LauncherActivity extends Activity {
                 case 6: showTilesDialog(); break;
                 case 7: accountMenu(); break;
                 case 8: showGpuDriver(); break;
+                case 9: startActivity(new Intent(this, AboutActivity.class)); break;
                 default: return false;
             }
             return true;
@@ -480,17 +482,17 @@ public final class LauncherActivity extends Activity {
         menu.show();
     }
 
-    // ---- custom GPU driver (GpuDriver): Turnip on Adreno
+    // ---- custom GPU driver (GpuDriver): Turnip on Adreno, PanVK on Mali
 
     private void showGpuDriver() {
         final String title = Texts.t("GPU driver", "Sterownik GPU");
         if (!GpuDriver.supported()) {
             new AlertDialog.Builder(this)
                     .setTitle(title)
-                    .setMessage(Texts.t("Custom drivers (Turnip) work only on phones with a Snapdragon (Adreno graphics) and Android 9 or newer. "
-                                    + "There is no such driver for Mali (Exynos, MediaTek, Tensor) that an application could load. This phone uses its own driver.",
-                            "Własne sterowniki (Turnip) działają tylko na telefonach ze Snapdragonem (grafika Adreno) i Androidem 9 lub nowszym. "
-                                    + "Dla Mali (Exynos, MediaTek, Tensor) nie ma takiego sterownika, który aplikacja mogłaby załadować. Ten telefon używa swojego sterownika."))
+                    .setMessage(Texts.t("Custom drivers work only on 64-bit phones with Adreno (Turnip) or Mali (PanVK) graphics and Android 9 or newer. "
+                                    + "This phone uses its own driver.",
+                            "Własne sterowniki działają tylko na 64-bitowych telefonach z grafiką Adreno (Turnip) lub Mali (PanVK) i Androidem 9 lub nowszym. "
+                                    + "Ten telefon używa swojego sterownika."))
                     .setPositiveButton("OK", null)
                     .show();
             return;
@@ -521,10 +523,16 @@ public final class LauncherActivity extends Activity {
                 info.append("\n").append(last[1]);
             info.append("\n\n");
         }
-        info.append(Texts.t("A driver is a .zip package with meta.json, like the ones of the emulators (Turnip for Adreno, e.g. K11MCH1/AdrenoToolsDrivers on GitHub). "
-                        + "It works from the next start of the game, for OpenGothic, New Balance and Gothic 3. If the game crashes with it, the launcher goes back to the phone's driver.",
-                "Sterownik to paczka .zip z meta.json, taka jak dla emulatorów (Turnip dla Adreno, np. K11MCH1/AdrenoToolsDrivers na GitHubie). "
-                        + "Działa od następnego uruchomienia gry, w OpenGothic, New Balance i Gothic 3. Gdy gra się z nim wywali, launcher wróci do sterownika telefonu."));
+        if (GpuDriver.adreno())
+            info.append(Texts.t("A driver is a .zip package with meta.json, like the ones of the emulators (Turnip for Adreno, e.g. K11MCH1/AdrenoToolsDrivers on GitHub). ",
+                    "Sterownik to paczka .zip z meta.json, taka jak dla emulatorów (Turnip dla Adreno, np. K11MCH1/AdrenoToolsDrivers na GitHubie). "));
+        else
+            info.append(Texts.t("A driver is a .zip package with meta.json, like the ones of the emulators: PanVK for Mali, in a build for the kernel driver of the phone (kbase) "
+                            + "and for the model of its GPU. These drivers are experimental: the game may not start, or run worse than with the phone's driver. ",
+                    "Sterownik to paczka .zip z meta.json, taka jak dla emulatorów: PanVK dla Mali, w wersji na sterownik jądra telefonu (kbase) "
+                            + "i dla jego modelu GPU. To sterowniki eksperymentalne: gra może nie ruszyć albo działać gorzej niż na sterowniku telefonu. "));
+        info.append(Texts.t("It works from the next start of the game, for OpenGothic, New Balance and Gothic 3. If the game crashes with it, the launcher goes back to the phone's driver.",
+                "Działa od następnego uruchomienia gry, w OpenGothic, New Balance i Gothic 3. Gdy gra się z nim wywali, launcher wróci do sterownika telefonu."));
 
         // all in one scrolled view: the launcher is in landscape, the drivers, the text and the games do not fit in a title
         LinearLayout body = new LinearLayout(this);
@@ -908,7 +916,7 @@ public final class LauncherActivity extends Activity {
 
         c.cover = new ImageView(this);
         c.cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap cover = index == G3 ? Gothic3Engine.cover() : loadCover(GAMES[index].cover);
+        Bitmap cover = loadCover(GAMES[index].cover);
         if (cover != null)
             c.cover.setImageBitmap(cover);
         c.root.addView(c.cover, new FrameLayout.LayoutParams(-1, -1));
@@ -921,14 +929,20 @@ public final class LauncherActivity extends Activity {
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(dp(14), dp(10), dp(14), dp(14));
+        // the texts begin higher when there are more of them: a shade of their own goes with them, else a title was on the bright middle
+        // of the picture
+        info.setPadding(dp(14), dp(34), dp(14), dp(14));
+        info.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x00050b12, 0x8c050b12, 0xa0050b12, 0xb4050b12}));
         c.root.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         c.title = text(GAMES[index].title, 24, CREAM);
         c.title.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         c.title.setMaxLines(2);
+        c.title.setShadowLayer(dp(4), 0, dp(1), 0xff000000);
         info.addView(c.title);
-        c.subtitle = text(GAMES[index].subtitle, 14, GREY);
+        c.subtitle = text(GAMES[index].subtitle, 14, 0xffc9d5de);
+        c.subtitle.setShadowLayer(dp(3), 0, dp(1), 0xff000000);
         c.subtitle.setVisibility(GAMES[index].subtitle.isEmpty() ? View.GONE : View.VISIBLE);
         info.addView(c.subtitle);
 
@@ -938,12 +952,14 @@ public final class LauncherActivity extends Activity {
         chipParams.setMargins(0, dp(6), 0, dp(6));
         info.addView(c.chip, chipParams);
 
-        c.detail = text("", 12, GREY);
+        c.detail = text("", 12, 0xffc9d5de);
+        c.detail.setShadowLayer(dp(3), 0, dp(1), 0xff000000);
         c.detail.setVisibility(View.GONE);
         info.addView(c.detail);
 
         c.error = text("", 12, 0xffe29a8c);
         c.error.setMaxLines(3);
+        c.error.setShadowLayer(dp(3), 0, dp(1), 0xff000000);
         info.addView(c.error);
 
         c.bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -1095,9 +1111,18 @@ public final class LauncherActivity extends Activity {
                 setChip(c, importText, 0x33c9a24a, 0xffe7c873);
                 setPrimary(c, "...", false, false);
             } else if (installed) {
-                setChip(c, "✓  " + Texts.t("Installed", "Zainstalowane") + (isLinked(i) ? Texts.t(" (your folder)", " (twój folder)") : ""),
+                setChip(c, "✓  " + Texts.t("Installed", "Zainstalowane") + (isLinked(i) ? Texts.t(" (your folder)", " (twój folder)") : versionChip(i)),
                         0x331f7a4a, 0xff7fe0a0);
+                // the mod that was played last: it is the first choice of the next start
+                String mod = hasMods(i) && GameRoots.child(GameRoots.child(rootOf(i), "System"), prefs.getString(PREF_MOD + g.folder, "-")).isFile()
+                        ? prefs.getString(PREF_MOD_TITLE + g.folder, "") : "";
+                if (!mod.isEmpty()) {
+                    c.detail.setText(Texts.t("Mod: ", "Modyfikacja: ") + mod);
+                    c.detail.setVisibility(View.VISIBLE);
+                }
                 setPrimary(c, "▶  " + Texts.t("Play", "Graj"), true, !working);
+                if (dl != null && g.appId != 0 && dl.appId == g.appId && dl.error != null)
+                    c.error.setText(dl.error);   // another version or an addon
             } else if (i == G3) {
                 // only a folder of the phone: the game has no download here and is too big for a ZIP
                 setChip(c, Texts.t("No folder chosen", "Nie wskazano folderu"), 0x33415563, 0xff9fb2c0);
@@ -1112,6 +1137,16 @@ public final class LauncherActivity extends Activity {
                     setPrimary(c, Texts.t("Import", "Importuj"), false, !working);
             }
         }
+    }
+
+    /** The version, when it is not the usual one or when there are more of them on the phone. */
+    private String versionChip(int game) {
+        if (GAMES[game].appId == 0)
+            return "";
+        String branch = GameRoots.branchOf(rootOf(game), GAMES[game].folder);
+        if (branch.equals(SteamApp.PUBLIC) && GameRoots.versions(external, GAMES[game].folder).size() < 2)
+            return "";
+        return " · " + versionName(branch);
     }
 
     private void setChip(Card c, String text, int fill, int color) {
@@ -1139,24 +1174,219 @@ public final class LauncherActivity extends Activity {
             return;
         }
         if (isInstallation(game, rootOf(game))) {
-            if (GAMES[game].appId == 39510)
-                chooseEditionToPlay(game);
-            else
-                play(game, GAMES[game].ini);
+            chooseVersionToPlay(game);
             return;
         }
         if (canDownload(game))
-            chooseEdition(game);
+            askVersions(game);
         else if (game == G3)
             pickFolder(game);
         else
             chooseSource(game);
     }
 
+    private void playInstalled(int game) {
+        if (GameRoots.hasHardcore(rootOf(game)))
+            chooseHardcoreToPlay(game);
+        else
+            choosePlay(game);
+    }
+
+    // ---- the versions and the addons of Steam (the "betas" and the DLC of the properties of a game there)
+
+    /** The name of a version for the player: the usual one has none of its own. */
+    private static String versionName(String branch) {
+        return branch.equals(SteamApp.PUBLIC) ? Texts.t("The current version", "Aktualna wersja") : branch;
+    }
+
+    private File versionOf(int game, String branch) {
+        for (File f : GameRoots.versions(external, GAMES[game].folder)) {
+            if (GameRoots.branchOf(f, GAMES[game].folder).equals(branch))
+                return f;
+        }
+        return null;
+    }
+
+    /** With more than one version on the phone the player chooses at the start. */
+    private void chooseVersionToPlay(final int game) {
+        final List<File> have = isLinked(game) ? new ArrayList<File>() : GameRoots.versions(external, GAMES[game].folder);
+        if (have.size() < 2) {
+            playInstalled(game);
+            return;
+        }
+        final String[] names = new String[have.size()];
+        int selected = 0;
+        for (int i = 0; i < names.length; ++i) {
+            names[i] = versionName(GameRoots.branchOf(have.get(i), GAMES[game].folder));
+            if (have.get(i).equals(rootOf(game)))
+                selected = i;
+        }
+        final int[] chosen = {selected};
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Which version?", "Która wersja?"))
+                .setSingleChoiceItems(names, selected, (d, which) -> chosen[0] = which)
+                .setPositiveButton(Texts.t("Play", "Graj"), (d, w) -> {
+                    GameRoots.activate(this, GAMES[game].folder, have.get(chosen[0]));
+                    refresh();
+                    playInstalled(game);
+                })
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                .show();
+    }
+
+    /** Asks Steam for the versions and the addons of the game, then the player chooses. */
+    private void askVersions(final int game) {
+        final SteamStore.Session s = session;
+        if (s == null)
+            return;
+        final boolean[] stopped = {false};
+        final AlertDialog wait = new AlertDialog.Builder(this)
+                .setTitle(GAMES[game].title)
+                .setMessage(Texts.t("Asking Steam for the versions and the addons...", "Pytam Steam o wersje i dodatki..."))
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), (d, w) -> stopped[0] = true)
+                .setOnCancelListener(d -> stopped[0] = true)
+                .show();
+        new Thread(() -> {
+            SteamApp got = null;
+            String problem = null;
+            try {
+                got = SteamBridge.app(s, GAMES[game].appId);
+            } catch (SteamBridge.Denied e) {
+                problem = e.getMessage();
+            }
+            final SteamApp app = got;
+            final String error = problem;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || stopped[0])
+                    return;
+                wait.dismiss();
+                if (app != null && !app.versions().isEmpty()) {
+                    chooseVersion(game, app);
+                } else if (isInstallation(game, rootOf(game))) {
+                    new AlertDialog.Builder(this).setTitle("Steam")
+                            .setMessage(error != null ? error : Texts.t("Steam has no other versions of this game.", "Steam nie ma innych wersji tej gry."))
+                            .setPositiveButton("OK", null).show();
+                } else {
+                    // no list: the usual version, as before
+                    chooseEdition(game, null, SteamApp.PUBLIC);
+                }
+            });
+        }, "steam-versions").start();
+    }
+
+    private void chooseVersion(final int game, final SteamApp app) {
+        final List<SteamApp.Branch> list = app.versions();
+        if (list.size() == 1 && versionOf(game, list.get(0).name) == null) {
+            chooseEdition(game, app, list.get(0).name);
+            return;
+        }
+        final File root = rootOf(game);
+        final String[] names = new String[list.size()];
+        int selected = 0;
+        for (int i = 0; i < names.length; ++i) {
+            SteamApp.Branch b = list.get(i);
+            File at = versionOf(game, b.name);
+            StringBuilder t = new StringBuilder(versionName(b.name));
+            if (at != null)
+                t.append(Texts.t("  (installed)", "  (zainstalowana)"));
+            if (b.time > 0)
+                t.append("\n").append(android.text.format.DateFormat.getMediumDateFormat(this).format(new java.util.Date(b.time * 1000)));
+            if (!b.description.isEmpty())
+                t.append(b.time > 0 ? "  \u00b7  " : "\n").append(b.description);
+            names[i] = t.toString();
+            if (root.equals(at))
+                selected = i;
+        }
+        final int[] chosen = {selected};
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Version of the game", "Wersja gry"))
+                .setSingleChoiceItems(names, selected, (d, which) -> chosen[0] = which)
+                .setPositiveButton(Texts.t("Next", "Dalej"), (d, w) -> versionChosen(game, app, list.get(chosen[0]).name))
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                .show();
+    }
+
+    private void versionChosen(int game, SteamApp app, String branch) {
+        File at = versionOf(game, branch);
+        if (at == null) {
+            chooseEdition(game, app, branch);
+            return;
+        }
+        // it is on the phone: it becomes the one that is played, and the addons that are not there can be added
+        GameRoots.activate(this, GAMES[game].folder, at);
+        refresh();
+        String language = GameRoots.steamValue(at, "language");
+        if (language == null)
+            language = Texts.steamLanguage();
+        Set<Integer> have = GameRoots.addonsOf(at);
+        List<SteamApp.Dlc> missing = new ArrayList<>();
+        for (SteamApp.Dlc d : app.addons(branch, language)) {
+            if (!have.contains(d.appId))
+                missing.add(d);
+        }
+        if (missing.isEmpty())
+            Toast.makeText(this, Texts.t("This version will be played: ", "Uruchamiana będzie wersja: ") + versionName(branch), Toast.LENGTH_LONG).show();
+        else
+            chooseAddons(game, app, branch, language, true, missing, at);
+    }
+
+    /** installed: the version that the addons are for, null for a download of the whole game. */
+    private void chooseAddons(final int game, final SteamApp app, final String branch, final String language, final boolean classic,
+                              final List<SteamApp.Dlc> list, final File installed) {
+        final String[] names = new String[list.size()];
+        final boolean[] checked = new boolean[names.length];
+        for (int i = 0; i < names.length; ++i) {
+            SteamApp.Dlc d = list.get(i);
+            long size = SteamApp.size(app.selectDlc(branch, language, java.util.Collections.singleton(d.appId)), branch);
+            names[i] = d.name + "\n" + (d.owned ? size < 1024 * 1024 ? Texts.t("less than 1 MB", "mniej niż 1 MB") : Downloads.size(size)
+                    : Texts.t("not on your account: add it in Steam first", "nie ma go na twoim koncie: najpierw dodaj go w Steam"));
+            checked[i] = d.owned && size < 100L * 1024 * 1024;
+        }
+        SteamApp.Dlc shop = null;
+        for (SteamApp.Dlc d : list) {
+            if (!d.owned && shop == null)
+                shop = d;
+        }
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this);
+        if (shop != null) {
+            // the free ones are added to the account there with one button
+            final String page = "https://store.steampowered.com/app/" + shop.appId;
+            dialog.setNeutralButton(Texts.t("Open the shop", "Otwórz sklep"), (d, w) -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page)));
+                } catch (android.content.ActivityNotFoundException e) {
+                    Toast.makeText(this, page, Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+        dialog.setTitle(Texts.t("Addons (DLC)", "Dodatki (DLC)"))
+                .setMultiChoiceItems(names, checked, (d, which, on) -> {
+                    if (on && !list.get(which).owned) {
+                        checked[which] = false;
+                        ((AlertDialog) d).getListView().setItemChecked(which, false);
+                        Toast.makeText(this, Texts.t("Add this addon to your account in the shop of Steam first.",
+                                "Najpierw dodaj ten dodatek do swojego konta w sklepie Steam."), Toast.LENGTH_LONG).show();
+                    } else {
+                        checked[which] = on;
+                    }
+                })
+                .setPositiveButton(Texts.t("Download", "Pobierz"), (d, w) -> {
+                    Set<Integer> dlc = new java.util.TreeSet<>();
+                    for (int i = 0; i < checked.length; ++i) {
+                        if (checked[i])
+                            dlc.add(list.get(i).appId);
+                    }
+                    if (installed == null || !dlc.isEmpty())
+                        startDownload(game, language, classic, app, branch, dlc, installed);
+                })
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                .show();
+    }
+
     /** The app of Steam of Gothic II brings Night of the Raven and the mod Classic, Gothic II without the addon. The player keeps one or both. */
-    private void chooseEdition(final int game) {
+    private void chooseEdition(final int game, final SteamApp app, final String branch) {
         if (GAMES[game].appId != 39510) {
-            chooseLanguage(game, true);
+            chooseLanguage(game, true, app, branch);
             return;
         }
         // 0: with the addon only, 1: the original (without the addon), 2: both, the choice is made when the game starts
@@ -1171,7 +1401,7 @@ public final class LauncherActivity extends Activity {
                 .setSingleChoiceItems(names, 2, (d, which) -> chosen[0] = which)
                 .setPositiveButton(Texts.t("Next", "Dalej"), (d, w) -> {
                     prefs.edit().putInt("g2edition", chosen[0]).apply();
-                    chooseLanguage(game, chosen[0] != 0);
+                    chooseLanguage(game, chosen[0] != 0, app, branch);
                 })
                 .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
                 .show();
@@ -1191,28 +1421,76 @@ public final class LauncherActivity extends Activity {
         return found;
     }
 
+    /** The mods of the ini files are for the games of our engine: New Balance has its own ini and engine, Gothic 3 none. */
+    private boolean hasMods(int game) {
+        // the Chronicles 2.0 with the addon ask for the usual game or Hardcore instead, their volumes are for no other mod
+        return game != NB && game != G3 && !GameRoots.hasHardcore(rootOf(game));
+    }
+
+    /** The ini of the mod that the tile was played with last, by the folder of the game ("mod_Gothic2"), and its title for the tile. */
+    private static final String PREF_MOD = "mod_";
+    private static final String PREF_MOD_TITLE = "modTitle_";
+
+    private String gameName(int game) {
+        return GAMES[game].title + (GAMES[game].subtitle.isEmpty() ? "" : ": " + GAMES[game].subtitle);
+    }
+
+    private List<GameMods.Mod> modsOf(int game) {
+        if (!hasMods(game))
+            return new ArrayList<GameMods.Mod>();
+        // a mod from Spine or Sefaris lies in the folder of the game while it is played: it is not one that the player has copied there
+        List<GameMods.Mod> mods = GameMods.find(rootOf(game), GAMES[game].ini, Texts.polish());
+        for (java.util.Iterator<GameMods.Mod> i = mods.iterator(); i.hasNext(); ) {
+            if (SpineActivation.placed(new File(external, "spine"), i.next().ini))
+                i.remove();
+        }
+        return mods;
+    }
+
     /**
-     * Gothic II has two versions in the folder: with the addon (Night of the Raven) and the original, without it (the mod Classic of Steam).
-     * The player chooses when the game starts; the last choice is the first one. A folder without Classic (it was downloaded before, or
-     * only the version with the addon was chosen) has nothing to choose from: the game starts, or the dialog tells how to get the original.
+     * What the tile starts: the game, Gothic II also without the addon (the mod Classic of Steam), or a mod that has an ini in System
+     * (GameMods): the field "Mod" opens the list of them. The last choice is the first one. With nothing to choose from the game starts
+     * at once.
      */
-    private void chooseEditionToPlay(final int game) {
-        final String classic = classicIni(rootOf(game));
-        final int bought = prefs.getInt("g2edition", -1);   // what the player took when he downloaded the game: 0 addon, 1 original, 2 both
-        if (classic == null && bought == 0) {
-            play(game, GAMES[game].ini);
+    private void choosePlay(final int game) {
+        final List<GameMods.Mod> mods = modsOf(game);
+        final boolean g2 = GAMES[game].appId == 39510;
+        final String classic = g2 ? classicIni(rootOf(game)) : null;
+        // what the player took when he downloaded the game: 0 addon, 1 original, 2 both. A folder without Classic has the choice too
+        // (it was downloaded before, or it is the player's own): the dialog tells how to get the original
+        final boolean versions = g2 && (classic != null || prefs.getInt("g2edition", -1) != 0);
+        if (!versions && mods.isEmpty()) {
+            startChosen(game, null);
             return;
         }
-        final String[] names = {
-                Texts.t("Gothic II + Night of the Raven (with the addon)", "Gothic II + Noc Kruka (z dodatkiem)"),
-                Texts.t("Gothic II (the original, without the addon)", "Gothic II (oryginał, bez dodatku)") + (classic == null ? "  —  " + Texts.t("not downloaded", "niepobrana") : ""),
-        };
-        final int last = prefs.getInt("g2played", 0);
-        final int[] chosen = {last == 1 ? 1 : 0};
+
+        final List<String> names = new ArrayList<>();
+        names.add(g2 ? Texts.t("Gothic II + Night of the Raven (with the addon)", "Gothic II + Noc Kruka (z dodatkiem)")
+                : gameName(game) + Texts.t(" (no mod)", " (bez modyfikacji)"));
+        if (versions)
+            names.add(Texts.t("Gothic II (the original, without the addon)", "Gothic II (oryginał, bez dodatku)")
+                    + (classic == null ? "  —  " + Texts.t("not downloaded", "niepobrana") : ""));
+        final int field = names.size();
+        final GameMods.Mod before = GameMods.byIni(mods, prefs.getString(PREF_MOD + GAMES[game].folder, ""));
+        names.add(Texts.t("Mod: ", "Modyfikacja: ") + (before != null ? GameMods.title(before) + "  ›"
+                : mods.isEmpty() ? Texts.t("none found", "nie znaleziono")
+                : Texts.t("choose from the list", "wybierz z listy") + " (" + mods.size() + ")  ›"));
+
+        final int[] chosen = {before != null ? field : versions && prefs.getInt("g2played", 0) == 1 ? 1 : 0};
         new AlertDialog.Builder(this)
                 .setTitle(Texts.t("Which version?", "Którą wersję uruchomić?"))
-                .setSingleChoiceItems(names, chosen[0], (d, which) -> chosen[0] = which)
+                .setSingleChoiceItems(names.toArray(new String[0]), chosen[0], (d, which) -> {
+                    chosen[0] = which;
+                    if (which == field) {
+                        d.dismiss();
+                        chooseMod(game, mods, true);
+                    }
+                })
                 .setPositiveButton("▶  " + Texts.t("Play", "Graj"), (d, w) -> {
+                    if (chosen[0] == field) {   // the mod of the last time, the list was not opened
+                        playMod(game, before);
+                        return;
+                    }
                     if (chosen[0] == 1 && classic == null) {
                         new AlertDialog.Builder(this)
                                 .setMessage(Texts.t("The original Gothic II (without the addon) is not in the folder of the game: the Steam download of this "
@@ -1224,11 +1502,141 @@ public final class LauncherActivity extends Activity {
                                 .setPositiveButton("OK", null).show();
                         return;
                     }
-                    prefs.edit().putInt("g2played", chosen[0]).apply();
-                    play(game, chosen[0] == 1 ? classic : GAMES[game].ini);
+                    if (g2)
+                        prefs.edit().putInt("g2played", chosen[0]).apply();
+                    if (chosen[0] == 1) {
+                        forgetMod(game);
+                        play(game, classic);
+                    } else {
+                        startChosen(game, null);
+                    }
                 })
                 .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
                 .show();
+    }
+
+    /** The Chronicles of Myrtana 2.0 with the addon Hardcore: the usual game or Hardcore, each has its own saves. The last choice is the first one. */
+    private void chooseHardcoreToPlay(final int game) {
+        final String[] names = {
+                Texts.t("The usual game", "Zwykła gra"),
+                Texts.t("Hardcore (the addon)", "Hardcore (dodatek)"),
+        };
+        final int[] chosen = {prefs.getInt("comHardcore", 0) == 1 ? 1 : 0};
+        new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Which version? Each has its own saves.", "Którą wersję uruchomić? Każda ma osobne zapisy."))
+                .setSingleChoiceItems(names, chosen[0], (d, which) -> chosen[0] = which)
+                .setPositiveButton("▶  " + Texts.t("Play", "Graj"), (d, w) -> {
+                    try {
+                        GameRoots.writeHardcore(rootOf(game), chosen[0] == 1);
+                    } catch (IOException e) {
+                        new AlertDialog.Builder(this)
+                                .setMessage(Texts.t("The choice cannot be written to the folder of the game: ", "Nie da się zapisać wyboru w folderze gry: ") + e.getMessage())
+                                .setPositiveButton("OK", null).show();
+                        return;
+                    }
+                    prefs.edit().putInt("comHardcore", chosen[0]).apply();
+                    play(game, GAMES[game].ini);
+                })
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                .show();
+    }
+
+    /**
+     * The list of the mods of the game.
+     * @param back opened from the field of the dialog of the start: "Back" returns there
+     */
+    private void chooseMod(final int game, final List<GameMods.Mod> mods, final boolean back) {
+        if (mods.isEmpty()) {
+            modHelp(game, back ? () -> choosePlay(game) : null);
+            return;
+        }
+        String[] names = new String[mods.size()];
+        for (int i = 0; i < names.length; ++i) {
+            GameMods.Mod m = mods.get(i);
+            names[i] = GameMods.label(m) + (m.missing.isEmpty() ? "" : "  —  " + Texts.t("files are missing", "brakuje plików"));
+        }
+        GameMods.Mod before = GameMods.byIni(mods, prefs.getString(PREF_MOD + GAMES[game].folder, ""));
+        final int[] chosen = {before != null ? mods.indexOf(before) : 0};
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(Texts.t("Choose a mod", "Wybierz modyfikację") + " (" + mods.size() + ")")
+                .setSingleChoiceItems(names, chosen[0], (d, which) -> chosen[0] = which)
+                .setPositiveButton("▶  " + Texts.t("Play", "Graj"), (d, w) -> playMod(game, mods.get(chosen[0])))
+                .setNeutralButton(Texts.t("How to add a mod", "Jak dodać mod"), (d, w) -> modHelp(game, () -> chooseMod(game, mods, back)));
+        if (back)
+            b.setNegativeButton(Texts.t("Back", "Wstecz"), (d, w) -> choosePlay(game));
+        else
+            b.setNegativeButton(Texts.t("Cancel", "Anuluj"), null);
+        b.show();
+    }
+
+    /** Where the files of a mod go. {@code then}: what is shown after it, or null. */
+    private void modHelp(int game, final Runnable then) {
+        String system = GameRoots.child(rootOf(game), "System").getAbsolutePath();
+        String data = GameRoots.child(rootOf(game), "Data").getAbsolutePath();
+        new AlertDialog.Builder(this)
+                .setTitle(modsOf(game).isEmpty() ? Texts.t("No mods found", "Nie znaleziono modyfikacji")
+                        : Texts.t("How to add a mod", "Jak dodać modyfikację"))
+                .setMessage(Texts.t("Copy the files of an installed mod from the PC:\n\n• the .ini file to\n" + system
+                                + "\n\n• the .mod files to\n" + data + "/ModVDF\n\nThe mod is then in the list of this tile. "
+                                + "Each mod has saves of its own.",
+                        "Skopiuj z komputera pliki zainstalowanej modyfikacji:\n\n• plik .ini do\n" + system
+                                + "\n\n• pliki .mod do\n" + data + "/ModVDF\n\nModyfikacja pojawi się wtedy na liście tego kafelka. "
+                                + "Każda ma osobne zapisy gry."))
+                .setPositiveButton("OK", (d, w) -> {
+                    if (then != null)
+                        then.run();
+                }).show();
+    }
+
+    private void playMod(final int game, final GameMods.Mod mod) {
+        if (mod.missing.isEmpty()) {
+            startChosen(game, mod);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(GameMods.title(mod))
+                .setMessage(Texts.t("The mod may not work: its .ini file names files that are not in the Data folder of the game:\n\n",
+                        "Modyfikacja może nie działać: jej plik .ini wymienia pliki, których nie ma w folderze Data gry:\n\n")
+                        + android.text.TextUtils.join("\n", mod.missing))
+                .setPositiveButton(Texts.t("Play anyway", "Uruchom mimo to"), (d, w) -> startChosen(game, mod))
+                .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
+                .show();
+    }
+
+    private void forgetMod(int game) {
+        prefs.edit().remove(PREF_MOD + GAMES[game].folder).remove(PREF_MOD_TITLE + GAMES[game].folder).apply();
+    }
+
+    /** Remembers the mod (null: the game of the tile) and starts it. */
+    private void startChosen(int game, GameMods.Mod mod) {
+        String folder = GAMES[game].folder;
+        if (mod == null)
+            forgetMod(game);
+        else
+            prefs.edit().putString(PREF_MOD + folder, mod.ini).putString(PREF_MOD_TITLE + folder, GameMods.title(mod)).apply();
+        if (mod != null && mod.newBalance)
+            playNewBalance(game);
+        else
+            play(game, mod == null ? GAMES[game].ini : mod.ini);
+    }
+
+    /**
+     * New Balance in the folder of Gothic II: our engine does not run its plugin, the one of the tile New Balance does. The tile takes
+     * this folder when it has no New Balance yet, so its saves, its log and their export are in one place.
+     */
+    private void playNewBalance(int game) {
+        if (!NbEngine.packaged(this)) {
+            new AlertDialog.Builder(this).setTitle(GAMES[NB].title + " " + GAMES[NB].subtitle)
+                    .setMessage(Texts.t("This build of the application has no engine of New Balance.", "Ta wersja aplikacji nie ma silnika New Balance."))
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        File root = rootOf(game);
+        if (!(isInstallation(NB, rootOf(NB)) && NbEngine.hasMod(rootOf(NB))) && NbEngine.hasMod(root)) {
+            GameRoots.link(this, GAMES[NB].folder, root);
+            refresh();
+        }
+        play(NB, GAMES[NB].ini);
     }
 
     /** Gothic 3: the port gets the folder of the game in g3path.txt and runs in its own process (Gothic3GameActivity). */
@@ -1280,7 +1688,7 @@ public final class LauncherActivity extends Activity {
         // an installation from before the choice was written down: the language of the phone (CoM started in Russian with the volumes
         // of two languages, Polish was chosen)
         if (game != NB)
-            Texts.writeGameLanguage(new File(external, GAMES[game].folder), Texts.steamLanguage(), false);
+            Texts.writeGameLanguage(GameRoots.downloaded(this, external, GAMES[game].folder), Texts.steamLanguage(), false);
         // the engine reads which of the installations it is and which mod (the ini of it): it has no command line.
         // The engine of New Balance takes only a full path, and works in the folder of the game (its saves and logs are there).
         String path = game == NB ? rootOf(game).getAbsolutePath() : GameRoots.gameTxt(this, GAMES[game].folder);
@@ -1292,42 +1700,86 @@ public final class LauncherActivity extends Activity {
         startActivity(new Intent(this, game == NB ? NbGameActivity.class : GameActivity.class));
     }
 
-    private void chooseLanguage(final int game, final boolean classic) {
-        int selected = 1;
+    private void chooseLanguage(final int game, final boolean classic, final SteamApp app, final String branch) {
         String phone = Texts.steamLanguage();
-        final String[] names = new String[LANGUAGES.length];
-        for (int i = 0; i < LANGUAGES.length; ++i) {
-            names[i] = LANGUAGES[i][1];
-            if (LANGUAGES[i][0].equals(phone))
+        // only the languages that the version has: the Chronicles 2.0 have fewer of them than 1.x, and without its files there are no scripts
+        Set<String> have = app != null ? app.languages(branch) : new HashSet<String>();
+        final List<String[]> list = new ArrayList<>();
+        for (String[] l : LANGUAGES) {
+            if (have.isEmpty() || have.contains(l[0]))
+                list.add(l);
+        }
+        if (list.isEmpty())
+            list.addAll(java.util.Arrays.asList(LANGUAGES));
+        int selected = 0;
+        final String[] names = new String[list.size()];
+        for (int i = 0; i < names.length; ++i) {
+            names[i] = list.get(i)[1];
+            if (list.get(i)[0].equals("english"))
+                selected = i;
+        }
+        for (int i = 0; i < names.length; ++i) {
+            if (list.get(i)[0].equals(phone))
                 selected = i;
         }
         final int[] chosen = {selected};
         new AlertDialog.Builder(this)
                 .setTitle(Texts.t("Language of the game", "Język gry"))
                 .setSingleChoiceItems(names, selected, (d, which) -> chosen[0] = which)
-                .setPositiveButton(Texts.t("Download", "Pobierz"), (d, w) -> startDownload(game, LANGUAGES[chosen[0]][0], classic))
+                .setPositiveButton(Texts.t("Next", "Dalej"), (d, w) -> {
+                    String language = list.get(chosen[0])[0];
+                    List<SteamApp.Dlc> addons = app != null ? app.addons(branch, language) : new ArrayList<SteamApp.Dlc>();
+                    if (addons.isEmpty())
+                        startDownload(game, language, classic, app, branch, new HashSet<Integer>(), null);
+                    else
+                        chooseAddons(game, app, branch, language, classic, addons, null);
+                })
                 .setNegativeButton(Texts.t("Cancel", "Anuluj"), null)
                 .show();
     }
 
-    private void startDownload(int game, String language, boolean classic) {
-        if (external.getUsableSpace() < 1500L * 1024 * 1024) {
+    private void startDownload(int game, String language, boolean classic, SteamApp app, String branch, Set<Integer> dlc, File installed) {
+        String base = GAMES[game].folder;
+        String folder = installed != null ? installed.getName() : GameRoots.placeFor(external, base, branch).getName();
+        List<SteamApp.Depot> depots = app == null ? new ArrayList<SteamApp.Depot>()
+                : installed != null ? app.selectDlc(branch, language, dlc) : app.select(branch, language, dlc);
+        // the whole size is known when Steam has told it, a part of it is there already when the download goes on
+        long need = installed != null ? 0 : 1500L * 1024 * 1024;
+        if (app != null && !new File(external, folder + ".download").exists())
+            need = Math.max(need, SteamApp.size(depots, branch) + 300L * 1024 * 1024);
+        if (external.getUsableSpace() < need) {
             new AlertDialog.Builder(this)
-                    .setMessage(Texts.t("There is not enough free space on the phone.", "Brakuje wolnego miejsca w telefonie."))
+                    .setMessage(Texts.t("There is not enough free space on the phone. Needed: ", "Brakuje wolnego miejsca w telefonie. Potrzeba: ")
+                            + Downloads.size(need))
                     .setPositiveButton("OK", null).show();
             return;
         }
         if (Build.VERSION.SDK_INT >= 33)
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
         Downloads.state = null;
-        Intent download = SteamBridge.downloadIntent(this, GAMES[game].appId, GAMES[game].folder, GAMES[game].title,
-                language, classic);
+        Intent download = SteamBridge.downloadIntent(this, GAMES[game].appId, base, folder, GAMES[game].title,
+                language, classic, branch, ids(depots), toArray(dlc), installed != null);
         // startForegroundService exists since Android 8, the minimum of the app is lower
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             startForegroundService(download);
         else
             startService(download);
         refresh();
+    }
+
+    private static int[] ids(List<SteamApp.Depot> depots) {
+        int[] ret = new int[depots.size()];
+        for (int i = 0; i < ret.length; ++i)
+            ret[i] = depots.get(i).id;
+        return ret;
+    }
+
+    private static int[] toArray(Set<Integer> set) {
+        int[] ret = new int[set.size()];
+        int i = 0;
+        for (int v : set)
+            ret[i++] = v;
+        return ret;
     }
 
     /** Writes the saves to a ZIP or reads them from one on a thread, the result is shown in a dialog. */
@@ -1542,6 +1994,10 @@ public final class LauncherActivity extends Activity {
             menu.getMenu().add(0, 2, 0, Texts.t("Import from ZIP", "Importuj z ZIP"));
             menu.getMenu().add(0, 5, 1, Texts.t("Use a folder on the phone", "Użyj folderu z telefonu"));
         }
+        if (canDownload(game) && !isLinked(game) && GAMES[game].appId != 0)
+            menu.getMenu().add(0, 8, 0, Texts.t("Version and addons (Steam)", "Wersja i dodatki (Steam)"));
+        if (hasMods(game) && isInstallation(game, rootOf(game)))
+            menu.getMenu().add(0, 7, 0, Texts.t("Choose a mod", "Wybierz modyfikację"));
         if (game == NB && isInstallation(game, rootOf(game)))
             menu.getMenu().add(0, 6, 1, Texts.t("Import a save from the PC", "Importuj zapis z PC"));
         // Gothic 3 has a log of its own (next to its Data folder), the other games share the one of OpenGothic
@@ -1563,12 +2019,19 @@ public final class LauncherActivity extends Activity {
                     break;
                 case 4:
                     GameRoots.unlink(this, GAMES[game].folder);
+                    forgetMod(game);
                     refresh();
                     Toast.makeText(this, Texts.t("The folder is not used any more. Its files were not changed.",
                             "Folder nie jest już używany. Jego pliki nie zostały zmienione."), Toast.LENGTH_LONG).show();
                     break;
                 case 5:
                     pickFolder(game);
+                    break;
+                case 7:
+                    chooseMod(game, modsOf(game), false);
+                    break;
+                case 8:
+                    askVersions(game);
                     break;
                 case 6:
                     // the engine of New Balance reads Saves/import at the next New game, like ours
@@ -1622,7 +2085,7 @@ public final class LauncherActivity extends Activity {
         if (importing >= 0 || Downloads.running() != null)
             return;
         new AlertDialog.Builder(this)
-                .setTitle(GAMES[game].title)
+                .setTitle(GAMES[game].title + versionChip(game))
                 .setMessage(Texts.t("The files of the game will be deleted from this phone. The saves are kept.",
                         "Pliki gry zostaną usunięte z telefonu. Zapisy zostaną."))
                 .setPositiveButton(Texts.t("Remove", "Usuń"), (d, w) -> removeFiles(game, null))
@@ -1637,9 +2100,11 @@ public final class LauncherActivity extends Activity {
         importText = Texts.t("Removing...", "Usuwanie...");
         refresh();
         new Thread(() -> {
-            remove(defaultRoot(game));
+            // the version that is played; another one that is on the phone takes its place
+            remove(GameRoots.downloaded(this, external, GAMES[game].folder));
             runOnUiThread(() -> {
                 importing = -1;
+                forgetMod(game);
                 refresh();
                 if (then != null)
                     then.run();
@@ -1787,6 +2252,7 @@ public final class LauncherActivity extends Activity {
                 return;
             }
             GameRoots.link(this, GAMES[game].folder, current[0]);
+            forgetMod(game);   // another folder has other mods
             dialog.dismiss();
             refresh();
         });
@@ -1902,7 +2368,9 @@ public final class LauncherActivity extends Activity {
                     }
                 }
             }
-            if (matches[0] == null || matches[1] == null || matches[2] == null) {
+            // The Chronicles of Myrtana 2.0 have no _work folder
+            boolean noWork = matches[1] == null && matches[0] != null && GameRoots.isArcholos2(matches[0]);
+            if (matches[0] == null || (matches[1] == null && !noWork) || matches[2] == null) {
                 for (File child : children)
                     if (!child.getName().equals("__MACOSX"))
                         pending.add(child);
@@ -1911,6 +2379,8 @@ public final class LauncherActivity extends Activity {
             if (found != null || ambiguous)
                 throw new IOException("ZIP contains ambiguous game folders");
             for (int i = 0; i < names.length; ++i) {
+                if (matches[i] == null)
+                    continue;
                 File target = new File(dir, names[i]);
                 if (!target.isDirectory() && !matches[i].renameTo(target))
                     throw new IOException("Cannot prepare imported folder: " + names[i]);

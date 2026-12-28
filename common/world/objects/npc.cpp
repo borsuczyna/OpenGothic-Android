@@ -553,9 +553,16 @@ bool Npc::performOutput(const AiQueue::AiAction &act) {
     return true; // don't waste CPU on far-away svm-talks
   //if(act.act!=AI_OutputSvmOverlay && bodyStateMasked()!=BS_STAND)
   //  return false;
+  const bool ambient = (outputPipe==owner.script().openAiOuput());
   if(act.act==AI_Output           && outputPipe->output   (*this,act.s0)) {
-    if(owner.script().hasDma())
+    if(owner.script().hasDma()) {
       Log::d("[",owner.tickCount(),"] ",displayName().data(),": ",act.s0);
+      // The scenes of the mods let the characters speak to the hero without a dialog (the grave of Flora in CoM): the line has its
+      // window with the subtitle too. The preachers and the heralds speak to themselves, they have none.
+      if(ambient && (isPlayer() || act.target->isPlayer()) &&
+         (owner.isCutsceneLock() || owner.isInSfxRange(position())))
+        Gothic::inst().onSceneLine(*this,act.s0);
+      }
     return true;
     }
   auto svm = owner.script().messageFromSvm(act.s0,hnpc->voice);
@@ -639,7 +646,7 @@ static bool hasBodyMarker(World& world, const Inventory& inv) {
   return coin!=size_t(-1) && inv.itemCount(coin)>0;
   }
 
-bool Npc::resetPositionToTA() {
+bool Npc::resetPositionToTA(bool timeSet) {
   const bool g2       = owner.version().game==2;
   const bool isDragon = (g2 && guild()==GIL_DRAGON);
   const bool isDead   = this->isDead();
@@ -656,7 +663,10 @@ bool Npc::resetPositionToTA() {
   //   return currentTaPoint()!=nullptr;
 
   attachToPoint(nullptr);
-  clearAiQueue();
+  // Wld_SetTime moves the characters to the places of their routines, the hero has none: what the script has ordered him stays.
+  // CoM sets the time at the end of the oath of the militia, and AI_Function that makes the hero a guard was lost.
+  if(!timeSet || !isPlayer())
+    clearAiQueue();
 
   if(!isDead) {
     visual.stopAnim(*this,"");
@@ -670,14 +680,9 @@ bool Npc::resetPositionToTA() {
   if(at==nullptr)
     return false;
 
-  if(at->isLocked() && !isDead) {
-    auto p = owner.findNextPoint(*at);
-    if(p!=nullptr)
-      at = p;
-    }
   setPosition (at->position() );
   setDirection(at->direction());
-  owner.script().fixNpcPosition(*this,0,100);
+  owner.script().fixNpcPosition(*this,0,100,true); // a meter beside the point, if somebody already stands there
 
   if(!isDead) {
     attachToPoint(at);
@@ -744,7 +749,11 @@ bool Npc::checkHealth(bool onChange, bool allowUnconscious) {
     // (except for friends). Counted here, it made every beaten man a dead one. Whether a man is knocked out or killed
     // depends on the permanent attitude (and the guilds), as in the attitude of the engine without the temporary value.
     const bool g1   = owner.version().game==1;
-    const bool hostile = currentOther!=nullptr &&
+    // Gothic 2: C_DropUnconscious of the scripts says who is knocked out and who is killed: a guard kills a woman whom the
+    // story has marked for it, also when the attitude between them is not hostile, and a man of the story only falls
+    const auto drop = (currentOther!=nullptr && allowUnconscious && isHuman()) ? owner.script().canDropUnconscious(*this,*currentOther)
+                                                                               : std::optional<bool>();
+    const bool hostile = drop.has_value() ? !*drop : currentOther!=nullptr &&
                          (g1 ? owner.script().personAttitudeNoTemp(*this,*currentOther)
                              : owner.script().personAttitude      (*this,*currentOther))==ATT_HOSTILE;
     if(currentOther==nullptr || !allowUnconscious || !isHuman() || hostile){
@@ -775,7 +784,8 @@ void Npc::onNoHealth(bool death, HitSound sndMask) {
   // (Xardas asks for the hearts of the golems).
   if(death && isMonster())
     invent.unequipRunes(*this);  // CoM: in some scenes the hero keeps the weapon when he falls unconscious
-  if(death || !owner.script().dmaDropUnconscious(*this))
+  // CoM 2.0: the companions and the characters of the story keep it also when they die
+  if(death ? !owner.script().dmaNpcDie(*this) : !owner.script().dmaDropUnconscious(*this))
     visual.dropWeapon(*this);
   visual.dropShield(*this);
   dropTorch();
@@ -1761,6 +1771,10 @@ void Npc::changeProtection(Protection p, int32_t val) {
     hnpc->protection[p]=val;
   }
 
+uint32_t Npc::ownInstanceSymbol() const {
+  return transformSpl!=nullptr ? uint32_t(transformSpl->hnpc->symbol_index()) : instanceSymbol();
+  }
+
 uint32_t Npc::instanceSymbol() const {
   return uint32_t(hnpc->symbol_index());
   }
@@ -1923,8 +1937,7 @@ bool Npc::implTurnAway(const Npc &oth, uint64_t dt) {
   // turn npc's back to oth, so calculate direction from oth to npc
   auto dx = x-oth.x;
   auto dz = z-oth.z;
-  auto  gl   = guild();
-  float step = float(owner.script().guildVal().turn_speed[gl]);
+  float step = turnSpeed();
   return rotateTo(dx,dz,step,AnimationSolver::TurnType::Std,dt);
   }
 
@@ -1938,7 +1951,7 @@ bool Npc::implTurnToFai(const Npc& oth, uint64_t dt) {
 
   auto  gl   = guild();
   auto& gv   = owner.script().guildVal();
-  float step = float(gv.turn_speed[gl]);
+  float step = turnSpeed();
   //auto  dpos = fghAlgo.distVec(*currentTarget, *this);
   auto dpos = currentTarget->collosionCenter() - collosionCenter();
 
@@ -1981,8 +1994,7 @@ bool Npc::implTurnTo(const WayPoint* wp, AnimationSolver::TurnType anim, uint64_
   }
 
 bool Npc::implTurnTo(float dx, float dz, AnimationSolver::TurnType anim, uint64_t dt) {
-  auto  gl   = guild();
-  float step = float(owner.script().guildVal().turn_speed[gl]);
+  float step = turnSpeed();
   return rotateTo(dx,dz,step,anim,dt);
   }
 
@@ -1999,39 +2011,145 @@ bool Npc::implGoTo(uint64_t dt) {
     dist = MoveAlgo::closeToPointThreshold*0.5f;
     if(!mvAlgo.checkLastBounce())
       dist = MoveAlgo::closeToPointThreshold*1.5f;
+    if(!mvAlgo.checkLastBounce() && go2.flag==GT_Point)
+      dist = float(MAX_AI_USE_DISTANCE); // to an object: a wall or the object itself stops him, and from here he can use it (see AI_UseMob)
     if(go2.wp!=nullptr && go2.wp->useCounter()>1)
       dist = float(MAX_AI_USE_DISTANCE);
     }
   return implGoTo(dt,dist);
   }
 
+void Npc::implGoRound(uint64_t dt) {
+  // The command "go to a character" leads straight at him. With a wall between them the walker runs against it for ever: a companion
+  // that was left behind in a cave. One that does not move from its place for a second goes along the way points to the point that is
+  // the nearest to the character, and from there straight again.
+  if(isPlayer() || isInAir() || isSwim() || isDive() || isDown() || interactive()!=nullptr)
+    return;
+
+  if(goRoundEnd!=nullptr) {
+    Npc* player = owner.player();
+    if(go2.npc!=nullptr || go2.wp==nullptr || (go2.wp!=goRoundEnd && wayPath.last()!=goRoundEnd)) {
+      goRoundEnd = nullptr;     // another command
+      goRoundHero = false;
+      }
+    else if(goRoundHero && player!=nullptr && qDistTo(*player)<1000.f*1000.f && !owner.physic()->ray(collosionCenter(),player->collosionCenter()).hasCol) {
+      // the way was to the player, and he is in sight again
+      attachToPoint(nullptr);
+      wayPath.clear();
+      go2.set(player);
+      goRoundEnd  = nullptr;
+      goRoundHero = false;
+      }
+    return;
+    }
+
+  if(go2.flag!=GT_Way || go2.npc==nullptr)
+    return;
+
+  if((position()-goStuckPos).length()>60.f) {
+    goStuckPos  = position();
+    goStuckTime = 0;
+    return;
+    }
+  goStuckTime += dt;
+  if(goStuckTime<=1000)
+    return;
+  goStuckTime = 0;
+
+  Npc&       to   = *go2.npc;
+  const bool wall = owner.physic()->ray(collosionCenter(),to.collosionCenter()).hasCol;
+  if(qDistTo(to)<(wall ? 200.f*200.f : 500.f*500.f))
+    return;                     // a crowd around him
+  auto near = owner.findWayPoint(to.position(), [&to](const WayPoint& wp) {
+    return to.canRayHitPoint(wp.position()+Vec3(0,10,0));
+    });
+  if(near==nullptr)
+    return;
+  auto path = owner.wayTo(*this,*near);
+  auto last = path.last();
+  auto wp   = path.pop();
+  if(wp==nullptr)
+    return;
+  wayPath     = std::move(path);
+  goRoundEnd  = last!=nullptr ? last : wp;
+  goRoundHero = wall && to.isPlayer();
+  attachToPoint(wp);
+  go2.set(wp);
+  }
+
+bool Npc::isNearMob(const Vec3& pos) const {
+  const auto d = pos-centerPosition();
+  return Vec2(d.x,d.z).quadLength()<300.f*300.f && std::abs(d.y)<200.f;
+  }
+
 bool Npc::implGoTo(uint64_t dt, float destDist) {
+  if(goStuckWp!=nullptr && (go2.flag==GT_No || go2.npc!=nullptr)) {
+    physic.setPassMovers(false);
+    goStuckWp = nullptr;
+    }
+
   if(go2.flag==GT_No) {
     goStuckTime = 0;
+    goRoundEnd  = nullptr;
     return false;
     }
+
+  implGoRound(dt);
 
   // a scene of a mod waits for the characters that it sends to the way points (AI_WaitTillEnd): one that is blocked by a collision
   // that the scripts should have switched off would hold the scene for ever.
   const Npc* player = owner.player();
-  if(go2.wp!=nullptr && !isInAir() && !isSwim() && !isDive() && !isDown() && interactive()==nullptr && owner.script().hasDma() &&
+  // The same for a guide who has slipped off a landing stage into the water and swims under his way point (Kessel at the boat in Q405).
+  if(go2.wp!=nullptr && !isInAir() && !isDive() && !isDown() && interactive()==nullptr && owner.script().hasDma() &&
      player!=nullptr && (player->position()-position()).length()<4000.f &&   // near the player: a routine or the commands of a script
      (go2.flag==GT_Way || go2.flag==GT_NextFp || go2.flag==GT_Point)) {
-    if((position()-goStuckPos).length()>60.f) {
+    // what counts is the way that is left, not the place: a group in front of a barricade pushes one another to and fro all the time
+    // (the mages of water in the battle at the town hall in CoM)
+    const float left = (go2.wp->position()-position()).length();
+    if(goStuckWp!=go2.wp || left<goStuckLeft-60.f || (position()-goStuckPos).length()>500.f) {
+      if(goStuckWp!=go2.wp)
+        physic.setPassMovers(false);
+      goStuckWp   = go2.wp;
+      goStuckLeft = left;
       goStuckPos  = position();
       goStuckTime = 0;
       } else {
       goStuckTime += dt;
+      // The barricade that the script has put behind the hero stops the ones who should come to him, too, and the camera shows how
+      // they run on the spot. In a scene a mover does not stop the walkers of the script.
+      if(goStuckTime>1000 && !isPlayer() && owner.isCutsceneLock())
+        physic.setPassMovers(true);
       if(goStuckTime>GO_STUCK_MAX) {
         Log::i("[",displayName().data(),"] has not moved for ",GO_STUCK_MAX/1000," seconds on the way to a way point, it is carried there (body state ",
                int(bodyStateMasked()),", waits: ani ",aniWaitTime>=owner.tickCount()," wait ",waitTime>=owner.tickCount()," out ",outWaitTime>owner.tickCount(),
                ", from ",position().x," ",position().y," ",position().z," to ",go2.wp->position().x," ",go2.wp->position().y," ",go2.wp->position().z,")");
         setPosition(go2.wp->position());
+        physic.setPassMovers(false);
+        goStuckWp   = nullptr;
         goStuckPos  = position();
         goStuckTime = 0;
         }
       }
-    } else {
+    }
+  else if(go2.flag==GT_Point && go2.npc==nullptr && go2.wp==nullptr) {
+    // to an object (AI_UseMob): the edge of a wide bed holds him two meters from the place where he lies down (Velaya in Gothic 1),
+    // from there he can use it, too
+    if((position()-goStuckPos).length()>30.f) {
+      goStuckPos  = position();
+      goStuckTime = 0;
+      }
+    goStuckTime += dt;
+    if(goStuckTime>1500 && isNearMob(go2.pos)) {
+      goMobStop   = go2.pos;
+      goStuckTime = 0;
+      clearGoTo();
+      return false;
+      }
+    }
+  else if(go2.npc==nullptr) {   // the way to a character has its own check in implGoRound
+    if(goStuckWp!=nullptr)
+      physic.setPassMovers(false);
+    goStuckWp   = nullptr;
     goStuckTime = 0;
     goStuckPos  = position();
     }
@@ -2039,8 +2157,11 @@ bool Npc::implGoTo(uint64_t dt, float destDist) {
   // A character that is far from the player (60+ meters) does not walk to its way point: nobody sees it. A quest sends the character
   // to another place, or the player teleports away, and later the character is found on the way, or not at its place at all (Lester,
   // Bartholo). The original game puts such a character at the place of its routine. Only the walk along the way points of a script
-  // or of a routine; a fight, a follower, a talk, a swim or a mob are not touched.
-  if(go2.flag==GT_Way && go2.wp!=nullptr && go2.npc==nullptr && aiPolicy==NpcProcessPolicy::AiFar2 && currentTarget==nullptr &&
+  // or of a routine; a fight, a follower, a talk, a swim or a mob are not touched. A target that lies on the ground is no fight any more:
+  // Tonan (SQ414) kept a snapper that he had killed long ago and walked across the whole island to his meeting place. The same goes for
+  // a target that is left over while the character does his daily work without a weapon in his hand (Tonan and the player).
+  if(go2.flag==GT_Way && go2.wp!=nullptr && go2.npc==nullptr && goRoundEnd==nullptr && aiPolicy==NpcProcessPolicy::AiFar2 &&
+     (currentTarget==nullptr || currentTarget->isDown() || (isInRoutine(aiState.funcIni) && weaponState()==WeaponState::NoWeapon)) &&
      !isDown() && !isTalk() && !isInAir() && !isSwim() && !isDive() && interactive()==nullptr) {
     const WayPoint* last = wayPath.last()!=nullptr ? wayPath.last() : go2.wp;
     Log::d("[",displayName().data(),"] is far from the player, it does not walk to the way point ",last->name);
@@ -2256,8 +2377,9 @@ bool Npc::implAttack(uint64_t dt) {
       }
     else if(ws==WeaponState::Fist || ws==WeaponState::W1H || ws==WeaponState::W2H) {
       const auto hit = owner.physic()->ray(this->collosionCenter(),currentTarget->collosionCenter());
-      if(hit.hasCol) {
-        // blocked by wall
+      if(hit.hasCol && !canSeeNpc(*currentTarget,true)) {
+        // blocked by wall. Something low between them is not one: the center of a bloodfly is at the ground, and with the sill of a hut
+        // on the line Jorn and the bloodfly stood in front of each other for ever, each in the reach of the other
         fghAlgo.consumeAction();
         return true;
         }
@@ -2600,10 +2722,15 @@ void Npc::takeDamage(Npc &other, const Bullet* b) {
 
   assert(b==nullptr || !b->isSpell());
   const auto& pose    = visual.pose();
-  const bool  isJumpb = pose.isJumpBack(owner.tickCount()) && fghAlgo.isInJumpBackAngle(*this,other);
-  const bool  isBlock = (!other.isMonster() || other.inventory().activeWeapon()!=nullptr) &&
+  // Archolos 2.0: the scripts say who can parry whom (the boxing belt, a beast without a weapon) instead of the rule of the engine
+  auto&       script  = owner.script();
+  const bool  canPar  = script.dmaHasParadeRules() || !other.isMonster() || other.inventory().activeWeapon()!=nullptr;
+  const bool  isJumpb = pose.isJumpBack(owner.tickCount()) && fghAlgo.isInJumpBackAngle(*this,other) &&
+                         script.dmaCanParadeJump(*this,other);
+  const bool  isBlock = canPar &&
                          fghAlgo.isInFocusAngle(*this,other) &&
-                         pose.isDefence(owner.tickCount());
+                         pose.isDefence(owner.tickCount()) &&
+                         script.dmaCanParadeBlock(*this,other);
 
   lastHit = &other;
   if(!isPlayer())
@@ -2701,6 +2828,10 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
 
   if(hitResult.hasHit) {
     auto state = bodyStateMasked();
+    hurtTime = owner.tickCount();
+    // who works at an anvil, a stove or a chest lets go of it at the hit; who sits or lies does not, its script makes it stand up
+    if(state==BS_MOBINTERACT_INTERRUPT && (isPlayer() || hnpc->bodystate_interruptable_override==0))
+      breakOffMob();
     if(interactive()==nullptr && ((state&BS_FLAG_INTERRUPTABLE)!=BS_NONE || state==BS_RUN || state==BS_NONE)) {
       //NONE/RUN requires for monsters like waran
       const bool noInter = (hnpc->bodystate_interruptable_override!=0);
@@ -2743,7 +2874,11 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   }
 
 void Npc::takeFallDamage(const Vec3& fallSpeed) {
-  owner.script().dmaFallDamage(*this);
+  // as oCAniCtrl_Human::CheckFallStates: only the end of a deep fall gets to oCNpc::CreateFallDamage, a hop from a step does not. The mods
+  // hook that function: in the small room of the quest SQ510 of CoM the hero has to jump from shelf to shelf, and every hop killed him
+  const float height = fallSpeed.y*fallSpeed.y/(2.f*DynamicWorld::gravity);
+  if(isFallingDeep() || height>falldownHeight())
+    owner.script().dmaFallDamage(*this);
   if(bodyStateMasked()==BS_FALL) {
     if(!isFallingDeep()) {
       // small fall
@@ -2755,6 +2890,7 @@ void Npc::takeFallDamage(const Vec3& fallSpeed) {
         lastHitType='A'; else
         lastHitType='B';
       setAnim(lastHitType=='A' ? Anim::FallenA : Anim::FallenB);
+      fallenTime = owner.tickCount();
       }
     }
   // only the vertical speed counts: the speed of a run or a jump forward made a small drop look like a high one
@@ -3068,6 +3204,9 @@ void Npc::hurtBy(Npc& other, int32_t dmg) {
   implFaiWait(0);
 
   const auto state = bodyStateMasked();
+  hurtTime = owner.tickCount();
+  if(state==BS_MOBINTERACT_INTERRUPT && (isPlayer() || hnpc->bodystate_interruptable_override==0))
+    breakOffMob();
   if(interactive()==nullptr && ((state&BS_FLAG_INTERRUPTABLE)!=BS_NONE || state==BS_RUN || state==BS_NONE)) {
     visual.interrupt();
     setAnimAngGet(lastHitType=='A' ? Anim::StumbleA : Anim::StumbleB);
@@ -3273,6 +3412,24 @@ void Npc::tick(uint64_t dt) {
       }
     }
 
+  // In Gothic a character is dead as soon as his life is 0 or less, no matter who took it. Scripts also write it directly
+  // (CoM: the stone golem of the second circle, the circles that burn the hero, the timed poisons): no hit and no change
+  // of the attribute came with it, so he stood with -1 HP and Npc_IsDead told that he lives.
+  // Who has fallen gets up by himself, only the hero waits for a key. ZS_WINDFIST_LOOP waits until he does not lie any more, and the stones of
+  // the third circle in Archolos (ZS_STAYSTRAIGHT_MAGICSTONE, no orders at all) have to be blown away more than once: one that lay was not moved.
+  if(fallenTime!=0 && !isPlayer()) {
+    if(bodyStateMasked()!=BS_LIE || isDown())
+      fallenTime = 0;
+    else if(owner.tickCount()>=fallenTime+1000 && aiQueue.size()==0 && interactive()==nullptr && !isInAir()) {
+      fallenTime = 0;
+      setAnim(Anim::Idle);
+      }
+    }
+
+  if(hnpc->attribute[ATR_HITPOINTS]<=0 && !isDead() &&
+     !(isPlayer() && (Gothic::inst().isGodMode() || owner.currentCs()!=nullptr)))
+    checkHealth(true,false);
+
   nextAiAction(aiQueueOverlay,dt);
 
   if(tickCast(dt))
@@ -3412,6 +3569,13 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         queue.pushFront(std::move(act));
         break;
         }
+      if(!act.s0.empty() && act.point!=currentFp && act.point->isLocked()) {
+        // AI_GotoFP: the vanilla looks for the free point when the order is carried out. A pack gets the order at one time, and all of
+        // them stood in one place
+        act.point = owner.findFreePoint(*this,act.s0);
+        if(act.point==nullptr)
+          break;
+        }
       if(wayPath.last()!=act.point) {
         wayPath     = owner.wayTo(*this,*act.point);
         auto wpoint = wayPath.pop();
@@ -3419,6 +3583,8 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         if(wpoint!=nullptr) {
           go2.set(wpoint);
           attachToPoint(wpoint);
+          if(wpoint!=act.point && act.point->isFreePoint())
+            goToFpLock = FpLock(act.point); // the vanilla takes the point already for the way to it
           } else
         if(owner.script().hasDma() && !MoveAlgo::isClose(*this,*act.point)) {
           // A routine can move an off-screen character between disconnected
@@ -3465,14 +3631,22 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       // routine, but the routine still has to take it to the free point where it stands, the new state would keep it at the way
       // point (the militia vow of Chronicles: Roderich stopped behind the tower of the lookout, out of the cutscene camera).
       // Let the loop of the routine run once more: it queues the walk to the free point, and the new state waits behind it.
-      if(&queue==&aiQueue && queue.size()==0 && isInRoutine(aiState.funcIni) &&
+      // A state without a loop (ZS_GotoBed of CoM, it starts ZS_Sleep) has nothing to queue, and its tick would end it: the
+      // time of the end was lost with it and the sleepers did not get up in the morning.
+      // Not for a reaction to a perception (i1, see aiPush) or a fight, and only for a walk to a free point: the loop of a guide
+      // (ZS_GUIDE_PLAYER of CoM) queues the walk to the end of the way, and Jorn, Rupert and Fabio never attacked the monsters.
+      const gtime eTime = aiState.eTime;
+      if(&queue==&aiQueue && queue.size()==0 && isInRoutine(aiState.funcIni) && aiState.funcLoop.isValid() &&
+         act.i1==0 && currentTarget==nullptr &&
          currentFp!=nullptr && !currentFp->isFreePoint() && aiState.loopNextTime<=owner.tickCount()) {
         const ScriptFn st = aiState.funcIni;
         tickRoutine();
-        if(aiState.funcIni==st && queue.size()>0) {
+        if(aiState.funcIni==st && queue.hasAction(AI_GoToNextFp)) {
           queue.pushBack(std::move(act));
           break;
           }
+        if(aiState.funcIni==st)
+          queue.clear();
         }
       // NOTE: a new state can be stater within a daly routiine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
       // In such cases it's important to preserve aiState.eTime.
@@ -3482,12 +3656,21 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       AiQueue::Saved saved;
       if(keep)
         saved = queue.take();
-      if(startState(act.func,act.s0,aiState.eTime,act.i0==0)) {
+      if(startState(act.func,act.s0,eTime,act.i0==0)) {
         setOther(act.target);
         setVictim(act.victim);
         }
       if(keep)
         queue.restore(std::move(saved));
+      // A talk that a script opens while the hero is locked in a scene ends at once (ZS_Talk of CoM leaves, when AIV_INVINCIBLE of the hero is
+      // set) and takes the lock off. 50 ms later the script (Dialogue_ForceDialog_Apply) looks whether the character has left the talk, and
+      // opens the real one. With a start, a loop and an end in three frames the character was still in it below 60 frames a second: the script
+      // was content, nobody talked and the scene stood for ever (Volker at the end of Q603). Here such a talk ends in the frame it starts in.
+      if(&queue==&aiQueue && !isPlayer() && queue.size()==0 && owner.script().hasDma() && isTalk() && !aiState.started) {
+        tickRoutine();
+        if(aiQueue.size()==0 && isTalk())
+          tickRoutine();
+        }
       break;
       }
     case AI_ForceFall: {
@@ -3523,7 +3706,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         } else {
         if(act.s0.compare(0,14,"T_CUTSCENEJUMP")==0)
           Log::i("[",displayName().data(),"] the animation ",act.s0," was not found");
-        if(visual.hasAnim(act.s0))
+        if(visual.findAnim(act.s0)!=nullptr)
           queue.pushFront(std::move(act));
         }
       break;
@@ -3535,7 +3718,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         implAniWait(uint64_t(sq->totalTime()));
         implFaiWait(uint64_t(sq->totalTime()));
         } else {
-        if(visual.hasAnim(act.s0)) {
+        if(visual.findAnim(act.s0)!=nullptr) {
           const uint64_t now = owner.tickCount();
           if(animRetrySince==0)
             animRetrySince = now;
@@ -3602,10 +3785,13 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
           queue.pushFront(std::move(act));
           break;
           }
-        if(shootBow())
+        if(shootBow()) {
           implAniWait(visual.pose().animationTotalTime());
-        else
+          } else {
+          // the shot starts from the aim only: a script may ask for it without AI_AimAt (the scene at the grave of Jorn in Archolos)
+          aimBow();
           queue.pushFront(std::move(act));
+          }
         }
       break;
       }
@@ -3628,6 +3814,13 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       if(aiPolicy<NpcProcessPolicy::AiFar2)
         Gothic::inst().emitGlobalSound(act.s0);
       break;
+    case AI_SndPlay3d:
+      if(aiPolicy<NpcProcessPolicy::AiFar2) {
+        const auto at = act.target!=nullptr ? act.target->centerPosition() : centerPosition();
+        auto sfx = ::Sound(owner,::Sound::T_3D,act.s0,at,0.f,false);
+        sfx.play();
+        }
+      break;
     case AI_StopFx:
       if(auto* fx = Gothic::inst().loadVisualFx(act.s0))
         stopEffect(*fx);
@@ -3640,6 +3833,8 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
       const auto bs = bodyStateMasked();
       // NOTE: B_ASSESSTALK calls AI_StandUp, to make npc stand, if it's not on a chair or something
       if(interactive()!=nullptr) {
+        if(isInHurry() && breakOffMob())
+          break;
         if((interactive()->isLadder() && !isPlayer()) || !setInteraction(nullptr,false)) {
           queue.pushFront(std::move(act));
           }
@@ -3682,7 +3877,9 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         break;
         }*/
 
-      auto inter = owner.availableMob(*this,act.s0);
+      // as oCNpc::EV_UseMob: who uses an object already keeps it, whatever the name of the order is (ZS_SleepBed of Gothic 1 orders
+      // BEDHIGH and then BEDLOW: the second one is not another bed)
+      auto inter = currentInteract!=nullptr ? currentInteract : owner.availableMob(*this,act.s0);
       if(inter==nullptr) {
         /* in L`Hiver, version 1.3 there is a typo: "COOL" instead of "BSCOOL"
          * maybe 'scheme' need to be checked loosely, or maybe ignored.
@@ -3693,19 +3890,23 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         break;
         }
 
-      if(currentInteract!=nullptr && inter!=currentInteract) {
-        setInteraction(nullptr);
-        queue.pushFront(std::move(act));
-        break;
-        }
-
       if(inter!=nullptr) {
         auto pos = inter->nearestPoint(*this);
-        if(currentInteract==nullptr && !MoveAlgo::isClose(*this, pos, MAX_AI_USE_DISTANCE)) { // too far
+        if(currentInteract==nullptr && !MoveAlgo::isClose(*this, pos, MAX_AI_USE_DISTANCE) && !(goMobStop==pos && isNearMob(pos))) { // too far
           go2.set(pos);
           // go to MOBSI and then complete AI_UseMob
           queue.pushFront(std::move(act));
           return;
+          }
+        if(!isPlayer() && inter->needToLockpick(*this) && (currentInteract==nullptr || currentInteract->stateId()<act.i0)) {
+          // as oCMobLockable::CanInteractWith: a locked door does not open for a character without its key. He gives the order up,
+          // and one who waits at the lock since a save goes away from it
+          if(currentInteract!=nullptr && !setInteraction(nullptr)) {
+            queue.pushFront(std::move(act));
+            return;
+            }
+          clearGoTo();
+          break;
           }
         if(!setInteraction(inter)) {
           // queue.pushFront(std::move(act));
@@ -3754,18 +3955,24 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         if(!drawWeaponMelee() &&
            !drawWeaponBow())
           queue.pushFront(std::move(act));
+        } else if(standUpToFight()) {
+        queue.pushFront(std::move(act));
         }
       break;
     case AI_DrawWeaponMelee:
       if(canSwitchWeapon()) {
         if(!drawWeaponMelee())
           queue.pushFront(std::move(act));
+        } else if(standUpToFight()) {
+        queue.pushFront(std::move(act));
         }
       break;
     case AI_DrawWeaponRange:
       if(canSwitchWeapon()) {
         if(!drawWeaponBow())
           queue.pushFront(std::move(act));
+        } else if(standUpToFight()) {
+        queue.pushFront(std::move(act));
         }
       break;
     case AI_DrawSpell: {
@@ -3776,6 +3983,8 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         if(drawSpell(spell))
           aiExpectedInvest = act.i1; else
           queue.pushFront(std::move(act));
+        } else if(standUpToFight()) {
+        queue.pushFront(std::move(act));
         }
       break;
       }
@@ -3838,11 +4047,18 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         }
 
       if(this!=act.target && act.target->isPlayer() && act.target->currentInteract!=nullptr) {
-        //queue.pushFront(std::move(act));
+        // ZS_TALK_LOOP of CoM 2.0 waits until the window of the dialog has been seen once. An order that is dropped here leaves the
+        // character and the hero "in a talk" for ever, without a dialog (Fynn speaks as the last nugget falls, while the hero still
+        // steps away from the vein, SQ119). There the talk opens as soon as the hero has left the object.
+        if(owner.script().hasDma())
+          queue.pushFront(std::move(act));
         break;
         }
 
       if(act.target->qDistTo(*this)>PERC_DIST_DIALOG*PERC_DIST_DIALOG) {
+        // the hero is gone: for the same loop the talk is over
+        if(auto* seen = owner.script().findSymbol("ZSTALKBUGFIX2"); seen!=nullptr && seen->type()==zenkit::DaedalusDataType::INT && !seen->is_const())
+          seen->set_int(1);
         break;
         }
 
@@ -3882,9 +4098,18 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         queue.pushFront(std::move(act));
         }
       break;
-    case AI_ContinueRoutine:
-      resumeAiRoutine();
+    case AI_ContinueRoutine: {
+      // The scenes of the mods refresh a character (Npc_Refresh of CoM: Npc_ClearAIQueue, AI_StandUp, AI_ContinueRoutine) and then queue
+      // his part of the scene: the start of the routine must not throw it away (Duster in the sword room of Vardhal)
+      if(&queue==&aiQueue && !isPlayer() && owner.script().hasDma() && queue.size()>0) {
+        auto rest = queue.take();
+        resumeAiRoutine();
+        queue.restore(std::move(rest));
+        } else {
+        resumeAiRoutine();
+        }
       break;
+      }
     case AI_AlignToWp:
     case AI_AlignToFp:{
       if(auto fp = currentFp){
@@ -4145,6 +4370,11 @@ void Npc::tickRoutine() {
     // the rats of the ship in CoM stood still for minutes. Near the player and without a target they are called every frame, as there.
     if(aiPolicy==NpcProcessPolicy::AiNormal && currentTarget==nullptr && isAmbientAnimalState())
       aiState.loopNextTime = owner.tickCount();
+    // The same for a talk: ZS_Talk_Loop gives the player free (AIV_INVINCIBLE) once the dialog is over. CoM changes the routine of the
+    // character 0.3 s after the last line (the trial of the crane workers in the barracks): the loop, called once a second, did not come any
+    // more, the player stayed "in a talk" and nobody answered him.
+    if(isTalk())
+      aiState.loopNextTime = owner.tickCount();
 
     // The character that warns the player about the weapon (ZS_AssessFighter) waits for the perception of the removed weapon. The perception
     // is lost when the player puts the weapon away before the state has started, and 5 seconds later the character attacks. Here the state asks
@@ -4178,7 +4408,10 @@ void Npc::tickRoutine() {
       loop = owner.version().hasZSStateLoop() ? 1 : 0;
       }
 
-    if(aiState.eTime<=owner.time()) {
+    // (a talk takes over the hour of the end from the routine of the character, but it ends only by its own loop: that one frees both from the
+    // talk (AIV_INVINCIBLE). A talk that went on past the hour of the next routine was cut off right after the dialog, the hero stayed
+    // "in a talk" and nobody answered him any more: the porter of CoM Q105 at 12:00)
+    if(aiState.eTime<=owner.time() && !isTalk()) {
       // Avoid interruption of ZS_TALK/ZS_ATTACK
       if(currentTarget==nullptr && outputPipe->isFinished())
         loop = LOOP_END;
@@ -4383,8 +4616,31 @@ void Npc::startEffect(Npc& to, const VisualFx& vfx) {
   visual.startEffect(owner, std::move(e), 0, true);
   }
 
+void Npc::dropWeapon() {
+  visual.dropWeapon(*this);
+  }
+
+void Npc::dropUnconscious(Npc* attacker) {
+  if(isDead() || isUnconscious())
+    return;
+  if(attacker!=nullptr) {
+    lastHit = attacker;
+    setOther(attacker);
+    }
+  onNoHealth(false,HS_Dead);
+  }
+
+float Npc::turnSpeed() const {
+  float step = float(owner.script().guildVal().turn_speed[guild()]);
+  if(auto* effects = owner.globalFx(); effects!=nullptr && effects->hasTimeEffects() && owner.script().dmaTurnWithTime())
+    step *= effects->modelTimeScale(*this);
+  return step;
+  }
+
 void Npc::stopEffect(const VisualFx& vfx) {
   visual.stopEffect(vfx);
+  if(auto* effects = owner.globalFx())
+    effects->stopEffect(vfx,*this);
   }
 
 void Npc::runEffect(Effect&& e) {
@@ -4462,6 +4718,14 @@ void Npc::commitSpell() {
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
     if(currentTarget!=nullptr) {
       currentTarget->lastHitSpell = splId;
+      // A spell without damage that flies to its target and collides with it (the whirlwind) is a hit for Gothic 2 too, and the scripts of
+      // the mods wait for it in oCNpc::OnDamage: in Archolos the whirlwind lifts the stone platform of the third circle that way.
+      const VisualFx::Key* cast = vfx!=nullptr ? vfx->key(SpellFxKey::Cast) : nullptr;
+      if(cast!=nullptr && cast->emCheckCollision && (vfx->emActionCollDyn & VisualFx::Collide)!=0 && !currentTarget->isDown() &&
+         owner.script().canNpcCollideWithSpell(*currentTarget,this,splId)!=COLL_DONOTHING) {
+        auto hit = owner.script().dmaDamageBegin(*currentTarget,*this,true,splId,false,true,DamageCalculator::Damage{});
+        owner.script().dmaDamageEnd(*currentTarget,hit);
+        }
       currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
       }
     }
@@ -4543,7 +4807,11 @@ const Npc::Routine& Npc::currentRoutine(bool assertWp) const {
 const WayPoint* Npc::currentTaPoint() const {
   if(routines.empty())
     return owner.findPoint(hnpc->wp,false);
-  return currentRoutine(true).point;
+  if(auto* pt = currentRoutine(true).point)
+    return pt;
+  // The first routine names a point that this world does not have: the character stands where the script has put him in (Wld_InsertNpc)
+  // until his next routine. Taken out of the world, he never came back (CoM: Candac in the monastery of the ending with Ulryk).
+  return owner.findPoint(hnpc->wp,false);
   }
 
 gtime Npc::endTime(const Npc::Routine &r) const {
@@ -4641,6 +4909,8 @@ void Npc::setToFistMode() {
   }
 
 void Npc::aiPush(AiQueue::AiAction&& a) {
+  if(a.act==AI_StartState && inPerception)
+    a.i1 = 1;   // a reaction (an enemy, a talk): it does not wait for the routine
   if(a.act==AI_OutputSvmOverlay)
     aiQueueOverlay.pushBack(std::move(a)); else
     aiQueue.pushBack(std::move(a));
@@ -5434,8 +5704,19 @@ bool Npc::tickCast(uint64_t dt) {
   if(active==nullptr)
     return false;
 
-  if(bodyStateMasked()!=BS_CASTING)
-    return true;
+  if(bodyStateMasked()!=BS_CASTING) {
+    if(isPlayer())
+      return true; // the release of the key ends it
+    // a blow broke off the animation of a character who charged a spell: the spell is over, too. Else he waits with the rune in the hand
+    // for the end of the spell and does nothing any more, in a save as well (Milten at the Old Camp)
+    castLevel        = CS_NoCast;
+    currentSpellCast = size_t(-1);
+    castNextTime     = 0;
+    manaInvested     = 0;
+    spellInfo        = 0;
+    visual.setMagicWeaponKey(owner,SpellFxKey::Init);
+    return false;
+    }
 
   if(owner.tickCount()<castNextTime)
     return true;
@@ -5548,6 +5829,7 @@ bool Npc::shootBow(Interactive* focOverride) {
   if(!setAnim(Anim::Attack))
     return false;
 
+  owner.script().dmaShootArrow(*this);
   auto itm = invent.getItem(size_t(munition));
   if(itm==nullptr)
     return false;
@@ -5716,7 +5998,22 @@ bool Npc::perceptionProcess(Npc &pl, Npc* victim, float quadDist, PercType perc)
     return false;
 
   if(hasPerc(perc)) {
-    owner.script().invokeState(this,&pl,victim,perception[perc].func);
+    const ScriptFn fn = perception[perc].func;
+    if(ScriptFn(owner.script().aiState(fn).funcLoop).isValid()) {
+      // The scripts gave a state and not a function: the character goes into it. As a plain call only the beginning of the state
+      // would run, and its loop would never end what was begun (CoM, Fane in the cave: PERC_ASSESSTALK with ZS_Talk, after the
+      // talk the hero stayed "in a talk" and could not speak with anyone).
+      if(aiState.funcIni!=fn && startState(fn,"",aiState.eTime,false)) {
+        setOther(&pl);
+        setVictim(victim);
+        }
+      return true;
+      }
+
+    const bool prev = inPerception;
+    inPerception = true;
+    owner.script().invokeState(this,&pl,victim,fn);
+    inPerception = prev;
     return true;
     }
   if(perc==PERC_ASSESSMAGIC && isPlayer()) {
@@ -5766,6 +6063,44 @@ void Npc::detachForScriptTeleport() {
     setAnim(Anim::Idle);
     }
   clearGoTo();
+  }
+
+/// The character lets go of the object at once, without the animation that ends its use (oCNpc::Interrupt).
+bool Npc::breakOffMob() {
+  if(currentInteract==nullptr)
+    return true;
+  if(currentInteract->isLadder() || !setInteraction(nullptr,true))
+    return false;
+  visual.interrupt();
+  visual.stopAnim(*this,"");
+  setAnimRotate(0);
+  setAnim(Anim::Idle);
+  return true;
+  }
+
+/// Somebody has just hit the character, or it has a foe: there is no time to leave a bench slowly.
+bool Npc::isInHurry() const {
+  if(isPlayer() || isTalk())
+    return false;
+  return currentTarget!=nullptr || (hurtTime!=0 && owner.tickCount()<hurtTime+5000);
+  }
+
+/// The commands that draw a weapon make a character stand up first (oCNpc::StandUp): one that sat at a fire or worked at a stove
+/// forgot the command and stayed there. True: it is on its way, the command has to wait.
+bool Npc::standUpToFight() {
+  if(isPlayer() || isDown())
+    return false;
+  if(currentInteract!=nullptr)
+    return !currentInteract->isLadder() && breakOffMob();
+  const auto bs = bodyStateMasked();
+  if(bs==BS_STUMBLE)
+    return true;
+  if(bs==BS_SIT || bs==BS_ITEMINTERACT) {
+    visual.stopAnim(*this,"");
+    setStateItem(MeshObjects::Mesh(),"");
+    return setAnim(Anim::Idle);
+    }
+  return false;
   }
 
 void Npc::quitInteraction() {
@@ -5841,7 +6176,12 @@ void Npc::excRoutine(size_t callback) {
   routines.clear();
   owner.script().invokeState(this,currentOther,currentVictim,callback);
   // (not from the end function of the state that is ended here: a state that changes the routine of its own character would end itself for ever)
-  if(!isPlayer() && !stateEnding && !isTalk() && !isDown() && currentTarget==nullptr && owner.script().hasDma() && wasInOldRoutine) {
+  // (who is in the state of his routine does not fight, also when a target of an earlier fight is still set: Moritz of SQ304 had killed a rat
+  // on the way and went on digging at the first treasure for days, Otis of Q306 had been beaten by the hero and never came with his bet)
+  // (as oCNpc_States::ChangeRoutine without a mod: another activity begins at once and not when the hours of the old one are over, up to half
+  // a day later; a far character is at his new place, there the original has him out of the world. A near one goes on with the same activity)
+  if(!isPlayer() && !stateEnding && !isTalk() && !isDown() && wasInOldRoutine &&
+     (owner.script().hasDma() || aiPolicy==NpcProcessPolicy::AiFar2 || currentRoutine().callback!=aiState.funcIni)) {
     // The scenes of the mods (CoM) move a character to another place with the new routine (B_StartOtherRoutine, TeleportNpcToWP): the state
     // of the old routine must not go on, the character would walk back to its free point (Ezekiel on the ship, after the teleport to the beach)
     // (the commands in the queue stay: the scripts that queue the change of the routine of the character queue the rest of the scene
@@ -5944,6 +6284,21 @@ bool Npc::tryTranslate(const Vec3& to, DynamicWorld::CollisionTest& out) {
   return false;
   }
 
+bool Npc::isGothic1Hero() const {
+  return isPlayer() && owner.version().game==1;
+  }
+
+/// Gothic 1 does not let the hero jump out of a run when something stands in the next four metres. The way is looked for from the middle
+/// of the body, and it rises as steep as a slope on which he can still stand, so the ground of a hill is no obstacle.
+bool Npc::hasWayForRunJump() const {
+  const float range = 400.f;
+  const float rot   = rotationRad();
+  const float rise  = std::sin(float(owner.script().guildVal().slide_angle[guild()])*float(M_PI)/180.f);
+  const auto  pos   = physic.position();
+  const Vec3  from  = Vec3(pos.x, y+90.f, pos.z);
+  return !owner.physic()->ray(from, from+Vec3(std::cos(rot),rise,std::sin(rot))*range).hasCol;
+  }
+
 Npc::JumpStatus Npc::tryJump() {
   float len = MoveAlgo::climbMove;
   float rot = rotationRad();
@@ -5980,6 +6335,15 @@ Npc::JumpStatus Npc::tryJump() {
   auto  pos2  = pos1 + dp;
 
   float dY    = jumpY - y;
+
+  // The original looks for a way at the middle of the body, 150 forward: when it is free, a jump from a place goes forward, over what lies
+  // at the feet. The hero jumped up on the spot before every stone and threshold.
+  auto wayForward = [&]() -> bool {
+    if(!isPlayer() || mvAlgo.isJumpUp())
+      return false;
+    const Vec3 from = Vec3(pos0.x,y+90.f,pos0.z);
+    return !owner.physic()->ray(from, from+Vec3(c,0,s)*150.f).hasCol;
+    };
 
   // A low obstacle with gaps (a fence): the ray above falls through the gaps and finds only the ground behind it, so there is
   // no ledge. If the top of the obstacle is in reach and the ground behind it is lower, climb to the top and go on from there.
@@ -6027,6 +6391,11 @@ Npc::JumpStatus Npc::tryJump() {
     JumpStatus over;
     if(vault(over))
       return over;
+    if(wayForward()) {
+      ret.anim    = Anim::Jump;
+      ret.noClimb = true;
+      return ret;
+      }
     ret.anim    = Anim::JumpUp;
     ret.height  = y + jumpUp;
     ret.noClimb = true;
@@ -6243,7 +6612,7 @@ void Npc::debugDrainQueue(DrainReport& rep, int maxActions) {
           owner.script().eventPlayAni(*this,act.s0);
           break;
           }
-        if(!act.s0.empty() && act.s0!="T_NO" && !visual.hasAnim(act.s0))
+        if(!act.s0.empty() && act.s0!="T_NO" && visual.findAnim(act.s0)==nullptr)
           rep.issues.push_back("no animation "+act.s0+" in the model of "+std::string(displayName()));
         break;
         }
@@ -6289,9 +6658,12 @@ void Npc::clearAiQueue() {
 void Npc::attachToPoint(const WayPoint *p) {
   currentFp     = p;
   currentFpLock = FpLock(currentFp);
+  if(p==nullptr || p->isFreePoint())
+    goToFpLock = FpLock();
   }
 
 void Npc::clearGoTo() {
+  goToFpLock = FpLock();
   if(!go2.empty()) {
     stopWalking();
     go2.clear();
@@ -6356,9 +6728,9 @@ void Npc::drawVobRay(DbgPainter& p, const Npc& oth) const {
   p.drawLine(mapHeadBone(), head);
   }
 
-bool Npc::canSeeNpc(const Npc &oth, bool freeLos) const {
+bool Npc::canSeeNpc(const Npc &oth, bool freeLos, float extRange) const {
   const auto mid = oth.physic.center();
-  if(canRayHitPoint(mid,freeLos)) {
+  if(canRayHitPoint(mid,freeLos,extRange)) {
     // mid of dead npc may endedup inside a wall; extra check for physical center
     return true;
     }
@@ -6367,7 +6739,7 @@ bool Npc::canSeeNpc(const Npc &oth, bool freeLos) const {
   if(oth.visual.visualSkeleton()->BIP01_HEAD==size_t(-1))
     return false;
   auto head = oth.visual.mapHeadBone();
-  if(canRayHitPoint(head,freeLos))
+  if(canRayHitPoint(head,freeLos,extRange))
     return true;
   return false;
   }
@@ -6446,13 +6818,13 @@ SensesBit Npc::canSenseNpc(const Tempest::Vec3 pos, bool freeLos, bool isNoisy, 
   return ret & SensesBit(hnpc->senses);
   }
 
-bool Npc::canSeeItem(const Item& it, bool freeLos) const {
+bool Npc::canSeeItem(const Item& it, bool freeLos, float extRange) const {
   static const double ref = std::cos(100*M_PI/180.0); // spec requires +-100 view angle range
 
   const auto  itMid = it.midPosition();
   const auto  cen   = visual.mapHeadBone();
   const auto  dir   = itMid - cen;
-  const float range = float(hnpc->senses_range);
+  const float range = float(hnpc->senses_range) + extRange;
 
   if(dir.quadLength()>range*range)
     return false;

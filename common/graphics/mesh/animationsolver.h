@@ -87,7 +87,7 @@ class AnimationSolver final {
     void                           load(Serialize& fin);
 
     void                           setSkeleton(const Skeleton* sk);
-    void                           update(uint64_t tickCount);
+    bool                           update(uint64_t tickCount);   // true: the time of an overlay is over
 
     bool                           hasOverlay(const Skeleton*  sk) const;
     std::vector<std::string>       overlayNames() const;
@@ -98,6 +98,7 @@ class AnimationSolver final {
 
     const Animation::Sequence*     solveNext(const Animation::Sequence& sq) const;
     const Animation::Sequence*     solveFrm (std::string_view format) const;
+    const Animation::Sequence*     solvePlay(std::string_view name) const;
     const Animation::Sequence*     solveAnim(Anim a, WeaponState st, WalkBit wlk, const Pose &pose) const;
     const Animation::Sequence*     solveAnim(WeaponState st, WeaponState cur, bool run) const;
     const Animation::Sequence*     solveAnim(std::string_view scheme, bool run, bool invest) const;

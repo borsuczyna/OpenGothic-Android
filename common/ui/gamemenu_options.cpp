@@ -46,7 +46,7 @@ bool GameMenu::scanPolish() const {
     known = true;
     return true;
     }
-  static const char* words[] = {"Nowa gra","Wczytaj","Zapisz","Ustawienia","Opcje","Wyj\x9C" "ie","Wyjd\x9F","Autorzy","Wprowadzenie","Wzn\xF3" "w"};
+  static const char* words[] = {"Nowa gra","Wczytaj","Zapisz","Ustawienia","Opcje","Wyj\x9C" "ie","Wyjd\x9F","Autorzy","Wprowadzenie","Wstecz","Wr\xF3\xE6","Wzn\xF3" "w"};
   for(const auto& it:hItems) {
     if(!it.handle)
       continue;

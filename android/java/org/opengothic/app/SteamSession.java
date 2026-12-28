@@ -5,11 +5,13 @@ import in.dragonbra.javasteam.depotdownloader.IDownloadListener;
 import in.dragonbra.javasteam.depotdownloader.data.AppItem;
 import in.dragonbra.javasteam.depotdownloader.data.DownloadItem;
 import in.dragonbra.javasteam.enums.EResult;
+import in.dragonbra.javasteam.protobufs.steamclient.SteammessagesAuthSteamclient.CAuthentication_AllowedConfirmation;
+import in.dragonbra.javasteam.protobufs.steamclient.SteammessagesAuthSteamclient.EAuthSessionGuardType;
 import in.dragonbra.javasteam.steam.authentication.AuthPollResult;
+import in.dragonbra.javasteam.steam.authentication.AuthSession;
 import in.dragonbra.javasteam.steam.authentication.AuthSessionDetails;
 import in.dragonbra.javasteam.steam.authentication.AuthenticationException;
 import in.dragonbra.javasteam.steam.authentication.CredentialsAuthSession;
-import in.dragonbra.javasteam.steam.authentication.IAuthenticator;
 import in.dragonbra.javasteam.steam.handlers.steamapps.License;
 import in.dragonbra.javasteam.steam.handlers.steamapps.PICSProductInfo;
 import in.dragonbra.javasteam.steam.handlers.steamapps.PICSRequest;
@@ -42,6 +44,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -77,8 +80,8 @@ final class SteamSession implements Closeable {
         /** The code of Steam Guard from the app of Steam or from the e-mail. Complete it with null to give up. */
         void code(boolean email, String emailHint, boolean previousWasWrong, CompletableFuture<String> answer);
 
-        /** Steam waits until the login is approved in the app of Steam: only to tell the player. */
-        void approve();
+        /** Steam waits until the login is approved in the app of Steam: only to tell the player. again: a new request, the last one has ended. */
+        void approve(boolean again);
     }
 
     interface Progress {
@@ -92,9 +95,17 @@ final class SteamSession implements Closeable {
         /** The session has ended or the password is not right: the player has to sign in again. */
         final boolean signIn;
 
+        /** The connection was lost or silent: the same question may work with a new one. */
+        final boolean lost;
+
         Failure(String message, boolean signIn) {
+            this(message, signIn, false);
+        }
+
+        Failure(String message, boolean signIn, boolean lost) {
             super(message);
             this.signIn = signIn;
+            this.lost = lost;
         }
     }
 
@@ -103,6 +114,10 @@ final class SteamSession implements Closeable {
         String refreshToken;
         String steamId;
     }
+
+    /** The time that the player has for the app of Steam, and how many times a request that Steam has ended is made again in it. */
+    private static final long LOGIN_TIME = 30 * 60 * 1000L;
+    private static final int RENEWALS = 5;
 
     private final SteamClient client;
     private final CallbackManager manager;
@@ -205,53 +220,27 @@ final class SteamSession implements Closeable {
         details.password = password;
         details.deviceFriendlyName = deviceName;
         details.persistentSession = true;
-        details.authenticator = new IAuthenticator() {
-            @Override
-            public CompletableFuture<String> getDeviceCode(boolean previousCodeWasIncorrect) {
-                CompletableFuture<String> answer = new CompletableFuture<>();
-                prompt.code(false, null, previousCodeWasIncorrect, answer);
-                return answer;
-            }
+        // no authenticator: the library asks through it and gives up at the first question that gets no answer, see approved()
 
-            @Override
-            public CompletableFuture<String> getEmailCode(String email, boolean previousCodeWasIncorrect) {
-                CompletableFuture<String> answer = new CompletableFuture<>();
-                prompt.code(true, email, previousCodeWasIncorrect, answer);
-                return answer;
-            }
-
-            @Override
-            public CompletableFuture<Boolean> acceptDeviceConfirmation() {
-                prompt.approve();
-                // the library waits for the approval of the app of Steam
-                return CompletableFuture.completedFuture(Boolean.TRUE);
-            }
-        };
-
+        final long deadline = System.currentTimeMillis() + LOGIN_TIME;
         AuthPollResult result;
         try {
-            // the first call goes to a server that may be slow or may have just been lost: one more try
-            CredentialsAuthSession auth;
-            for (int attempt = 0; ; ++attempt) {
+            for (int renewed = 0; ; ++renewed) {
+                AuthSession auth = persist(() -> client.getAuthentication().beginAuthSessionViaCredentials(details), 90,
+                        Math.min(deadline, System.currentTimeMillis() + 3 * 60 * 1000L));
                 try {
-                    auth = client.getAuthentication().beginAuthSessionViaCredentials(details).get(90, TimeUnit.SECONDS);
+                    result = approved(auth, prompt, renewed > 0, deadline);
                     break;
-                } catch (ExecutionException e) {
-                    if (attempt > 0 || closing || !(e.getCause() instanceof AsyncJobFailedException))
+                } catch (AuthenticationException e) {
+                    // Steam keeps a request for a few minutes only, its time cannot be changed: ask with a new one
+                    EResult r = e.getResult();
+                    if ((r != EResult.Expired && r != EResult.FileNotFound) || renewed >= RENEWALS)
                         throw e;
-                    Log.w(TAG, "the login did not get an answer, trying again");
+                    Log.i(TAG, "the request of the login has ended (" + r + "), a new one");
                 }
             }
-            result = auth.pollingWaitForResult().get();
-        } catch (TimeoutException e) {
-            throw new Failure("Steam did not answer in time. Check the connection and try again.", false);
         } catch (AuthenticationException e) {
             throw explain(e);
-        } catch (ExecutionException e) {
-            throw explain(e.getCause() != null ? e.getCause() : e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new Failure("The login was interrupted.", false);
         } catch (CancellationException e) {
             throw new Failure("The login was cancelled.", false);
         }
@@ -259,9 +248,152 @@ final class SteamSession implements Closeable {
         Login login = new Login();
         login.account = result.getAccountName();
         login.refreshToken = result.getRefreshToken();
-        logOn(login.account, login.refreshToken);
+        // the connection may be lost right after the approval too
+        for (int attempt = 0; ; ++attempt) {
+            try {
+                reconnect(System.currentTimeMillis() + 60 * 1000L);
+                logOn(login.account, login.refreshToken);
+                break;
+            } catch (Failure e) {
+                if (!e.lost || attempt >= 3 || !running)
+                    throw e;
+                Log.w(TAG, "the logon got no answer, trying again: " + e.getMessage());
+                pause(1000);
+            }
+        }
         login.steamId = Long.toString(client.getSteamID().convertToUInt64());
         return login;
+    }
+
+    /**
+     * Waits until the player has approved the login in the app of Steam or has typed the code. The player leaves for another
+     * application then, and the system may freeze this one and close its connections: the request belongs to the account and not to
+     * the connection, so a lost connection is only made again and the question asked again.
+     */
+    AuthPollResult approved(AuthSession auth, Prompt prompt, boolean again, long deadline) throws Failure, AuthenticationException {
+        List<CAuthentication_AllowedConfirmation> allowed = auth.getAllowedConfirmations();
+        EAuthSessionGuardType type = allowed.isEmpty() ? EAuthSessionGuardType.k_EAuthSessionGuardType_Unknown : allowed.get(0).getConfirmationType();
+        switch (type) {
+            case k_EAuthSessionGuardType_None:
+                break;
+            case k_EAuthSessionGuardType_DeviceConfirmation:
+                prompt.approve(again);
+                break;
+            case k_EAuthSessionGuardType_DeviceCode:
+            case k_EAuthSessionGuardType_EmailCode:
+                sendCode((CredentialsAuthSession) auth, type, allowed.get(0).getAssociatedMessage(), prompt, deadline);
+                break;
+            default:
+                throw new Failure("Steam asks for a confirmation that is not supported: " + type + ".", false);
+        }
+
+        long interval = Math.max(1000L, (long) (auth.getPollingInterval() * 1000));
+        while (true) {
+            AuthPollResult result = persist(auth::pollAuthSessionStatus, 20, deadline);
+            if (result != null)
+                return result;
+            pause(interval);
+        }
+    }
+
+    private void sendCode(CredentialsAuthSession auth, EAuthSessionGuardType type, String email, Prompt prompt, long deadline)
+            throws Failure, AuthenticationException {
+        boolean mail = type == EAuthSessionGuardType.k_EAuthSessionGuardType_EmailCode;
+        for (boolean wrong = false; ; wrong = true) {
+            CompletableFuture<String> answer = new CompletableFuture<>();
+            prompt.code(mail, mail ? email : null, wrong, answer);
+            String code = typed(answer, deadline);
+            try {
+                persist(() -> auth.sendSteamGuardCode(code, type), 20, deadline);
+                return;
+            } catch (AuthenticationException e) {
+                if (e.getResult() != (mail ? EResult.InvalidLoginAuthCode : EResult.TwoFactorCodeMismatch))
+                    throw e;
+            }
+        }
+    }
+
+    private String typed(CompletableFuture<String> answer, long deadline) throws Failure {
+        while (true) {
+            check(deadline);
+            try {
+                String code = answer.get(1, TimeUnit.SECONDS);
+                if (code == null || code.isEmpty())
+                    throw new Failure("The login was cancelled.", false);
+                return code;
+            } catch (TimeoutException ignored) {
+                // the player is still looking for the code
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new Failure("The login was interrupted.", false);
+            } catch (ExecutionException e) {
+                throw explain(e.getCause() != null ? e.getCause() : e);
+            }
+        }
+    }
+
+    /** Asks Steam until there is an answer: without a connection, or with one that is silent, it connects again. */
+    private <T> T persist(Callable<CompletableFuture<T>> question, int seconds, long deadline) throws Failure, AuthenticationException {
+        while (true) {
+            reconnect(deadline);
+            try {
+                return question.call().get(seconds, TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                // the connection may be dead without the phone knowing it yet
+                Log.w(TAG, "no answer from Steam, connecting again");
+                client.disconnect();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new Failure("The login was interrupted.", false);
+            } catch (Exception e) {
+                Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+                if (cause instanceof AuthenticationException) {
+                    EResult r = ((AuthenticationException) cause).getResult();
+                    if (r != EResult.TryAnotherCM && r != EResult.ServiceUnavailable && r != EResult.Timeout && r != EResult.Busy
+                            && r != EResult.NoConnection)
+                        throw (AuthenticationException) cause;
+                    if (r == EResult.TryAnotherCM || r == EResult.NoConnection)
+                        client.disconnect();
+                } else if (!(cause instanceof AsyncJobFailedException) && !(cause instanceof CancellationException)
+                        && !(cause instanceof IOException) && client.isConnected()) {
+                    throw explain(cause);
+                }
+                Log.w(TAG, "the question to Steam failed, asking again: " + cause);
+            }
+            pause(2000);
+        }
+    }
+
+    private void reconnect(long deadline) throws Failure {
+        while (true) {
+            check(deadline);
+            if (client.isConnected())
+                return;
+            try {
+                connect();
+                Log.i(TAG, "connected again");
+                return;
+            } catch (Failure e) {
+                Log.w(TAG, "no connection yet: " + e.getMessage());
+            }
+            pause(3000);
+        }
+    }
+
+    private void check(long deadline) throws Failure {
+        if (!running)
+            throw new Failure("The login was cancelled.", false);
+        if (System.currentTimeMillis() > deadline)
+            throw new Failure("Steam did not answer in time. Check the connection and try again.", false);
+    }
+
+    private void pause(long ms) throws Failure {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Failure("The login was interrupted.", false);
+        }
     }
 
     /** The session that was kept: no password and no code. */
@@ -336,15 +468,30 @@ final class SteamSession implements Closeable {
 
     /**
      * The files of the Windows version of the game go to the folder, in the language that was chosen (the name that Steam
-     * gives it, "polish"). An interrupted download goes on from what is there.
+     * gives it, "polish"). An interrupted download goes on from what is there. depots: the packages of the version (branch) and of
+     * the addons that the player has chosen (SteamApp.select), empty: all that the library finds for the language.
      */
-    void download(int appId, java.io.File dir, boolean verify, String language, final Progress progress) throws Failure {
+    void download(int appId, java.io.File dir, boolean verify, String language, String branch, List<Integer> depots,
+                  final Progress progress) throws Failure {
         List<License> list = await(licenses, 30, "Steam did not give the list of the licenses.");
         final CompletableFuture<Void> done = new CompletableFuture<>();
         final Failure[] failed = {null};
 
         // the library tells the part of a depot, never the part of the game: the game is the sum of its depots
-        final Map<Integer, Long> sizes = new java.util.HashMap<>(depotSizes(appId, language));
+        final Map<Integer, Long> sizes = new java.util.HashMap<>();
+        try {
+            SteamApp app = app(appId, false);
+            for (SteamApp.Depot depot : app.depots) {
+                Long size = depot.sizes.get(branch);
+                boolean wanted = depots.isEmpty() ? depot.dlc == 0 && (depot.language.isEmpty() || depot.language.equals(language))
+                        : depots.contains(depot.id);
+                if (wanted && size != null && size > 0)
+                    sizes.put(depot.id, size);
+            }
+        } catch (Failure e) {
+            Log.w(TAG, "sizes of the depots: " + e.getMessage());   // the whole is learned on the way
+        }
+        Log.i(TAG, "depots of " + appId + " (" + branch + "): " + sizes);
         final Map<Integer, Float> parts = new java.util.HashMap<>();
         final Object lock = new Object();
         final Runnable report = () -> {
@@ -429,9 +576,9 @@ final class SteamSession implements Closeable {
             d.addListener(listener);
             // the game, the files of Windows and every architecture, in the language that the player has chosen:
             // what has no language (the world, the textures) comes with it
-            d.add(new AppItem(appId, false, dir.getAbsolutePath(), null, null,
+            d.add(new AppItem(appId, false, dir.getAbsolutePath(), branch, null,
                     false, "windows", true, null, false, language, false,
-                    Collections.<Integer>emptyList(), Collections.<Long>emptyList(), verify, false));
+                    depots, Collections.<Long>emptyList(), verify, false));
             d.finishAdding();
             final long started = System.currentTimeMillis();
             while (!done.isDone() && running) {
@@ -465,46 +612,102 @@ final class SteamSession implements Closeable {
         }
     }
 
-    /**
-     * The sizes of the depots that this download takes, from the information of the app: the Windows ones and those of the chosen
-     * language (or of none). It is a guess of the library's own choice, an empty answer only means that the whole is learned on the way.
-     */
-    private Map<Integer, Long> depotSizes(int appId, String language) {
-        Map<Integer, Long> ret = new java.util.HashMap<>();
-        try {
-            Long token = apps.picsGetAccessTokens(appId).toFuture().get(30, TimeUnit.SECONDS).getAppTokens().get(appId);
-            PICSRequest request = new PICSRequest(appId, token != null ? token : 0L);
-            for (PICSProductInfoCallback c : apps.picsGetProductInfo(request).toFuture().get(30, TimeUnit.SECONDS).getResults()) {
-                PICSProductInfo info = c.getApps().get(appId);
-                if (info == null)
-                    continue;
-                for (KeyValue depot : info.getKeyValues().get("depots").getChildren()) {
-                    int id;
-                    try {
-                        id = Integer.parseInt(depot.getName());
-                    } catch (NumberFormatException e) {
-                        continue;   // "branches" and the like
-                    }
-                    KeyValue config = depot.get("config");
-                    String os = config.get("oslist").getValue();
-                    String lang = config.get("language").getValue();
-                    String low = config.get("lowviolence").getValue();
-                    if (os != null && !os.isEmpty() && !os.contains("windows"))
-                        continue;
-                    if (lang != null && !lang.isEmpty() && !lang.equals(language))
-                        continue;
-                    if ("1".equals(low))
-                        continue;
-                    long size = depot.get("manifests").get("public").get("size").asLong(0);
-                    if (size > 0)
-                        ret.put(id, size);
-                }
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "sizes of the depots: " + e);
+    /** The information of an app of Steam that anyone can read: its versions, its packages and its addons. */
+    SteamApp app(int appId, boolean ownership) throws Failure {
+        SteamApp ret = new SteamApp();
+        KeyValue info = productInfo(Collections.singletonList(appId)).get(appId);
+        if (info == null)
+            throw new Failure("Steam did not give the information of the game.", false);
+        fill(ret, info);
+
+        Set<Integer> dlcs = new java.util.TreeSet<>();
+        for (SteamApp.Depot d : ret.depots) {
+            if (d.dlc != 0)
+                dlcs.add(d.dlc);
         }
-        Log.i(TAG, "depots of " + appId + ": " + ret);
+        if (dlcs.isEmpty())
+            return ret;
+        String game = text(info.get("common").get("name"));
+        Map<Integer, KeyValue> infos = productInfo(new ArrayList<>(dlcs));
+        Set<Integer> have = ownership ? owned(dlcs) : Collections.<Integer>emptySet();
+        for (int id : dlcs) {
+            SteamApp.Dlc d = new SteamApp.Dlc();
+            d.appId = id;
+            KeyValue k = infos.get(id);
+            String name = k != null ? text(k.get("common").get("name")) : "";
+            d.name = name.isEmpty() ? "DLC " + id : SteamApp.shortName(name, game);
+            d.owned = have.contains(id);
+            ret.dlcs.add(d);
+        }
         return ret;
+    }
+
+    private Map<Integer, KeyValue> productInfo(List<Integer> ids) throws Failure {
+        Map<Integer, KeyValue> ret = new java.util.HashMap<>();
+        try {
+            Map<Integer, Long> tokens = apps.picsGetAccessTokens(ids, Collections.<Integer>emptyList()).toFuture()
+                    .get(30, TimeUnit.SECONDS).getAppTokens();
+            List<PICSRequest> requests = new ArrayList<>();
+            for (int id : ids) {
+                Long token = tokens.get(id);
+                requests.add(new PICSRequest(id, token != null ? token : 0L));
+            }
+            for (PICSProductInfoCallback c : apps.picsGetProductInfo(requests, Collections.<PICSRequest>emptyList()).toFuture()
+                    .get(30, TimeUnit.SECONDS).getResults()) {
+                for (Map.Entry<Integer, PICSProductInfo> e : c.getApps().entrySet())
+                    ret.put(e.getKey(), e.getValue().getKeyValues());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Failure("Interrupted.", false);
+        } catch (Exception e) {
+            throw explain(e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e);
+        }
+        return ret;
+    }
+
+    private static String text(KeyValue k) {
+        return k != null && k.getValue() != null ? k.getValue() : "";
+    }
+
+    /** The Windows packages of the app in every version. */
+    static void fill(SteamApp ret, KeyValue info) {
+        for (KeyValue depot : info.get("depots").getChildren()) {
+            if ("branches".equals(depot.getName())) {
+                for (KeyValue b : depot.getChildren()) {
+                    // a version with a password is only for the ones who know it
+                    if ("1".equals(text(b.get("pwdrequired"))))
+                        continue;
+                    SteamApp.Branch branch = new SteamApp.Branch();
+                    branch.name = b.getName();
+                    branch.description = text(b.get("description"));
+                    branch.time = b.get("timeupdated").asLong(0);
+                    ret.branches.add(branch);
+                }
+                continue;
+            }
+            SteamApp.Depot d = new SteamApp.Depot();
+            try {
+                d.id = Integer.parseInt(depot.getName());
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            KeyValue config = depot.get("config");
+            String os = text(config.get("oslist"));
+            // the libraries of Windows that the games share, the files of the Steam Deck and the cut versions are not for us
+            if ((!os.isEmpty() && !os.contains("windows")) || "1".equals(text(depot.get("sharedinstall")))
+                    || "1".equals(text(config.get("steamdeck"))) || "1".equals(text(config.get("lowviolence"))))
+                continue;
+            d.language = text(config.get("language"));
+            d.dlc = depot.get("dlcappid").asInteger(0);
+            for (KeyValue m : depot.get("manifests").getChildren()) {
+                // a manifest without a size is an older form of the same: -1, there is something but it is not known how much
+                String size = text(m.get("size"));
+                d.sizes.put(m.getName(), size.isEmpty() ? -1L : m.get("size").asLong(0));
+            }
+            if (!d.sizes.isEmpty())
+                ret.depots.add(d);
+        }
     }
 
     /** Stops what is going on, the files stay for the next try. */
@@ -550,7 +753,7 @@ final class SteamSession implements Closeable {
 
     private void onDisconnected(DisconnectedCallback c) {
         if (!closing && !c.isUserInitiated())
-            failAll(new Failure("The connection to Steam was lost.", false));
+            failAll(new Failure("The connection to Steam was lost.", false, true));
     }
 
     private void failAll(Failure f) {
@@ -566,7 +769,7 @@ final class SteamSession implements Closeable {
         try {
             return future.get(seconds, TimeUnit.SECONDS);
         } catch (TimeoutException e) {
-            throw new Failure(timeout, false);
+            throw new Failure(timeout, false, true);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Failure("Interrupted.", false);
