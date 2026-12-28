@@ -4651,6 +4651,14 @@ void Npc::commitSpell() {
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
     if(currentTarget!=nullptr) {
       currentTarget->lastHitSpell = splId;
+      // A spell without damage that flies to its target and collides with it (the whirlwind) is a hit for Gothic 2 too, and the scripts of
+      // the mods wait for it in oCNpc::OnDamage: in Archolos the whirlwind lifts the stone platform of the third circle that way.
+      const VisualFx::Key* cast = vfx!=nullptr ? vfx->key(SpellFxKey::Cast) : nullptr;
+      if(cast!=nullptr && cast->emCheckCollision && (vfx->emActionCollDyn & VisualFx::Collide)!=0 && !currentTarget->isDown() &&
+         owner.script().canNpcCollideWithSpell(*currentTarget,this,splId)!=COLL_DONOTHING) {
+        auto hit = owner.script().dmaDamageBegin(*currentTarget,*this,true,splId,false,true,DamageCalculator::Damage{});
+        owner.script().dmaDamageEnd(*currentTarget,hit);
+        }
       currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
       }
     }
