@@ -929,14 +929,20 @@ public final class LauncherActivity extends Activity {
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(dp(14), dp(10), dp(14), dp(14));
+        // the texts begin higher when there are more of them: a shade of their own goes with them, else a title was on the bright middle
+        // of the picture
+        info.setPadding(dp(14), dp(34), dp(14), dp(14));
+        info.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x00050b12, 0x8c050b12, 0xa0050b12, 0xb4050b12}));
         c.root.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         c.title = text(GAMES[index].title, 24, CREAM);
         c.title.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         c.title.setMaxLines(2);
+        c.title.setShadowLayer(dp(4), 0, dp(1), 0xff000000);
         info.addView(c.title);
-        c.subtitle = text(GAMES[index].subtitle, 14, GREY);
+        c.subtitle = text(GAMES[index].subtitle, 14, 0xffc9d5de);
+        c.subtitle.setShadowLayer(dp(3), 0, dp(1), 0xff000000);
         c.subtitle.setVisibility(GAMES[index].subtitle.isEmpty() ? View.GONE : View.VISIBLE);
         info.addView(c.subtitle);
 
@@ -946,12 +952,14 @@ public final class LauncherActivity extends Activity {
         chipParams.setMargins(0, dp(6), 0, dp(6));
         info.addView(c.chip, chipParams);
 
-        c.detail = text("", 12, GREY);
+        c.detail = text("", 12, 0xffc9d5de);
+        c.detail.setShadowLayer(dp(3), 0, dp(1), 0xff000000);
         c.detail.setVisibility(View.GONE);
         info.addView(c.detail);
 
         c.error = text("", 12, 0xffe29a8c);
         c.error.setMaxLines(3);
+        c.error.setShadowLayer(dp(3), 0, dp(1), 0xff000000);
         info.addView(c.error);
 
         c.bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
